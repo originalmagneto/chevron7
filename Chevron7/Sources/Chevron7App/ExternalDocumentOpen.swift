@@ -16,7 +16,7 @@ final class ExternalDocumentOpen {
 
     /// PDFs and ASiC-E containers, recognised by extension: another app may
     /// declare the .asice type as its own on this Mac.
-    static func acceptedURLs(_ urls: [URL]) -> [URL] {
+    nonisolated static func acceptedURLs(_ urls: [URL]) -> [URL] {
         urls.filter { ["pdf", "asice", "sce"].contains($0.pathExtension.lowercased()) }
     }
 

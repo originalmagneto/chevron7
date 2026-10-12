@@ -322,3 +322,181 @@ final class PortalSigningServiceTests: XCTestCase {
         XCTAssertTrue(recorder.uploads.isEmpty)
     }
 }
+
+// MARK: - Expired token on upload
+
+extension PortalSigningServiceTests {
+    /// The portal's token lasts 30 minutes from the JSON fetch: a 401, 403 or 404 on the
+    /// upload means the link expired, so the copy is kept and nothing is left to retry.
+    func testUploadRefusedForAnExpiredTokenIsMarkedExpiredWithoutRetry() async {
+        for status in [401, 403, 404] {
+            recorder = Recorder()
+            let refusal = PortalSigningError.uploadRefused(status, nil)
+            let service = makeService(upload: { _, _ in throw refusal })
+
+            let outcome = await service.open(Self.link)
+
+            XCTAssertEqual(outcome, .uploadFailed(message: refusal.errorDescription!, keptAt: Self.keptAt, expired: true),
+                           "status \(status)")
+            XCTAssertEqual(recorder.kept.count, 1, "status \(status): the signed copy is still kept")
+            XCTAssertFalse(service.canRetryUpload, "status \(status): an expired token cannot be retried")
+        }
+    }
+
+    func testOtherUploadRefusalsAreNotExpired() async {
+        for error in [PortalSigningError.uploadRefused(422, "x"), .uploadRefused(500, nil), .transport("offline")] {
+            recorder = Recorder()
+            let service = makeService(upload: { _, _ in throw error })
+
+            let outcome = await service.open(Self.link)
+
+            XCTAssertEqual(outcome, .uploadFailed(message: error.errorDescription!, keptAt: Self.keptAt, expired: false))
+            XCTAssertTrue(service.canRetryUpload)
+        }
+    }
+
+    func testRetryRefusedForAnExpiredTokenIsMarkedExpired() async {
+        var attempts = 0
+        let service = makeService(upload: { _, _ in
+            attempts += 1
+            throw attempts == 1 ? PortalSigningError.transport("offline") : PortalSigningError.uploadRefused(401, nil)
+        })
+
+        _ = await service.open(Self.link)
+        let retried = await service.retryUpload()
+
+        XCTAssertEqual(retried, .uploadFailed(message: PortalSigningError.uploadRefused(401, nil).errorDescription!,
+                                              keptAt: Self.keptAt, expired: true))
+    }
+}
+
+// MARK: - Routing opened URLs
+
+/// What `AppDelegate.application(_:open:)` does with each URL macOS hands it.
+@MainActor
+final class PortalSigningRoutingTests: XCTestCase {
+    private let portalLink = URL(string: "chevron7://sign?linkUrl=https%3A%2F%2Fagp.slovensko.digital%2Fx.json")!
+
+    func testPortalLinksGoToPortalSigningAndFilesKeepTheirPath() {
+        let routes = OpenedURLRoute.route([
+            portalLink,
+            URL(fileURLWithPath: "/a.pdf"),
+            URL(string: "chevron7://ezzk/callback?code=1")!,
+            URL(fileURLWithPath: "/b.txt"),
+            URL(fileURLWithPath: "/c.asice"),
+        ])
+
+        XCTAssertEqual(routes, [
+            .portalSigning(portalLink),
+            .documents([URL(fileURLWithPath: "/a.pdf"), URL(fileURLWithPath: "/c.asice")]),
+        ])
+    }
+
+    func testOnlyDocumentsAreRoutedAsToday() {
+        let files = [URL(fileURLWithPath: "/a.PDF"), URL(fileURLWithPath: "/b.sce")]
+
+        XCTAssertEqual(OpenedURLRoute.route(files), [.documents(files)])
+    }
+
+    func testNothingRoutableGivesNoRoute() {
+        XCTAssertEqual(OpenedURLRoute.route([URL(fileURLWithPath: "/b.txt"),
+                                             URL(string: "chevron7://ezzk/callback")!]), [])
+        XCTAssertEqual(OpenedURLRoute.route([]), [])
+    }
+
+    /// A `chevron7://` URL is never a document, whatever its path ends with.
+    func testUnknownChevron7HostIsDroppedEvenWithADocumentExtension() {
+        XCTAssertEqual(OpenedURLRoute.route([URL(string: "chevron7://ezzk/a.pdf")!]), [])
+    }
+
+    func testEachPortalLinkIsItsOwnRoute() {
+        let second = URL(string: "CHEVRON7://SIGN?linkUrl=https%3A%2F%2Fagp.slovensko.digital%2Fy.json")!
+
+        XCTAssertEqual(OpenedURLRoute.route([portalLink, second]), [.portalSigning(portalLink), .portalSigning(second)])
+    }
+}
+
+// MARK: - Outcome alerts
+
+@MainActor
+final class PortalSigningAlertTests: XCTestCase {
+    private let keptAt = URL(fileURLWithPath: "/Users/x/Output/zmluva (podpísané).pdf")
+
+    func testUploadedIsAShortConfirmation() throws {
+        let alert = try XCTUnwrap(PortalSigningAlert.make(for: .uploaded, canRetry: false))
+
+        XCTAssertEqual(alert.style, .informational)
+        XCTAssertEqual(alert.title, "Podpísané a odoslané na portál.")
+        XCTAssertNil(alert.detail)
+        XCTAssertEqual(alert.buttons, [.init(title: "OK", action: .dismiss)])
+    }
+
+    func testRefusedAndFailedShowTheirMessage() throws {
+        for outcome in [PortalSigningService.Outcome.refused("Odkaz z x neotvorí."), .failed("Portál je nedostupný.")] {
+            let alert = try XCTUnwrap(PortalSigningAlert.make(for: outcome, canRetry: true))
+            XCTAssertEqual(alert.style, .warning)
+            XCTAssertEqual(alert.buttons, [.init(title: "OK", action: .dismiss)])
+            switch outcome {
+            case .refused(let message), .failed(let message): XCTAssertEqual(alert.title, message)
+            default: XCTFail("unexpected outcome")
+            }
+        }
+    }
+
+    /// A cancel in the panel stays silent, as on the Safari path: the person closed it.
+    func testCancelInThePanelShowsNoAlert() {
+        XCTAssertNil(PortalSigningAlert.make(for: .failed(WebSigningBridge.cancelledMessage), canRetry: false))
+    }
+
+    func testFailedUploadOffersRetryWhileItIsPossible() throws {
+        let alert = try XCTUnwrap(PortalSigningAlert.make(
+            for: .uploadFailed(message: "Portál podpísaný dokument neprijal.", keptAt: keptAt), canRetry: true))
+
+        XCTAssertEqual(alert.style, .warning)
+        XCTAssertEqual(alert.title, "Portál podpísaný dokument neprijal.")
+        XCTAssertEqual(alert.detail, "Podpísaný dokument je uložený v \(keptAt.path).")
+        XCTAssertEqual(alert.buttons, [
+            .init(title: "Skúsiť znova", action: .retry),
+            .init(title: "Zobraziť vo Finderi", action: .showInFinder(keptAt)),
+            .init(title: "Zavrieť", action: .dismiss),
+        ])
+    }
+
+    func testFailedUploadWithoutRetryOnlyPointsAtTheCopy() throws {
+        let alert = try XCTUnwrap(PortalSigningAlert.make(
+            for: .uploadFailed(message: "Portál je nedostupný (offline).", keptAt: keptAt), canRetry: false))
+
+        XCTAssertEqual(alert.buttons, [
+            .init(title: "Zobraziť vo Finderi", action: .showInFinder(keptAt)),
+            .init(title: "Zavrieť", action: .dismiss),
+        ])
+    }
+
+    func testExpiredUploadNeverOffersRetry() throws {
+        let alert = try XCTUnwrap(PortalSigningAlert.make(
+            for: .uploadFailed(message: "Portál podpísaný dokument neprijal.", keptAt: keptAt, expired: true),
+            canRetry: true))
+
+        XCTAssertEqual(alert.style, .warning)
+        XCTAssertEqual(alert.title, "Odkaz na podpis medzičasom vypršal.")
+        XCTAssertEqual(alert.detail,
+                       "Podpísaný dokument je uložený v \(keptAt.path). Otvorte žiadosť na portáli znova.")
+        XCTAssertEqual(alert.buttons, [
+            .init(title: "Zobraziť vo Finderi", action: .showInFinder(keptAt)),
+            .init(title: "OK", action: .dismiss),
+        ])
+    }
+
+    /// Error texts name hosts at most: no alert carries a URL with the portal's token.
+    func testNoAlertCarriesAPortalURL() throws {
+        let outcomes: [PortalSigningService.Outcome] = [
+            .uploaded, .refused("a"), .failed("b"),
+            .uploadFailed(message: "c", keptAt: keptAt), .uploadFailed(message: "d", keptAt: keptAt, expired: true),
+        ]
+        for outcome in outcomes {
+            let alert = try XCTUnwrap(PortalSigningAlert.make(for: outcome, canRetry: true))
+            let text = alert.title + (alert.detail ?? "") + alert.buttons.map(\.title).joined()
+            XCTAssertFalse(text.contains("https://"), text)
+        }
+    }
+}

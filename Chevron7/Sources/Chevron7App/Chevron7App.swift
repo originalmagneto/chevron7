@@ -4,6 +4,7 @@
 import OSLog
 import SwiftUI
 import Chevron7Kit
+import Chevron7WebBridge
 
 @MainActor
 @Observable
@@ -16,6 +17,8 @@ final class Chevron7AppModel {
     let signedDocumentStore: SignedDocumentStore
     let integrationService: IntegrationService
     let webSigning: WebSigningCoordinator
+    /// `chevron7://sign` links from Autogram Portal, signed in the web signing panel.
+    let portalSigning: PortalSigningService
     /// Finder's Quick Action: signs files next to their sources from a small panel.
     let fileSigning: FileSigningCoordinator
     let cardReader: CardReaderStatus
@@ -95,6 +98,17 @@ final class Chevron7AppModel {
         }
         fileSigning = files
         integrations.fileSigning = files
+        // One client for the app's life: an ephemeral session that never follows a redirect.
+        let portalClient = PortalSigningClient(
+            maximumDocumentBytes: min(50_000_000, WebSigningBridge.maximumPayloadBytes))
+        let portal = PortalSigningService(
+            allowedHosts: { PortalSigningLink.allowedHosts(configuredPortal: settings.settings.agpBaseURLValue) },
+            isSigningBusy: { browserSigning.isBusy || integrations.isBusy || files.isBusy },
+            fetch: { try await portalClient.fetchJob($0) },
+            sign: { try await browserSigning.handle($0, origin: .portal) },
+            upload: { try await portalClient.upload(signedBase64: $0, to: $1) },
+            keepCopy: { try PortalSigningService.keepCopy($0, named: $1, in: settings.outputDirectory) })
+        portalSigning = portal
         zako.recordFirstNotifier = notifier
         // ZaKo's own authorization of a conversion is never raced by the watcher.
         let watcher = RecordFirstWatcher(settingsStore: settings,
@@ -107,6 +121,8 @@ final class Chevron7AppModel {
                 || zako.isAuthorizing || zako.isResolvingCertificate
                 || browserSigning.pending != nil
                 || integrations.isBusy
+                // Also while the signed document is on its way back to the portal.
+                || portal.isBusy
         }
         let documents = DocumentWatcher(notifier: notifier, isBusy: {
             cardWorkInProgress() || browserSigning.isWorking || browserSigning.isReadingCertificates || files.isBusy
@@ -170,6 +186,7 @@ final class Chevron7AppModel {
         }
         let externalOpen = externalOpen
         AppDelegate.onOpenURLs = { externalOpen.receive($0) }
+        AppDelegate.onPortalSigningURL = { PortalSigningPresenter.open($0, with: portal) }
         AppDelegate.onBecomeRegular = {
             checker.startIfAllowed(launchMode: AppLaunchMode.current, isRegularApp: true)
             watcher.start()
@@ -477,10 +494,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var openedDocumentsThisLaunch = false
 
     /// Finder's "Open With", a double click or a drop on the Dock icon: the
-    /// documents open in the signing section of the main window.
+    /// documents open in the signing section of the main window. An Autogram Portal
+    /// link goes to the signing panel, which raises itself, so it opens no main window.
     func application(_ application: NSApplication, open urls: [URL]) {
-        MainActor.assumeIsolated { Self.openFromFinder(urls) }
+        MainActor.assumeIsolated {
+            for route in OpenedURLRoute.route(urls) {
+                switch route {
+                case .portalSigning(let url): Self.onPortalSigningURL?(url)
+                case .documents(let documents): Self.openFromFinder(documents)
+                }
+            }
+        }
     }
+
+    /// Set by the app model: where `chevron7://sign` links from Autogram Portal go.
+    @MainActor static var onPortalSigningURL: ((URL) -> Void)?
 
     /// Finder's open events and its "Overiť podpisy v Chevron7" service.
     @MainActor static func openFromFinder(_ urls: [URL]) {

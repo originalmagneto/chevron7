@@ -22,7 +22,9 @@ final class PortalSigningService {
         case uploaded
         case refused(String)
         case failed(String)
-        case uploadFailed(message: String, keptAt: URL)
+        /// `expired`: the portal refused the upload because the link's token expired
+        /// (401, 403 or 404; it lasts 30 minutes from the JSON fetch), so a retry cannot help.
+        case uploadFailed(message: String, keptAt: URL, expired: Bool = false)
     }
 
     static let busyMessage = "Chevron7 práve podpisuje inú žiadosť. Dokončite ju a otvorte odkaz znova."
@@ -114,8 +116,11 @@ final class PortalSigningService {
             } catch {
                 return .failed(message + " " + Self.copyNotKeptMessage)
             }
-            failedUpload = FailedUpload(content: response.content, destination: job.destinationURL, keptAt: keptAt)
-            return .uploadFailed(message: message, keptAt: keptAt)
+            let expired = Self.isExpiredToken(error)
+            // An expired token refuses every retry, so nothing is left to send.
+            failedUpload = expired ? nil
+                : FailedUpload(content: response.content, destination: job.destinationURL, keptAt: keptAt)
+            return .uploadFailed(message: message, keptAt: keptAt, expired: expired)
         }
     }
 
@@ -131,8 +136,15 @@ final class PortalSigningService {
             try await upload(pendingUpload.content, pendingUpload.destination)
             return .uploaded
         } catch {
-            return .uploadFailed(message: Self.message(for: error), keptAt: pendingUpload.keptAt)
+            return .uploadFailed(message: Self.message(for: error), keptAt: pendingUpload.keptAt,
+                                 expired: Self.isExpiredToken(error))
         }
+    }
+
+    /// The portal answers 401, 403 or 404 once the link's session token has expired.
+    static func isExpiredToken(_ error: Error) -> Bool {
+        guard case PortalSigningError.uploadRefused(let status, _) = error else { return false }
+        return [401, 403, 404].contains(status)
     }
 
     // MARK: - Mapping
@@ -165,6 +177,25 @@ final class PortalSigningService {
     static func keptCopyName(for request: WebSignRequest) -> String {
         let stem = (request.filename as NSString).deletingPathExtension
         return (stem.isEmpty ? "dokument" : stem) + "." + WebSigningCoordinator.archiveExtension(for: request)
+    }
+
+    /// Saves a signed document the portal did not take into `directory`, numbered
+    /// instead of overwriting an earlier file.
+    static func keepCopy(_ data: Data, named name: String, in directory: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let stem = (name as NSString).deletingPathExtension + "_podpisane"
+        let ext = (name as NSString).pathExtension
+        for index in 1...999 {
+            let url = directory.appendingPathComponent(index == 1 ? stem : "\(stem)-\(index)")
+                .appendingPathExtension(ext)
+            do {
+                try data.write(to: url, options: .withoutOverwriting)
+                return url
+            } catch CocoaError.fileWriteFileExists {
+                continue
+            }
+        }
+        throw CocoaError(.fileWriteFileExists)
     }
 
     private static func message(for error: Error) -> String {
