@@ -28,6 +28,7 @@ final class PortalSigningServiceTests: XCTestCase {
     }
 
     private var recorder = Recorder()
+    private var panelBusy = false
 
     private func job(filename: String = "zmluva.pdf", format: String = "PAdES", level: String = "BASELINE_T",
                      container: String? = "ASiC_E") -> PortalSigningJob {
@@ -47,6 +48,7 @@ final class PortalSigningServiceTests: XCTestCase {
         let defaultJob = job()
         return PortalSigningService(
             allowedHosts: { [Self.host] },
+            isSigningBusy: { [unowned self] in panelBusy },
             fetch: { link in
                 recorder.fetched.append(link)
                 if let fetch { return try await fetch(link) }
@@ -160,6 +162,33 @@ final class PortalSigningServiceTests: XCTestCase {
         XCTAssertTrue(recorder.uploads.isEmpty)
         XCTAssertTrue(recorder.kept.isEmpty)
         XCTAssertFalse(service.canRetryUpload)
+        XCTAssertFalse(service.isBusy)
+    }
+
+    /// A Safari request already open in the panel: the link is refused before the
+    /// portal is asked for anything.
+    func testLinkWhileTheSafariPanelIsOpenIsRefusedWithoutFetching() async {
+        panelBusy = true
+        let service = makeService()
+
+        let outcome = await service.open(Self.link)
+
+        XCTAssertEqual(outcome, .refused("Chevron7 práve podpisuje inú žiadosť. Dokončite ju a otvorte odkaz znova."))
+        XCTAssertTrue(recorder.fetched.isEmpty)
+        XCTAssertTrue(recorder.signed.isEmpty)
+        XCTAssertFalse(service.isBusy)
+    }
+
+    /// A refused XAdES or container signature is kept as the ASiC-E it is, not under
+    /// the portal's PDF name.
+    func testFailedUploadOfAContainerKeepsItAsAsice() async {
+        let xades = job(filename: "zmluva.pdf", format: "XAdES", level: "BASELINE_B", container: "ASiC_E")
+        let service = makeService(fetch: { _ in xades },
+                                  upload: { _, _ in throw PortalSigningError.transport("offline") })
+
+        _ = await service.open(Self.link)
+
+        XCTAssertEqual(recorder.kept.map(\.filename), ["zmluva.asice"])
     }
 
     // MARK: - Upload failure, kept copy and one retry
@@ -177,7 +206,7 @@ final class PortalSigningServiceTests: XCTestCase {
         XCTAssertEqual(outcome, .uploadFailed(message: refusal.errorDescription!, keptAt: Self.keptAt))
         XCTAssertEqual(recorder.kept.count, 1)
         XCTAssertEqual(recorder.kept.first?.data, Self.signed)
-        XCTAssertEqual(recorder.kept.first?.filename, "zmluva.pdf")
+        XCTAssertEqual(recorder.kept.first?.filename, "zmluva.pdf", "a PAdES signature is kept as a PDF")
         XCTAssertTrue(service.canRetryUpload)
 
         let retried = await service.retryUpload()

@@ -154,7 +154,9 @@ final class WebSigningCoordinatorSignatureCheckTests: XCTestCase {
         let store = SignedDocumentStore(defaults: MemoryUserDefaults(), trash: { _ in })
         let coordinator = makeCoordinator(provider: provider, store: store)
         let handling = Task { [request = request()] in try await coordinator.handle(request, origin: .portal) }
+        XCTAssertFalse(coordinator.isBusy)
         try await waitUntil { coordinator.pending != nil }
+        XCTAssertTrue(coordinator.isBusy, "a portal link must be refused while the panel holds a request")
         XCTAssertFalse(coordinator.timestampSwitchAvailable)
         XCTAssertFalse(coordinator.eidentitaConfigured, "the portal has its own eIDENTITA method")
         coordinator.addsQualifiedTimestamp = true
@@ -166,6 +168,7 @@ final class WebSigningCoordinatorSignatureCheckTests: XCTestCase {
 
         _ = try await handling.value
         XCTAssertEqual(store.entries.map(\.origin), [.portal])
+        XCTAssertFalse(coordinator.isBusy)
     }
 
     func testBrowserRequestKeepsTheBrowserOrigin() async throws {

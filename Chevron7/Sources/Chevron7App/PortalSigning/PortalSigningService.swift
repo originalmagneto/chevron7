@@ -38,6 +38,7 @@ final class PortalSigningService {
     }
 
     private let allowedHosts: () -> Set<String>
+    private let isSigningBusy: () -> Bool
     private let fetch: (PortalSigningLink) async throws -> PortalSigningJob
     private let sign: (WebSignRequest) async throws -> WebSignResponse
     private let upload: (String, URL) async throws -> Void
@@ -51,12 +52,16 @@ final class PortalSigningService {
     /// Whether `retryUpload()` has something to send.
     var canRetryUpload: Bool { failedUpload != nil && !isBusy }
 
+    /// `isSigningBusy` reports whether the panel already holds a request (a Safari one,
+    /// say), so a link is refused before anything is fetched.
     init(allowedHosts: @escaping () -> Set<String>,
+         isSigningBusy: @escaping () -> Bool,
          fetch: @escaping (PortalSigningLink) async throws -> PortalSigningJob,
          sign: @escaping (WebSignRequest) async throws -> WebSignResponse,
          upload: @escaping (String, URL) async throws -> Void,
          keepCopy: @escaping (Data, String) throws -> URL) {
         self.allowedHosts = allowedHosts
+        self.isSigningBusy = isSigningBusy
         self.fetch = fetch
         self.sign = sign
         self.upload = upload
@@ -64,7 +69,7 @@ final class PortalSigningService {
     }
 
     func open(_ url: URL) async -> Outcome {
-        guard !isBusy else { return .refused(Self.busyMessage) }
+        guard !isBusy, !isSigningBusy() else { return .refused(Self.busyMessage) }
         let link: PortalSigningLink
         do {
             link = try PortalSigningLink.parse(url, allowedHosts: allowedHosts())
@@ -105,7 +110,7 @@ final class PortalSigningService {
             let message = Self.message(for: error)
             let keptAt: URL
             do {
-                keptAt = try keepCopy(signed, request.filename)
+                keptAt = try keepCopy(signed, Self.keptCopyName(for: request))
             } catch {
                 return .failed(message + " " + Self.copyNotKeptMessage)
             }
@@ -153,6 +158,13 @@ final class PortalSigningService {
         guard last.isEmpty || last == "." || last == ".." || last == "/" else { return last }
         let isPDF = contentType.isEmpty || contentType.lowercased().hasPrefix("application/pdf")
         return isPDF ? "dokument.pdf" : "dokument"
+    }
+
+    /// The kept copy's name: the plain file name's stem with the extension of what was
+    /// signed (`.asice` for a container), as the coordinator names its archive.
+    static func keptCopyName(for request: WebSignRequest) -> String {
+        let stem = (request.filename as NSString).deletingPathExtension
+        return (stem.isEmpty ? "dokument" : stem) + "." + WebSigningCoordinator.archiveExtension(for: request)
     }
 
     private static func message(for error: Error) -> String {

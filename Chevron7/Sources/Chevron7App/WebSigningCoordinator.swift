@@ -108,6 +108,10 @@ final class WebSigningCoordinator {
     var selectedIdentityID: String?
     var identities: [SigningIdentityInfo] = []
     private(set) var isWorking = false
+    /// True while a request is open in the panel, the engine still signs one that was
+    /// cancelled (it holds the card until it ends), or another part of the app signs.
+    /// A new request is refused then.
+    var isBusy: Bool { pending != nil || isWorking || session.isOpen || otherSigningIsBusy() }
     /// The panel sees the eID client's BOK window (`WebSigningPrompt`).
     var isEIDWindowOpen = false
     /// True while `provider.sign` runs for a card, which `cancel` can stop.
@@ -292,7 +296,7 @@ final class WebSigningCoordinator {
                 origin: SignedDocumentStore.Origin = .browser) async throws -> WebSignResponse {
         // isWorking too: after a cancel the engine may still be signing the old
         // request, and it holds the card until it ends.
-        guard pending == nil, !isWorking, !session.isOpen, !otherSigningIsBusy() else {
+        guard !isBusy else {
             // The page asked again while the panel is open (PFS's own sign button, behind
             // the floating panel); its "busy" dialog would sit unseen beneath the panel,
             // so the panel comes to the front to show what the page is waiting for.
