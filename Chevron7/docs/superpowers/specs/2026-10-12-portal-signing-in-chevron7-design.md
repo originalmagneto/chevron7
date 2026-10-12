@@ -1,7 +1,7 @@
 # Signing an Autogram Portal request in Chevron7
 
 Date: 2026-10-12
-Status: design approved in conversation (2026-10-12), awaiting review of this written spec
+Status: implemented in Chevron7 (tasks B1-B4, 2026-10-12); the portal side is a separate pull request to slovensko-digital/autogram-portal, not yet merged; staging check pending (B6)
 Branch: Chevron7 `claude/chevron-document-signing-2bf65d`; portal: a pull request to `slovensko-digital/autogram-portal`
 
 ## Problem
