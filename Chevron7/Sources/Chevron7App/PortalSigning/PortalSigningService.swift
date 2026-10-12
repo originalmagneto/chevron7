@@ -10,8 +10,9 @@ import Foundation
 ///
 /// The link is checked before anything is fetched, the job's document goes to the same
 /// confirmation panel as a Safari request (nothing signs without the person), and the
-/// signed file goes back only to the portal the link came from. A refused upload keeps
-/// a copy of the signed file, so a signature is never lost, and may be retried once.
+/// signed file goes back only to the portal the link came from. A failed upload keeps
+/// a copy of the signed file, so a signature is never lost; after a lost connection or
+/// a server error it may be retried once.
 ///
 /// One portal request at a time: a second link while one is being fetched, signed or
 /// uploaded is refused before it is fetched. URLs carry the portal's session token, so
@@ -22,6 +23,8 @@ final class PortalSigningService {
         case uploaded
         case refused(String)
         case failed(String)
+        /// The person closed the panel: nothing was uploaded, and nothing needs saying.
+        case cancelled
         /// `expired`: the portal refused the upload because the link's token expired
         /// (401, 403 or 404; it lasts 30 minutes from the JSON fetch), so a retry cannot help.
         case uploadFailed(message: String, keptAt: URL, expired: Bool = false)
@@ -32,7 +35,7 @@ final class PortalSigningService {
     static let unreadableResultMessage = "Podpísaný dokument sa nepodarilo prečítať, preto sa na portál neodoslal."
     static let copyNotKeptMessage = "Kópiu podpísaného dokumentu sa nepodarilo uložiť."
 
-    /// A signed document the portal did not accept, waiting for its one retry.
+    /// A signed document lost to the connection or a server error, waiting for its one retry.
     private struct FailedUpload {
         let content: String
         let destination: URL
@@ -97,8 +100,10 @@ final class PortalSigningService {
         let response: WebSignResponse
         do {
             response = try await sign(request)
+        } catch WebSigningCoordinator.Failure.cancelled {
+            return .cancelled
         } catch {
-            // Cancelled or failed in the panel: nothing is uploaded.
+            // Refused before the panel opened (busy, too large, unreadable): nothing is uploaded.
             return .failed(Self.message(for: error))
         }
         guard let signed = Data(base64Encoded: response.content) else {
@@ -116,15 +121,15 @@ final class PortalSigningService {
             } catch {
                 return .failed(message + " " + Self.copyNotKeptMessage)
             }
-            let expired = Self.isExpiredToken(error)
-            // An expired token refuses every retry, so nothing is left to send.
-            failedUpload = expired ? nil
-                : FailedUpload(content: response.content, destination: job.destinationURL, keptAt: keptAt)
-            return .uploadFailed(message: message, keptAt: keptAt, expired: expired)
+            // Only a failure the portal cannot have acted on waits for a retry.
+            failedUpload = Self.isRetryable(error)
+                ? FailedUpload(content: response.content, destination: job.destinationURL, keptAt: keptAt)
+                : nil
+            return .uploadFailed(message: message, keptAt: keptAt, expired: Self.isExpiredToken(error))
         }
     }
 
-    /// Sends the last refused upload once more. Only one retry: whatever it returns,
+    /// Sends the last retryable upload once more. Only one retry: whatever it returns,
     /// nothing is left to send afterwards, and the kept copy stays where it is.
     func retryUpload() async -> Outcome {
         guard !isBusy else { return .refused(Self.busyMessage) }
@@ -138,6 +143,20 @@ final class PortalSigningService {
         } catch {
             return .uploadFailed(message: Self.message(for: error), keptAt: pendingUpload.keptAt,
                                  expired: Self.isExpiredToken(error))
+        }
+    }
+
+    /// A lost connection or a server error (5xx). Never a 4xx or 3xx refusal: the portal's
+    /// upload does not refuse a session that is no longer pending, so a resend after one
+    /// could turn a failed portal session into a signed one. Not a cancellation either.
+    static func isRetryable(_ error: Error) -> Bool {
+        switch error {
+        case PortalSigningError.transport:
+            return true
+        case PortalSigningError.uploadRefused(let status, _):
+            return (500..<600).contains(status)
+        default:
+            return false
         }
     }
 

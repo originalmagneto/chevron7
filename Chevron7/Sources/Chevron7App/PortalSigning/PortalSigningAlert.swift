@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import AppKit
-import Chevron7WebBridge
 import Foundation
 
 /// What the person sees once a portal request ends. The texts name a local file path at
@@ -33,7 +32,7 @@ struct PortalSigningAlert: Equatable {
     /// In `NSAlert` order: the first is the default button.
     let buttons: [Button]
 
-    /// Nil for a cancel in the panel: the person closed it, and the Safari path stays
+    /// Nil for `.cancelled`: the person closed the panel, and the Safari path stays
     /// silent then too. Every other failure the coordinator throws (busy, too large,
     /// unreadable) happens before the panel opens, so it gets an alert.
     static func make(for outcome: PortalSigningService.Outcome, canRetry: Bool) -> PortalSigningAlert? {
@@ -41,7 +40,7 @@ struct PortalSigningAlert: Equatable {
         switch outcome {
         case .uploaded:
             return PortalSigningAlert(style: .informational, title: uploadedTitle, detail: nil, buttons: [ok])
-        case .failed(let message) where message == WebSigningBridge.cancelledMessage:
+        case .cancelled:
             return nil
         case .refused(let message), .failed(let message):
             return PortalSigningAlert(style: .warning, title: message, detail: nil, buttons: [ok])

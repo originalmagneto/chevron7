@@ -153,12 +153,12 @@ final class PortalSigningServiceTests: XCTestCase {
         XCTAssertFalse(service.isBusy)
     }
 
-    func testCancelInThePanelFailsWithTheCoordinatorsMessageAndUploadsNothing() async {
+    func testCancelInThePanelIsTypedAndUploadsNothing() async {
         let service = makeService(sign: { _ in throw WebSigningCoordinator.Failure.cancelled })
 
         let outcome = await service.open(Self.link)
 
-        XCTAssertEqual(outcome, .failed(WebSigningCoordinator.Failure.cancelled.errorDescription!))
+        XCTAssertEqual(outcome, .cancelled)
         XCTAssertTrue(recorder.uploads.isEmpty)
         XCTAssertTrue(recorder.kept.isEmpty)
         XCTAssertFalse(service.canRetryUpload)
@@ -195,7 +195,7 @@ final class PortalSigningServiceTests: XCTestCase {
 
     func testFailedUploadKeepsACopyAndCanBeRetriedOnce() async {
         var uploadAttempts = 0
-        let refusal = PortalSigningError.uploadRefused(422, "Dokument už bol podpísaný")
+        let refusal = PortalSigningError.uploadRefused(503, nil)
         let service = makeService(upload: { _, _ in
             uploadAttempts += 1
             if uploadAttempts == 1 { throw refusal }
@@ -343,16 +343,54 @@ extension PortalSigningServiceTests {
         }
     }
 
-    func testOtherUploadRefusalsAreNotExpired() async {
-        for error in [PortalSigningError.uploadRefused(422, "x"), .uploadRefused(500, nil), .transport("offline")] {
+    /// Only a lost connection or a server error can be retried: the portal's upload does
+    /// not refuse a session that is no longer pending, so resending after a 4xx or 3xx
+    /// could turn a failed portal session into a signed one.
+    func testOnlyALostConnectionOrAServerErrorCanBeRetried() async {
+        let retryable = [PortalSigningError.transport("offline"), .uploadRefused(500, nil), .uploadRefused(503, nil)]
+        let final = [PortalSigningError.uploadRefused(422, "x"), .uploadRefused(400, nil), .uploadRefused(302, nil),
+                     .uploadRefused(409, nil), .uploadRefused(413, nil)]
+        for (error, canRetry) in retryable.map({ ($0, true) }) + final.map({ ($0, false) }) {
             recorder = Recorder()
             let service = makeService(upload: { _, _ in throw error })
 
             let outcome = await service.open(Self.link)
 
-            XCTAssertEqual(outcome, .uploadFailed(message: error.errorDescription!, keptAt: Self.keptAt, expired: false))
-            XCTAssertTrue(service.canRetryUpload)
+            XCTAssertEqual(outcome, .uploadFailed(message: error.errorDescription!, keptAt: Self.keptAt, expired: false),
+                           "\(error)")
+            XCTAssertEqual(recorder.kept.count, 1, "\(error): the signed copy is kept")
+            XCTAssertEqual(service.canRetryUpload, canRetry, "\(error)")
         }
+    }
+
+    func testCancelledUploadIsNotRetryable() async {
+        let service = makeService(upload: { _, _ in throw CancellationError() })
+
+        let outcome = await service.open(Self.link)
+
+        guard case .uploadFailed = outcome else { return XCTFail("expected an upload failure, got \(outcome)") }
+        XCTAssertFalse(service.canRetryUpload)
+    }
+
+    /// One retry only: a transport error, then a server error on the retry, leaves nothing
+    /// to send.
+    func testRetryFailingAgainWithAServerErrorLeavesNothingToRetry() async {
+        var attempts = 0
+        let service = makeService(upload: { _, _ in
+            attempts += 1
+            throw attempts == 1 ? PortalSigningError.transport("offline") : PortalSigningError.uploadRefused(502, nil)
+        })
+
+        _ = await service.open(Self.link)
+        XCTAssertTrue(service.canRetryUpload)
+        let retried = await service.retryUpload()
+
+        XCTAssertEqual(retried, .uploadFailed(message: PortalSigningError.uploadRefused(502, nil).errorDescription!,
+                                              keptAt: Self.keptAt))
+        XCTAssertFalse(service.canRetryUpload)
+        let again = await service.retryUpload()
+        XCTAssertEqual(again, .failed("Nie je čo odoslať znova."))
+        XCTAssertEqual(attempts, 2)
     }
 
     func testRetryRefusedForAnExpiredTokenIsMarkedExpired() async {
@@ -445,7 +483,7 @@ final class PortalSigningAlertTests: XCTestCase {
 
     /// A cancel in the panel stays silent, as on the Safari path: the person closed it.
     func testCancelInThePanelShowsNoAlert() {
-        XCTAssertNil(PortalSigningAlert.make(for: .failed(WebSigningBridge.cancelledMessage), canRetry: false))
+        XCTAssertNil(PortalSigningAlert.make(for: .cancelled, canRetry: false))
     }
 
     func testFailedUploadOffersRetryWhileItIsPossible() throws {
