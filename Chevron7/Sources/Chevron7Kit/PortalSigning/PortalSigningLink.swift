@@ -7,12 +7,13 @@ import Foundation
 public enum PortalSigningLinkError: Error, Equatable, LocalizedError {
     case notASigningLink
     case missingLink
+    case malformedHost
     case insecure(String)
     case hostNotAllowed(String)
 
     public var errorDescription: String? {
         switch self {
-        case .notASigningLink, .missingLink:
+        case .notASigningLink, .missingLink, .malformedHost:
             "Odkaz na podpis je neúplný. Otvorte ho znova na portáli."
         case .insecure(let host):
             "Odkaz na podpis z \(host) nie je zabezpečený (chýba HTTPS), preto ho Chevron7 neotvorí."
@@ -39,20 +40,33 @@ public struct PortalSigningLink: Equatable, Sendable {
         return hosts
     }
 
+    /// The host as an alert may show it: the lowercased percent-encoded form, at most 100 characters.
+    /// Nil when the host carries a percent escape, whitespace or a control character (decoded text a
+    /// page could use to put its own words into an alert).
+    static func displayHost(of url: URL) -> String? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let raw = components.percentEncodedHost, !raw.isEmpty, !raw.contains("%") else { return nil }
+        func unsafe(_ text: String) -> Bool {
+            text.unicodeScalars.contains { $0.properties.isWhitespace || $0.properties.generalCategory == .control }
+        }
+        if unsafe(raw) || unsafe(url.host ?? "") { return nil }
+        return String(raw.lowercased().prefix(100))
+    }
+
     public static func parse(_ url: URL, allowedHosts: Set<String>) throws -> PortalSigningLink {
         guard isPortalSigningURL(url) else { throw PortalSigningLinkError.notASigningLink }
         let linkItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.filter { $0.name == "linkUrl" } ?? []
         guard linkItems.count == 1, let value = linkItems[0].value,
-              let json = URL(string: value), let host = json.host?.lowercased() else {
+              let json = URL(string: value), json.host != nil else {
             throw PortalSigningLinkError.missingLink
         }
+        guard let host = displayHost(of: json) else { throw PortalSigningLinkError.malformedHost }
         guard json.scheme?.lowercased() == "https" else { throw PortalSigningLinkError.insecure(host) }
         guard let components = URLComponents(url: json, resolvingAgainstBaseURL: false),
               components.user == nil, components.password == nil,
               json.user == nil, json.password == nil,
               json.port == nil || json.port == 443,
-              components.percentEncodedHost?.contains("%") != true,
               allowedHosts.contains(host) else {
             throw PortalSigningLinkError.hostNotAllowed(host)
         }

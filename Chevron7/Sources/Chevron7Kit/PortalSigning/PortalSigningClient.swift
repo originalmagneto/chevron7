@@ -20,7 +20,8 @@ public enum PortalSigningError: Error, Equatable, LocalizedError {
         case .unsupportedVersion:
             "Portál poslal žiadosť v novšom formáte. Aktualizujte Chevron7."
         case .foreignHost(let host):
-            "Žiadosť odkazuje na iný server (\(host)) než portál, z ktorého prišla. Chevron7 ju neotvorí."
+            "Žiadosť odkazuje na iný server" + (host.isEmpty ? "" : " (\(host))")
+                + " než portál, z ktorého prišla. Chevron7 ju neotvorí."
         case .unsupportedFormat(let format):
             "Formát podpisu \(format) Chevron7 nepodporuje."
         case .tooLarge:
@@ -88,9 +89,16 @@ public struct PortalSigningClient: Sendable {
     /// Ephemeral session (nothing cached on disk) that never follows redirects: a 3xx could send the
     /// session token or the signed document to a host the same-host rule never checked.
     public static func makeDefaultTransport() -> any AVMHTTPTransport {
-        URLSessionAVMTransport(session: URLSession(configuration: .ephemeral,
-                                                   delegate: RedirectRefusingDelegate(),
-                                                   delegateQueue: nil))
+        URLSessionAVMTransport(session: makeDefaultSession())
+    }
+
+    /// The session behind the default transport: no redirects, and a stalled portal ends after 30 s
+    /// without data or 120 s in all.
+    static func makeDefaultSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 120
+        return URLSession(configuration: configuration, delegate: RedirectRefusingDelegate(), delegateQueue: nil)
     }
 
     final class RedirectRefusingDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -219,13 +227,15 @@ public struct PortalSigningClient: Sendable {
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw PortalSigningError.invalidResponse
         }
+        guard let shown = PortalSigningLink.displayHost(of: url) else {
+            throw PortalSigningError.foreignHost("")
+        }
         guard url.scheme?.lowercased() == "https",
-              url.host?.lowercased() == host,
+              shown == host,
               url.port == nil || url.port == 443,
               components.user == nil, components.password == nil,
-              url.user == nil, url.password == nil,
-              components.percentEncodedHost?.contains("%") != true else {
-            throw PortalSigningError.foreignHost(url.host ?? "")
+              url.user == nil, url.password == nil else {
+            throw PortalSigningError.foreignHost(shown)
         }
         return url
     }

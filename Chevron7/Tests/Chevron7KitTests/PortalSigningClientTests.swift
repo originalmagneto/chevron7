@@ -86,6 +86,28 @@ final class PortalSigningClientTests: XCTestCase {
             [response(200, json(source: "https://user@agp.test/doc.pdf"))]))
     }
 
+    func testForeignSourceWithDecodedTextNamesNoHost() async throws {
+        let probe = "https://V%C3%A1%C5%A1%20%C3%BA%C4%8Det%20bol%20zablokovan%C3%BD.%20Zavolajte%20112.example/x"
+        for source in [probe, probe.replacingOccurrences(of: "https", with: "http")] {
+            let client = PortalSigningClient(transport: ScriptedPortalTransport([response(200, json(source: source))]))
+            do {
+                _ = try await client.fetchJob(try link())
+                XCTFail("expected throw")
+            } catch let error as PortalSigningError {
+                let text = error.localizedDescription
+                XCTAssertFalse(text.contains("Váš"))
+                XCTAssertFalse(text.contains("Zavolajte"))
+            }
+        }
+    }
+
+    func testDefaultSessionRefusesRedirectsAndTimesOut() {
+        let session = PortalSigningClient.makeDefaultSession()
+        XCTAssertTrue(session.delegate is PortalSigningClient.RedirectRefusingDelegate)
+        XCTAssertEqual(session.configuration.timeoutIntervalForRequest, 30)
+        XCTAssertEqual(session.configuration.timeoutIntervalForResource, 120)
+    }
+
     func testDefaultPortAndHostCaseAreAccepted() async throws {
         let transport = ScriptedPortalTransport([
             response(200, json(source: "https://AGP.test:443/doc.pdf")), response(200, "x")])

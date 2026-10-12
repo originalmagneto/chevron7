@@ -57,7 +57,7 @@ final class PortalSigningLinkTests: XCTestCase {
 
     func testRefusesPercentEncodedHost() {
         XCTAssertThrowsError(try PortalSigningLink.parse(link("https://agp%2eslovensko.digital/x.json"), allowedHosts: hosts)) {
-            XCTAssertEqual($0 as? PortalSigningLinkError, .hostNotAllowed("agp.slovensko.digital"))
+            XCTAssertEqual($0 as? PortalSigningLinkError, .malformedHost)
         }
     }
 
@@ -86,5 +86,30 @@ final class PortalSigningLinkTests: XCTestCase {
     func testConfiguredPortalHostIsAdmitted() throws {
         let configured = PortalSigningLink.allowedHosts(configuredPortal: URL(string: "https://portal.example.sk"))
         XCTAssertNoThrow(try PortalSigningLink.parse(link("https://portal.example.sk/x.json"), allowedHosts: configured))
+    }
+
+    func testDecodedHostTextNeverReachesAnAlert() {
+        let probe = "V%C3%A1%C5%A1%20%C3%BA%C4%8Det%20bol%20zablokovan%C3%BD.%20Zavolajte%20112.example/x"
+        for scheme in ["https", "http"] {
+            XCTAssertThrowsError(try PortalSigningLink.parse(link("\(scheme)://\(probe)"), allowedHosts: hosts)) {
+                XCTAssertEqual($0 as? PortalSigningLinkError, .malformedHost)
+                let text = $0.localizedDescription
+                XCTAssertFalse(text.contains("Váš"))
+                XCTAssertFalse(text.contains("Zavolajte"))
+            }
+        }
+    }
+
+    func testControlCharactersInTheHostAreMalformed() {
+        XCTAssertThrowsError(try PortalSigningLink.parse(link("https://evil%0A.example/x"), allowedHosts: hosts)) {
+            XCTAssertEqual($0 as? PortalSigningLinkError, .malformedHost)
+        }
+    }
+
+    func testAlertHostIsTruncatedTo100Characters() {
+        let long = String(repeating: "a", count: 150) + ".example"
+        XCTAssertThrowsError(try PortalSigningLink.parse(link("https://\(long)/x"), allowedHosts: hosts)) {
+            XCTAssertEqual($0 as? PortalSigningLinkError, .hostNotAllowed(String(long.prefix(100))))
+        }
     }
 }
