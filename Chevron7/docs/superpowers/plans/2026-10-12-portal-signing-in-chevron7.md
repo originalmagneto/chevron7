@@ -395,7 +395,7 @@ public struct PortalSigningLink: Equatable, Sendable {
 
 ### Task B6: Live check (owner gate, after the portal PR runs on staging)
 
-- [ ] Once Slovensko.Digital deploys the portal PR to `agp.dev.slovensko.digital`: create a request with `agp-probe` to the owner, open the link in Safari, choose "Chevron7 (macOS)", sign with a card in the panel, see the portal page turn signed and `agp-probe --watch` report completion. Record the result in the spec. Until then the feature is covered by unit tests only, and the release note stays out of a release (the owner holds releases anyway).
+- [ ] Once Slovensko.Digital deploys the portal PR to `agp.dev.slovensko.digital`: create a request with `agp-probe` to the owner, open the link in Safari, choose "Chevron7 (macOS)", sign with a card in the panel, see the portal page turn signed and `agp-probe --watch` report completion. Record the result in the spec. Until then the feature is covered by unit tests only, and the release note stays out of a release (the owner holds releases anyway): it is kept in the spec under "Release note (added with the live check)" and is added to `docs/releases/changes/` as `feat-podpis-z-autogram-portalu.md` only once this check passes.
 
 ---
 

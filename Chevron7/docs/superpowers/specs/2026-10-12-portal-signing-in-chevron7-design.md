@@ -87,3 +87,9 @@ Modelled on `EidentitaSession` (link with `linkUrl` to a JSON, token-only access
 - Gate: offered with `qes` (proposed) or only with `standalone_qes`?
 - Method icon: we provide an SVG; they may prefer their own.
 - Whether `version` in the JSON is welcome (proposed so the app can refuse an unknown future shape).
+
+## Release note (added with the live check)
+
+The note is kept here, not in `docs/releases/changes/`, so no release carries it before the live check passes. Add it as `docs/releases/changes/feat-podpis-z-autogram-portalu.md` with this exact text once the check succeeds:
+
+- **Podpis žiadosti z Autogram Portalu v Chevron7.** Ak vám niekto pošle dokument na podpis cez Autogram Portal, vyberte na stránke podpisu „Chevron7 (macOS)“: dokument sa otvorí v Chevron7, podpíšete ho kartou alebo mobilom a podpísaný sa sám odošle späť na portál. Funguje, keď túto možnosť ponúkne aj portál.
