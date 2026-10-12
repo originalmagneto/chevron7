@@ -26,7 +26,6 @@ final class PortalSigningLinkTests: XCTestCase {
         XCTAssertFalse(PortalSigningLink.isPortalSigningURL(URL(fileURLWithPath: "/tmp/a.pdf")))
     }
 
-    // Review focus 1
     func testRefusesOtherHostsHttpAndCredentials() {
         XCTAssertThrowsError(try PortalSigningLink.parse(link("https://evil.example/x.json"), allowedHosts: hosts)) {
             XCTAssertEqual($0 as? PortalSigningLinkError, .hostNotAllowed("evil.example"))
@@ -44,5 +43,48 @@ final class PortalSigningLinkTests: XCTestCase {
 
     func testHostMatchIsCaseInsensitive() throws {
         XCTAssertNoThrow(try PortalSigningLink.parse(link("https://AGP.Slovensko.Digital/x.json"), allowedHosts: hosts))
+    }
+
+    func testRefusesNonDefaultPort() {
+        XCTAssertThrowsError(try PortalSigningLink.parse(link("https://agp.slovensko.digital:8443/x.json"), allowedHosts: hosts)) {
+            XCTAssertEqual($0 as? PortalSigningLinkError, .hostNotAllowed("agp.slovensko.digital"))
+        }
+    }
+
+    func testAcceptsExplicitDefaultPort() throws {
+        XCTAssertNoThrow(try PortalSigningLink.parse(link("https://agp.slovensko.digital:443/x.json"), allowedHosts: hosts))
+    }
+
+    func testRefusesPercentEncodedHost() {
+        XCTAssertThrowsError(try PortalSigningLink.parse(link("https://agp%2eslovensko.digital/x.json"), allowedHosts: hosts)) {
+            XCTAssertEqual($0 as? PortalSigningLinkError, .hostNotAllowed("agp.slovensko.digital"))
+        }
+    }
+
+    func testRefusesEmptyUserinfo() {
+        XCTAssertThrowsError(try PortalSigningLink.parse(link("https://@agp.slovensko.digital/x.json"), allowedHosts: hosts)) {
+            XCTAssertEqual($0 as? PortalSigningLinkError, .hostNotAllowed("agp.slovensko.digital"))
+        }
+    }
+
+    func testRefusesDuplicateLinkUrl() {
+        var components = URLComponents(string: "chevron7://sign")!
+        components.queryItems = [
+            URLQueryItem(name: "linkUrl", value: "https://agp.slovensko.digital/a.json"),
+            URLQueryItem(name: "linkUrl", value: "https://agp.slovensko.digital/b.json"),
+        ]
+        XCTAssertThrowsError(try PortalSigningLink.parse(components.url!, allowedHosts: hosts)) {
+            XCTAssertEqual($0 as? PortalSigningLinkError, .missingLink)
+        }
+    }
+
+    func testDefaultAllowedHostsAreTheTwoAGPHosts() {
+        XCTAssertEqual(PortalSigningLink.allowedHosts(configuredPortal: nil),
+                       ["agp.slovensko.digital", "agp.dev.slovensko.digital"])
+    }
+
+    func testConfiguredPortalHostIsAdmitted() throws {
+        let configured = PortalSigningLink.allowedHosts(configuredPortal: URL(string: "https://portal.example.sk"))
+        XCTAssertNoThrow(try PortalSigningLink.parse(link("https://portal.example.sk/x.json"), allowedHosts: configured))
     }
 }
