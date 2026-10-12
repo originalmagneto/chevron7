@@ -49,6 +49,20 @@ public struct PortalSigningJob: Equatable, Sendable {
     public var level: String
     public var container: String?
 
+    public init(host: String, sender: String?, filename: String, contentType: String, document: Data,
+                destinationURL: URL, callbackURL: URL?, format: String, level: String, container: String?) {
+        self.host = host
+        self.sender = sender
+        self.filename = filename
+        self.contentType = contentType
+        self.document = document
+        self.destinationURL = destinationURL
+        self.callbackURL = callbackURL
+        self.format = format
+        self.level = level
+        self.container = container
+    }
+
     /// The engine's signature level, for example `PAdES_BASELINE_T`.
     public var engineSignatureLevel: String { "\(format)_\(level)" }
 }

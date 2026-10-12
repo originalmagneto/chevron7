@@ -20,12 +20,15 @@ final class SignedDocumentStore {
         case app
         case browser
         case integration
+        /// A `chevron7://sign` link from Autogram Portal, signed in the web signing panel.
+        case portal
 
         var label: String {
             switch self {
             case .app: return "V aplikácii"
             case .browser: return "Z prehliadača"
             case .integration: return "Z inej aplikácie"
+            case .portal: return "Autogram Portal"
             }
         }
     }
@@ -149,12 +152,14 @@ final class SignedDocumentStore {
 
     /// Moves copies kept from browser signatures that are older than `days` to the
     /// Trash and drops their entries. Zero keeps everything. Documents signed in the
-    /// app are never touched: they sit where the person chose to save them.
+    /// app are never touched: they sit where the person chose to save them. A portal
+    /// request is signed in the same panel and kept in the same folder, so its copy
+    /// expires like a browser copy.
     @discardableResult
     func purgeBrowserCopies(olderThanDays days: Int) -> Int {
         guard days > 0 else { return 0 }
         let cutoff = now().addingTimeInterval(-Double(days) * 86_400)
-        let expired = entries.filter { $0.origin == .browser && $0.signedAt < cutoff }
+        let expired = entries.filter { [.browser, .portal].contains($0.origin) && $0.signedAt < cutoff }
         guard !expired.isEmpty else { return 0 }
         expired.forEach(trashCopy(of:))
         let expiredIDs = Set(expired.map(\.id))

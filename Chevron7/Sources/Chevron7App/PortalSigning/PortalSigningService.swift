@@ -1,0 +1,164 @@
+// SPDX-FileCopyrightText: 2026 Marián Čuprík
+// SPDX-License-Identifier: EUPL-1.2
+
+import Chevron7Kit
+import Chevron7WebBridge
+import Foundation
+
+/// Signs an Autogram Portal request (`chevron7://sign?linkUrl=...`) in the Safari panel
+/// and uploads the result to the portal.
+///
+/// The link is checked before anything is fetched, the job's document goes to the same
+/// confirmation panel as a Safari request (nothing signs without the person), and the
+/// signed file goes back only to the portal the link came from. A refused upload keeps
+/// a copy of the signed file, so a signature is never lost, and may be retried once.
+///
+/// One portal request at a time: a second link while one is being fetched, signed or
+/// uploaded is refused before it is fetched. URLs carry the portal's session token, so
+/// none of them is ever logged or put into a message.
+@MainActor
+final class PortalSigningService {
+    enum Outcome: Equatable {
+        case uploaded
+        case refused(String)
+        case failed(String)
+        case uploadFailed(message: String, keptAt: URL)
+    }
+
+    static let busyMessage = "Chevron7 práve podpisuje inú žiadosť. Dokončite ju a otvorte odkaz znova."
+    static let nothingToRetryMessage = "Nie je čo odoslať znova."
+    static let unreadableResultMessage = "Podpísaný dokument sa nepodarilo prečítať, preto sa na portál neodoslal."
+    static let copyNotKeptMessage = "Kópiu podpísaného dokumentu sa nepodarilo uložiť."
+
+    /// A signed document the portal did not accept, waiting for its one retry.
+    private struct FailedUpload {
+        let content: String
+        let destination: URL
+        let keptAt: URL
+    }
+
+    private let allowedHosts: () -> Set<String>
+    private let fetch: (PortalSigningLink) async throws -> PortalSigningJob
+    private let sign: (WebSignRequest) async throws -> WebSignResponse
+    private let upload: (String, URL) async throws -> Void
+    private let keepCopy: (Data, String) throws -> URL
+
+    /// True from the moment a link is accepted until its outcome is known, and while
+    /// a retry uploads.
+    private(set) var isBusy = false
+    private var failedUpload: FailedUpload?
+
+    /// Whether `retryUpload()` has something to send.
+    var canRetryUpload: Bool { failedUpload != nil && !isBusy }
+
+    init(allowedHosts: @escaping () -> Set<String>,
+         fetch: @escaping (PortalSigningLink) async throws -> PortalSigningJob,
+         sign: @escaping (WebSignRequest) async throws -> WebSignResponse,
+         upload: @escaping (String, URL) async throws -> Void,
+         keepCopy: @escaping (Data, String) throws -> URL) {
+        self.allowedHosts = allowedHosts
+        self.fetch = fetch
+        self.sign = sign
+        self.upload = upload
+        self.keepCopy = keepCopy
+    }
+
+    func open(_ url: URL) async -> Outcome {
+        guard !isBusy else { return .refused(Self.busyMessage) }
+        let link: PortalSigningLink
+        do {
+            link = try PortalSigningLink.parse(url, allowedHosts: allowedHosts())
+        } catch {
+            return .refused(Self.message(for: error))
+        }
+
+        // Set before the first suspension, so a second link arriving meanwhile is refused.
+        isBusy = true
+        defer { isBusy = false }
+        // A new request ends the old one's retry: a later retry must never send an
+        // older document.
+        failedUpload = nil
+
+        let job: PortalSigningJob
+        do {
+            job = try await fetch(link)
+        } catch {
+            return .failed(Self.message(for: error))
+        }
+
+        let request = Self.request(for: job)
+        let response: WebSignResponse
+        do {
+            response = try await sign(request)
+        } catch {
+            // Cancelled or failed in the panel: nothing is uploaded.
+            return .failed(Self.message(for: error))
+        }
+        guard let signed = Data(base64Encoded: response.content) else {
+            return .failed(Self.unreadableResultMessage)
+        }
+
+        do {
+            try await upload(response.content, job.destinationURL)
+            return .uploaded
+        } catch {
+            let message = Self.message(for: error)
+            let keptAt: URL
+            do {
+                keptAt = try keepCopy(signed, request.filename)
+            } catch {
+                return .failed(message + " " + Self.copyNotKeptMessage)
+            }
+            failedUpload = FailedUpload(content: response.content, destination: job.destinationURL, keptAt: keptAt)
+            return .uploadFailed(message: message, keptAt: keptAt)
+        }
+    }
+
+    /// Sends the last refused upload once more. Only one retry: whatever it returns,
+    /// nothing is left to send afterwards, and the kept copy stays where it is.
+    func retryUpload() async -> Outcome {
+        guard !isBusy else { return .refused(Self.busyMessage) }
+        guard let pendingUpload = failedUpload else { return .failed(Self.nothingToRetryMessage) }
+        failedUpload = nil
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await upload(pendingUpload.content, pendingUpload.destination)
+            return .uploaded
+        } catch {
+            return .uploadFailed(message: Self.message(for: error), keptAt: pendingUpload.keptAt)
+        }
+    }
+
+    // MARK: - Mapping
+
+    /// The panel request for a portal job: the same shape a Safari page sends, with the
+    /// portal's host as the page host.
+    static func request(for job: PortalSigningJob) -> WebSignRequest {
+        let contentType = job.contentType.trimmingCharacters(in: .whitespacesAndNewlines)
+        return WebSignRequest(requestID: UUID().uuidString,
+                              filename: plainFilename(job.filename, contentType: contentType),
+                              content: job.document.base64EncodedString(),
+                              payloadMimeType: (contentType.isEmpty ? "application/pdf" : contentType) + ";base64",
+                              signatureLevel: job.engineSignatureLevel,
+                              container: job.format.uppercased() == "PADES" ? nil : job.container,
+                              pageHost: job.host)
+    }
+
+    /// The last path component of the portal's file name, never a path; a name that
+    /// reduces to nothing becomes "dokument".
+    static func plainFilename(_ name: String, contentType: String) -> String {
+        let unified = name.replacingOccurrences(of: "\\", with: "/")
+        let last = (unified as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard last.isEmpty || last == "." || last == ".." || last == "/" else { return last }
+        let isPDF = contentType.isEmpty || contentType.lowercased().hasPrefix("application/pdf")
+        return isPDF ? "dokument.pdf" : "dokument"
+    }
+
+    private static func message(for error: Error) -> String {
+        if let localized = error as? LocalizedError, let description = localized.errorDescription {
+            return description
+        }
+        return error.localizedDescription
+    }
+}

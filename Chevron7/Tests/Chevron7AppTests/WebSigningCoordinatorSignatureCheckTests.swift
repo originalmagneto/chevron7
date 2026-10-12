@@ -27,7 +27,8 @@ final class WebSigningCoordinatorSignatureCheckTests: XCTestCase {
     }
 
     private func makeCoordinator(provider: PanelCheckProvider,
-                                 transport: (any AVMHTTPTransport)? = nil) -> WebSigningCoordinator {
+                                 transport: (any AVMHTTPTransport)? = nil,
+                                 store: SignedDocumentStore? = nil) -> WebSigningCoordinator {
         let settings = makeSettingsStore()
         settings.useRealSigningProvider(provider)
         let mobile = MobileSigningCoordinator(clientFactory: {
@@ -35,8 +36,8 @@ final class WebSigningCoordinatorSignatureCheckTests: XCTestCase {
                       transport: transport ?? FailingAVMTransport(provider: provider))
         }, pollInterval: .milliseconds(5))
         return WebSigningCoordinator(settingsStore: settings,
-                                     signedDocumentStore: SignedDocumentStore(defaults: MemoryUserDefaults(),
-                                                                              trash: { _ in }),
+                                     signedDocumentStore: store ?? SignedDocumentStore(defaults: MemoryUserDefaults(),
+                                                                                       trash: { _ in }),
                                      prompt: SilentPrompt(),
                                      signatureCheck: WebSigningSignatureCheck(temporaryRoot: temporaryRoot),
                                      mobileSigning: mobile)
@@ -142,6 +143,44 @@ final class WebSigningCoordinatorSignatureCheckTests: XCTestCase {
         try await waitUntil { provider.validationCancelled }
         XCTAssertNil(coordinator.signatureCheck.loader)
         XCTAssertEqual(temporaryFiles(), [])
+    }
+
+    // MARK: - Request origin
+
+    /// A request from Autogram Portal is recorded under its own origin, and the panel
+    /// offers neither a timestamp beyond the level the portal asked for nor eIDENTITA.
+    func testPortalRequestIsRecordedAsPortalAndOffersNoAddedTimestamp() async throws {
+        let provider = PanelCheckProvider(holdsInspection: false)
+        let store = SignedDocumentStore(defaults: MemoryUserDefaults(), trash: { _ in })
+        let coordinator = makeCoordinator(provider: provider, store: store)
+        let handling = Task { [request = request()] in try await coordinator.handle(request, origin: .portal) }
+        try await waitUntil { coordinator.pending != nil }
+        XCTAssertFalse(coordinator.timestampSwitchAvailable)
+        XCTAssertFalse(coordinator.eidentitaConfigured, "the portal has its own eIDENTITA method")
+        coordinator.addsQualifiedTimestamp = true
+        XCTAssertEqual(coordinator.effectiveLevelDescription, "PAdES BASELINE B")
+        coordinator.addsQualifiedTimestamp = false
+        await insertCard(coordinator)
+
+        await coordinator.confirm()
+
+        _ = try await handling.value
+        XCTAssertEqual(store.entries.map(\.origin), [.portal])
+    }
+
+    func testBrowserRequestKeepsTheBrowserOrigin() async throws {
+        let provider = PanelCheckProvider(holdsInspection: false)
+        let store = SignedDocumentStore(defaults: MemoryUserDefaults(), trash: { _ in })
+        let coordinator = makeCoordinator(provider: provider, store: store)
+        let handling = Task { [request = request()] in try await coordinator.handle(request) }
+        try await waitUntil { coordinator.pending != nil }
+        XCTAssertTrue(coordinator.timestampSwitchAvailable)
+        await insertCard(coordinator)
+
+        await coordinator.confirm()
+
+        _ = try await handling.value
+        XCTAssertEqual(store.entries.map(\.origin), [.browser])
     }
 }
 

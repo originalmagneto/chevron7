@@ -109,6 +109,32 @@ final class SignedDocumentStoreTests: XCTestCase {
         XCTAssertEqual(store.entries.map(\.displayName), ["new-web.pdf", "old-app.pdf"])
     }
 
+    /// A copy kept from an Autogram Portal request follows the same retention as a
+    /// browser copy: it sits in the same output folder.
+    func testRetentionTrashesOldPortalCopiesToo() {
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        let store = makeStore(now: { clock })
+        store.record(displayName: "portal.pdf", origin: .portal, method: .card, signatureLevel: "T", signedBy: "X",
+                     url: file("portal_podpisane.pdf"))
+        clock = clock.addingTimeInterval(31 * 86_400)
+
+        XCTAssertEqual(store.purgeBrowserCopies(olderThanDays: 30), 1)
+        XCTAssertEqual(trashed, [file("portal_podpisane.pdf")])
+        XCTAssertTrue(store.entries.isEmpty)
+    }
+
+    func testPortalOriginIsLabelledAndPersists() throws {
+        XCTAssertEqual(SignedDocumentStore.Origin.portal.label, "Autogram Portal")
+        let defaults = MemoryUserDefaults()
+        let store = SignedDocumentStore(defaults: defaults, trash: { _ in })
+        store.record(displayName: "portal.pdf", origin: .portal, method: .card, signatureLevel: "T", signedBy: "X",
+                     url: nil)
+
+        let reloaded = SignedDocumentStore(defaults: defaults, trash: { _ in })
+
+        XCTAssertEqual(reloaded.entries.map(\.origin), [.portal])
+    }
+
     func testRetentionOfZeroDaysKeepsEverything() {
         var clock = Date(timeIntervalSince1970: 1_000_000)
         let store = makeStore(now: { clock })

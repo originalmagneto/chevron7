@@ -23,6 +23,8 @@ final class WebSigningCoordinator {
     struct Pending: Identifiable {
         let id: String
         let request: WebSignRequest
+        /// Where the request came from, for the signed documents list.
+        let origin: SignedDocumentStore.Origin
         let sizeDescription: String
         let kindDescription: String
         let pdfThumbnail: NSImage?
@@ -145,7 +147,7 @@ final class WebSigningCoordinator {
 
     /// The level actually used, after the timestamp preference is applied.
     private func effectiveLevel(for request: WebSignRequest) -> String {
-        guard addsQualifiedTimestamp, request.allowsAddedTimestamp, request.signatureLevel.hasSuffix("_B") else {
+        guard addsQualifiedTimestamp, timestampSwitchAvailable, request.signatureLevel.hasSuffix("_B") else {
             return request.signatureLevel
         }
         // Only the trailing marker, never the "_B" inside "_BASELINE".
@@ -157,9 +159,10 @@ final class WebSigningCoordinator {
         addsQualifiedTimestamp && (pending?.request.signatureLevel.hasSuffix("_B") ?? false)
     }
 
-    /// False on slovensko.sk, which accepts only the level it asked for.
+    /// False on slovensko.sk, which accepts only the level it asked for, and for an
+    /// Autogram Portal request, whose JSON names the level the portal wants.
     var timestampSwitchAvailable: Bool {
-        !isIntegrationRequest && (pending?.request.allowsAddedTimestamp ?? true)
+        !isIntegrationRequest && pending?.origin != .portal && (pending?.request.allowsAddedTimestamp ?? true)
     }
 
     /// Shown in the sheet so the consequence of the toggle is visible before signing.
@@ -282,9 +285,11 @@ final class WebSigningCoordinator {
 
     private var provider: any QualifiedSigningProviding { settingsStore.signingProvider }
 
-    /// Called from the XPC bridge. Suspends until the person signs or cancels.
+    /// Called from the XPC bridge, and for an Autogram Portal link with `origin`
+    /// `.portal`. Suspends until the person signs or cancels.
     func handle(_ request: WebSignRequest, integration: Bool = false,
-                browser: WebSignBrowser = .safari) async throws -> WebSignResponse {
+                browser: WebSignBrowser = .safari,
+                origin: SignedDocumentStore.Origin = .browser) async throws -> WebSignResponse {
         // isWorking too: after a cancel the engine may still be signing the old
         // request, and it holds the card until it ends.
         guard pending == nil, !isWorking, !session.isOpen, !otherSigningIsBusy() else {
@@ -328,6 +333,7 @@ final class WebSigningCoordinator {
         requestBrowser = browser
         pending = Pending(id: request.requestID,
                           request: request,
+                          origin: origin,
                           sizeDescription: Self.describeSize(bytes.count),
                           kindDescription: Self.describeKind(request),
                           pdfThumbnail: pdfThumb,
@@ -344,7 +350,9 @@ final class WebSigningCoordinator {
         pin = ""
         errorText = nil
         addsQualifiedTimestamp = false
-        eidentitaConfigured = readEidentitaConfiguration()
+        // The portal has its own eIDENTITA method, so its requests offer the phone
+        // only through Autogram v mobile.
+        eidentitaConfigured = origin == .portal ? false : readEidentitaConfiguration()
         prompt.show(coordinator: self)
         startCardWatch()
         // Synchronous, so `finish` always finds what it has to stop.
@@ -547,7 +555,7 @@ final class WebSigningCoordinator {
             if !isIntegrationRequest {
                 let saved = archive(content, for: pending.request)
                 signedDocumentStore.record(displayName: pending.request.filename,
-                                           origin: .browser,
+                                           origin: pending.origin,
                                            method: .mobile,
                                            signatureLevel: requested,
                                            signedBy: signedBy,
@@ -638,7 +646,7 @@ final class WebSigningCoordinator {
             if !isIntegrationRequest {
                 let saved = archive(payload, for: pending.request)
                 signedDocumentStore.record(displayName: pending.request.filename,
-                                           origin: .browser,
+                                           origin: pending.origin,
                                            method: .card,
                                            signatureLevel: level,
                                            signedBy: signedBy,
