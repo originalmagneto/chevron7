@@ -89,10 +89,57 @@ final class PortalSigningClientTests: XCTestCase {
     func testDefaultPortAndHostCaseAreAccepted() async throws {
         let transport = ScriptedPortalTransport([
             response(200, json(source: "https://AGP.test:443/doc.pdf")), response(200, "x")])
-        _ = try await PortalSigningClient(transport: transport).fetchJob(try link())
+        let job = try await PortalSigningClient(transport: transport).fetchJob(try link())
+        XCTAssertEqual(job.document, Data("x".utf8))
+        XCTAssertEqual(transport.requests.last?.url?.absoluteString, "https://AGP.test:443/doc.pdf")
+    }
+
+    func testUnparseableOrHostlessUrlsAreInvalidResponses() async throws {
+        try await expectError(.invalidResponse, ScriptedPortalTransport(
+            [response(200, json(source: "/relative/doc.pdf"))]))
+        try await expectError(.invalidResponse, ScriptedPortalTransport(
+            [response(200, json(destination: "not a url"))]))
+    }
+
+    func testRedirectOnTheJSONIsInvalidResponse() async throws {
+        try await expectError(.invalidResponse, ScriptedPortalTransport([response(302, "")]))
+    }
+
+    func testRedirectOnTheUploadIsRefused() async throws {
+        let transport = ScriptedPortalTransport([response(307, "")])
+        do {
+            try await PortalSigningClient(transport: transport).upload(signedBase64: "x", to: URL(string: "https://agp.test/up")!)
+            XCTFail("expected throw")
+        } catch let error as PortalSigningError {
+            XCTAssertEqual(error, .uploadRefused(307, nil))
+        }
+    }
+
+    func testJSONOverTheCapIsInvalidResponse() async throws {
+        let transport = ScriptedPortalTransport([response(200, json())])
+        let client = PortalSigningClient(transport: transport, maximumJSONBytes: 10)
+        do {
+            _ = try await client.fetchJob(try link())
+            XCTFail("expected throw")
+        } catch let error as PortalSigningError {
+            XCTAssertEqual(error, .invalidResponse)
+        }
+    }
+
+    func testDefaultTransportDelegateRefusesRedirects() async throws {
+        let delegate = PortalSigningClient.RedirectRefusingDelegate()
+        let session = URLSession(configuration: .ephemeral)
+        let task = session.dataTask(with: URL(string: "https://agp.test/a")!)
+        let redirect = HTTPURLResponse(url: URL(string: "https://agp.test/a")!, statusCode: 307,
+                                       httpVersion: nil, headerFields: ["Location": "https://evil.example/"])!
+        let next = await delegate.urlSession(session, task: task, willPerformHTTPRedirection: redirect,
+                                             newRequest: URLRequest(url: URL(string: "https://evil.example/")!))
+        XCTAssertNil(next)
+        session.invalidateAndCancel()
     }
 
     func testExpiredLinkOn403And404() async throws {
+        try await expectError(.linkExpired, ScriptedPortalTransport([response(401, "{}")]))
         try await expectError(.linkExpired, ScriptedPortalTransport([response(403, "{}")]))
         try await expectError(.linkExpired, ScriptedPortalTransport([response(404, "{}")]))
     }

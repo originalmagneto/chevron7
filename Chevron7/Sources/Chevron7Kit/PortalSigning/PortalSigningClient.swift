@@ -61,11 +61,30 @@ public struct PortalSigningClient: Sendable {
 
     private let transport: any AVMHTTPTransport
     private let maximumDocumentBytes: Int
+    private let maximumJSON: Int
 
-    public init(transport: any AVMHTTPTransport = URLSessionAVMTransport(),
-                maximumDocumentBytes: Int = 50_000_000) {
+    public init(transport: any AVMHTTPTransport = PortalSigningClient.makeDefaultTransport(),
+                maximumDocumentBytes: Int = 50_000_000,
+                maximumJSONBytes: Int = PortalSigningClient.maximumJSONBytes) {
         self.transport = transport
         self.maximumDocumentBytes = maximumDocumentBytes
+        self.maximumJSON = maximumJSONBytes
+    }
+
+    /// Ephemeral session (nothing cached on disk) that never follows redirects: a 3xx could send the
+    /// session token or the signed document to a host the same-host rule never checked.
+    public static func makeDefaultTransport() -> any AVMHTTPTransport {
+        URLSessionAVMTransport(session: URLSession(configuration: .ephemeral,
+                                                   delegate: RedirectRefusingDelegate(),
+                                                   delegateQueue: nil))
+    }
+
+    final class RedirectRefusingDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? {
+            nil
+        }
     }
 
     private struct VersionProbe: Decodable { var version: Int }
@@ -91,7 +110,7 @@ public struct PortalSigningClient: Sendable {
 
     public func fetchJob(_ link: PortalSigningLink) async throws -> PortalSigningJob {
         let jsonData = try await get(link.jsonURL, accept: "application/json")
-        guard jsonData.count <= Self.maximumJSONBytes else { throw PortalSigningError.tooLarge }
+        guard jsonData.count <= maximumJSON else { throw PortalSigningError.invalidResponse }
 
         let probe: VersionProbe
         do {
@@ -182,15 +201,17 @@ public struct PortalSigningClient: Sendable {
 
     /// An https URL on the portal's own host, default port, without credentials.
     private static func portalURL(_ string: String, host: String) throws -> URL {
-        guard let url = URL(string: string),
-              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              url.scheme?.lowercased() == "https",
+        guard let url = URL(string: string), url.host != nil,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            throw PortalSigningError.invalidResponse
+        }
+        guard url.scheme?.lowercased() == "https",
               url.host?.lowercased() == host,
               url.port == nil || url.port == 443,
               components.user == nil, components.password == nil,
               url.user == nil, url.password == nil,
               components.percentEncodedHost?.contains("%") != true else {
-            throw PortalSigningError.foreignHost(URL(string: string)?.host ?? "")
+            throw PortalSigningError.foreignHost(url.host ?? "")
         }
         return url
     }
