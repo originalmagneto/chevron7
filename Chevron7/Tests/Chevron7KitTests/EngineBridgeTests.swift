@@ -846,6 +846,10 @@ private final class RecordingSigningEngine: SigningEngine, @unchecked Sendable {
         signingDrivers
     }
 
+    func hardwareDrivers() async throws -> [SigningDriver] {
+        signingDrivers.filter { $0.id.contains("@") }
+    }
+
     func certificates(driverID: String, pin: Secret?) async throws -> [SigningCertificate] {
         cardCertificates
     }
@@ -883,6 +887,24 @@ final class EngineBridgeSignsExtraFilesAsDataObjectsTests: XCTestCase {
         return SigningRequest(pdfData: pdf, identityID: "engine:eid", includeTimestamp: false,
                               extraFiles: entries, filename: "dokument.pdf",
                               signsExtraFilesAsDataObjects: signsExtraFilesAsDataObjects)
+    }
+
+    func testHardwareSelectionUsesTheChosenSlotAndCertificateFingerprint() async throws {
+        let first = SigningDriver(id: "gemalto@1.first", displayName: "First", tokenPresent: true)
+        let second = SigningDriver(id: "bit4id@5.second", displayName: "Second", tokenPresent: true)
+        let fingerprint = "v1:" + String(repeating: "a", count: 64)
+        let certificate = SigningCertificate(serialNumber: "42", displayName: "Signer", issuer: "Issuer",
+            validFrom: .distantPast, validUntil: .distantFuture, certificateKey: fingerprint, holderKey: "test", certificateQualification: "QESIG")
+        let engine = RecordingSigningEngine(drivers: [first, second], certificates: [certificate])
+        let provider = EngineBridgeSigningProvider(engine: engine)
+        let hardware = await provider.hardwareIdentities()
+        let choices = await provider.resolveIdentities(pin: "1234", onHardware: hardware.last?.id)
+        XCTAssertEqual(hardware.count, 2)
+        let selected = try XCTUnwrap(choices?.first)
+        _ = try await provider.sign(SigningRequest(pdfData: TestPDFBuilder.singlePageWhitePDF(),
+            identityID: selected.id, includeTimestamp: false, pin: "1234"))
+        XCTAssertEqual(engine.capturedRequest?.driverID, second.id)
+        XCTAssertEqual(engine.capturedRequest?.certificateSerial, fingerprint)
     }
 
     /// ZaKo: the PDF/A and the clause XDC arrive at the engine as two data objects

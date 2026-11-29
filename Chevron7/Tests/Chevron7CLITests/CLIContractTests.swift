@@ -22,6 +22,19 @@ final class CLIContractTests: XCTestCase {
         XCTAssertEqual(options.arguments["attachments"]?.array?.count, 1)
     }
 
+    func testHardwareOptionsAndReadOnlyRequestRecovery() throws {
+        let hash = String(repeating: "a", count: 64)
+        let args = ["sign", "/tmp/input.pdf", "--output", "/tmp/output.pdf"]
+        let options = try CLIOptions(args + ["--method", "card", "--level", "T", "--input-sha256", hash])
+        XCTAssertEqual(options.arguments["method"], .string("card"))
+        XCTAssertEqual(options.arguments["inputSHA256"], .string(hash))
+        XCTAssertNil(try CLIOptions(args).arguments["method"])
+        XCTAssertThrowsError(try CLIOptions(args + ["--method", "mobile"]))
+        let recovery = try CLIOptions(["jobs", "find", "lawoss-request"])
+        XCTAssertEqual(recovery.method, "jobs.find")
+        XCTAssertEqual(recovery.arguments, ["requestKey": .string("lawoss-request")])
+    }
+
     func testFixedMCPToolPrivilegesAndStrictSchemas() throws {
         let options = try CLIOptions(["mcp", "--root", "/tmp"])
         let tools = IntegrationTool.available(options: options)

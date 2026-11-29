@@ -65,19 +65,37 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         return identities
     }
 
+    public func hardwareIdentities() async -> [SigningIdentityInfo] {
+        guard let drivers = try? await engine.hardwareDrivers() else { return [] }
+        return Self.usableDrivers(drivers).map {
+            Self.syntheticIdentity(driverNames: [$0.displayName], driverID: $0.id, hardware: $0)
+        }
+    }
+
     /// Načíta certifikáty pred vykreslením grafického podpisu.
     public func resolveIdentities(pin: String) async -> [SigningIdentityInfo]? {
+        await resolveIdentities(pin: pin, onHardware: nil)
+    }
+
+    public func resolveIdentities(pin: String, onHardware identityID: String?) async -> [SigningIdentityInfo]? {
         do {
-            let drivers = try await engine.drivers()
+            let drivers = try await (identityID == nil ? engine.drivers() : engine.hardwareDrivers())
             let usable = Self.usableDrivers(drivers)
-            guard let driverID = (usable.first(where: { $0.id == Self.driverID }) ?? usable.first)?.id else {
+            let driver = if let identityID {
+                usable.first { Self.syntheticIdentityIDPrefix + $0.id == identityID }
+            } else {
+                usable.first(where: { $0.id == Self.driverID }) ?? usable.first
+            }
+            guard let driver else {
                 let reason = Self.unusableDriverReason(drivers)
                 lastResolveErrorLock.withLock { $0 = reason ?? "Karta nie je dostupná: vložte ju do čítačky." }
                 return []
             }
+            let driverID = driver.id
+            let hardware = identityID == nil ? nil : driver
             // eID má chránenú autentizačnú cestu — BOK si vypýta eID klient vo vlastnom okne.
             // Komerčné karty (I.CA SecureStore a pod.) vyžadujú programovo zadaný PIN.
-            guard let enginePIN = Self.enginePIN(entered: pin, driverID: driverID) else {
+            guard let enginePIN = Self.enginePIN(entered: pin, driverID: driverID, hardware: hardware) else {
                 lastResolveErrorLock.withLock { $0 = "Pre túto kartu zadajte PIN." }
                 return nil
             }
@@ -86,11 +104,15 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 lastResolveErrorLock.withLock { $0 = "Na karte neboli nájdené podpisové certifikáty." }
                 return []
             }
-            cachedCertificates.withLock { $0 = discovery.certificates }
-            cachedCertificatesDriverID.withLock { $0 = driverID }
-            invalidateIdentityCache()
+            if hardware == nil {
+                cachedCertificates.withLock { $0 = discovery.certificates }
+                cachedCertificatesDriverID.withLock { $0 = driverID }
+                invalidateIdentityCache()
+            }
             lastResolveErrorLock.withLock { $0 = nil }
-            return discovery.certificates.map { Self.identityInfo(from: $0, driverID: driverID) }
+            return discovery.certificates.map { certificate in
+                Self.identityInfo(from: certificate, driverID: driverID, hardware: hardware)
+            }
         } catch {
             let message = error.localizedDescription
             let friendly: String
@@ -435,11 +457,12 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
 
     /// Whether the app has to collect the PIN for a card on this driver.
     public static func requiresPIN(driverID: String) -> Bool {
-        driverID != Self.driverID
+        driverID != Self.driverID && !driverID.hasPrefix(Self.driverID + "@")
     }
 
     /// The PIN handed to the engine, or nil when the card needs one and none was entered.
-    static func enginePIN(entered: String, driverID: String) -> String? {
+    static func enginePIN(entered: String, driverID: String, hardware: SigningDriver? = nil) -> String? {
+        if hardware?.protectedAuthenticationPath == true { return protectedAuthenticationPathPIN }
         if !entered.isEmpty { return entered }
         return requiresPIN(driverID: driverID) ? nil : protectedAuthenticationPathPIN
     }
@@ -453,10 +476,15 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 throw SigningError.signingFailed("Doložku nemožno pripojiť k tomuto typu podpisu.")
             }
         }
-        let drivers = (try? await engine.drivers()) ?? []
+        let selectedHardware = Self.hardwareSelection(request.identityID)
+        let drivers = (try? await (selectedHardware == nil ? engine.drivers() : engine.hardwareDrivers())) ?? []
         let usable = Self.usableDrivers(drivers)
-        let connectedDriver = usable.first(where: { $0.id == Self.driverID }) ?? usable.first
-        guard let driverID = connectedDriver?.id else {
+        let connectedDriver = if let selectedHardware {
+            usable.first { $0.id == selectedHardware.driver }
+        } else {
+            usable.first(where: { $0.id == Self.driverID }) ?? usable.first
+        }
+        guard let connectedDriver else {
             cachedCertificates.withLock { $0 = [] }
             invalidateIdentityCache()
             if let reason = Self.unusableDriverReason(drivers) {
@@ -464,7 +492,9 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             }
             throw SigningError.identityUnavailable
         }
-        guard let pin = Self.enginePIN(entered: request.pin ?? "", driverID: driverID) else {
+        let driverID = connectedDriver.id
+        guard let pin = Self.enginePIN(entered: request.pin ?? "", driverID: driverID,
+                                        hardware: selectedHardware == nil ? nil : connectedDriver) else {
             throw SigningError.identityUnavailable
         }
 
@@ -475,7 +505,14 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         let signerName: String
         let signerQualification: String?
         let signerIssuer: String?
-        if Self.signsWithoutCertificateDiscovery(driverID: driverID, preferredSerial: preferredSerial,
+        if let selectedHardware {
+            // The engine compares the certificate fingerprint on the opened slot
+            // before it can use the key. An absent or swapped certificate cannot fall back.
+            signingSerial = selectedHardware.certificate
+            signerName = ""
+            signerQualification = nil
+            signerIssuer = nil
+        } else if Self.signsWithoutCertificateDiscovery(driverID: driverID, preferredSerial: preferredSerial,
                                                  hasVisualStamp: request.visualStamp != nil) {
             // The eID signing slot holds one qualified key. Reading its certificates
             // first would open the eID client's BOK window once more, so the engine
@@ -857,28 +894,37 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     static let pinLoadCertificatesHint = "Zadajte PIN pre načítanie certifikátov"
     static let eidLoadCertificatesHint = "BOK zadáte v okne eID klienta"
 
-    static func syntheticIdentity(driverNames: [String] = [], driverID connectedDriverID: String? = nil) -> SigningIdentityInfo {
+    static func hardwareSelection(_ identityID: String) -> (driver: String, certificate: String)? {
+        guard identityID.hasPrefix(certificateIdentityPrefix) else { return nil }
+        let parts = identityID.dropFirst(certificateIdentityPrefix.count).split(separator: "|", maxSplits: 1)
+        guard parts.count == 2, parts[0].contains("@"), parts[1].hasPrefix("v1:") else { return nil }
+        return (String(parts[0]), String(parts[1]))
+    }
+
+    static func syntheticIdentity(driverNames: [String] = [], driverID connectedDriverID: String? = nil, hardware: SigningDriver? = nil) -> SigningIdentityInfo {
         let label: String
         if driverNames.isEmpty {
             label = "Podpisová karta (eID / advokátsky preukaz)"
         } else {
             label = "Karta pripojená: \(driverNames.joined(separator: " + "))"
         }
-        let protectedPath = connectedDriverID.map { !requiresPIN(driverID: $0) } ?? false
+        let protectedPath = hardware?.protectedAuthenticationPath == true ||
+            (connectedDriverID.map { !requiresPIN(driverID: $0) } ?? false)
         return SigningIdentityInfo(
-            id: "\(syntheticIdentityIDPrefix)\(driverID)",
+            id: syntheticIdentityIDPrefix + (hardware?.id ?? driverID),
             label: label,
             issuerSummary: protectedPath ? eidLoadCertificatesHint : pinLoadCertificatesHint,
             isMandateCertificate: false,
-            isQualified: true,
+            isQualified: hardware == nil,
             hasPrivateKey: true,
             requiresPIN: !protectedPath,
             usesProtectedAuthenticationPath: protectedPath)
     }
 
-    static func identityInfo(from certificate: SigningCertificate, driverID connectedDriverID: String) -> SigningIdentityInfo {
-        SigningIdentityInfo(
-            id: "\(certificateIdentityPrefix)\(certificate.serialNumber)",
+    static func identityInfo(from certificate: SigningCertificate, driverID connectedDriverID: String, hardware: SigningDriver? = nil) -> SigningIdentityInfo {
+        let protectedPath = hardware?.protectedAuthenticationPath == true || !requiresPIN(driverID: connectedDriverID)
+        return SigningIdentityInfo(
+            id: certificateIdentityPrefix + (hardware != nil ? "\(connectedDriverID)|\(certificate.certificateKey)" : certificate.serialNumber),
             label: certificate.displayName,
             issuerSummary: certificate.issuer,
             validUntil: certificate.validUntil,
@@ -889,8 +935,8 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                                                 displayName: certificate.displayName,
                                                 qualification: certificate.certificateQualification),
             hasPrivateKey: true,
-            requiresPIN: requiresPIN(driverID: connectedDriverID),
-            usesProtectedAuthenticationPath: !requiresPIN(driverID: connectedDriverID))
+            requiresPIN: !protectedPath,
+            usesProtectedAuthenticationPath: protectedPath)
     }
 
     static func selectCertificate(from certificates: [SigningCertificate],
@@ -925,6 +971,9 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         }
         if code("DRIVER_UNAVAILABLE") || code("DRIVER_NOT_FOUND") {
             return "Karta nie je dostupná: vložte ju do čítačky a skúste znova."
+        }
+        if code("CERTIFICATE_NOT_FOUND") {
+            return "Vybraný certifikát už nie je dostupný. Skontrolujte kartu alebo USB token."
         }
         if code("PIN_INCORRECT") {
             return "Nesprávny PIN alebo BOK."

@@ -68,6 +68,7 @@ final class WebSigningCoordinator {
     }
 
     private(set) var isIntegrationRequest = false
+    private(set) var cardOnly = false
     var otherSigningIsBusy: @MainActor () -> Bool = { false }
     var signingDidStart: (@MainActor (String) -> Void)?
     private(set) var pending: Pending?
@@ -86,10 +87,20 @@ final class WebSigningCoordinator {
     /// Bumped whenever the PIN field should take the keyboard.
     private(set) var pinFocusRequest = 0
     private var cardPresent = false
+    private var resolvedHardwareID: String?
     private var cardWatch: Task<Void, Never>?
 
     /// An eID takes its BOK in the eID client's own window; every other card
     /// needs the PIN typed here.
+    var canSignWithCard: Bool {
+        selectedIdentityID != nil && (!cardOnly || certificatesResolved)
+    }
+
+    func selectIdentity(_ id: String) {
+        if cardOnly && !certificatesResolved && selectedIdentityID != id { pin = "" }
+        selectedIdentityID = id
+    }
+
     var selectedIdentityRequiresPIN: Bool {
         !(identities.first(where: { $0.id == selectedIdentityID })?.usesProtectedAuthenticationPath ?? false)
     }
@@ -198,7 +209,7 @@ final class WebSigningCoordinator {
     }()
 
     var mobileSigningAvailable: Bool {
-        guard settingsStore.settings.mobileSigningEnabled else { return false }
+        guard !cardOnly, settingsStore.settings.mobileSigningEnabled else { return false }
         return pending.map({ Self.mobileRefusal(for: $0.request) == nil }) ?? true
     }
 
@@ -252,7 +263,7 @@ final class WebSigningCoordinator {
     private var provider: any QualifiedSigningProviding { settingsStore.signingProvider }
 
     /// Called from the XPC bridge. Suspends until the person signs or cancels.
-    func handle(_ request: WebSignRequest, integration: Bool = false) async throws -> WebSignResponse {
+    func handle(_ request: WebSignRequest, integration: Bool = false, cardOnly: Bool = false) async throws -> WebSignResponse {
         // isWorking too: after a cancel the engine may still be signing the old
         // request, and it holds the card until it ends.
         guard pending == nil, !isWorking, !session.isOpen, !otherSigningIsBusy() else {
@@ -293,6 +304,7 @@ final class WebSigningCoordinator {
         }
 
         isIntegrationRequest = integration
+        self.cardOnly = cardOnly
         pending = Pending(id: request.requestID,
                           request: request,
                           sizeDescription: Self.describeSize(bytes.count),
@@ -329,6 +341,7 @@ final class WebSigningCoordinator {
     private func startCardWatch() {
         cardWatch?.cancel()
         cardPresent = false
+        resolvedHardwareID = nil
         identities = []
         selectedIdentityID = nil
         cardWatch = Task { [weak self] in
@@ -340,9 +353,20 @@ final class WebSigningCoordinator {
     }
 
     func refreshIdentities() async {
-        guard pending != nil, !isWorking, !isReadingCertificates else { return }
-        let discovered = await provider.availableIdentities()
-        guard pending != nil, !isWorking, !isReadingCertificates else { return }
+        guard let pending, !isWorking, !isReadingCertificates else { return }
+        let discovered = if cardOnly, let engine = provider as? EngineBridgeSigningProvider {
+            await engine.hardwareIdentities()
+        } else if cardOnly {
+            [SigningIdentityInfo]()
+        } else {
+            await provider.availableIdentities()
+        }
+        guard self.pending?.id == pending.id, !isWorking, !isReadingCertificates else { return }
+        if let resolvedHardwareID {
+            if discovered.contains(where: { $0.id == resolvedHardwareID }) { return }
+            self.resolvedHardwareID = nil
+            pin = ""
+        }
         let wasPresent = cardPresent
         cardPresent = !discovered.isEmpty
         guard cardPresent else {
@@ -356,7 +380,8 @@ final class WebSigningCoordinator {
         }
         identities = discovered
         if selectedIdentityID == nil || !discovered.contains(where: { $0.id == selectedIdentityID }) {
-            selectedIdentityID = Self.preferredIdentity(in: discovered)
+            if cardOnly { pin = "" }
+            selectedIdentityID = cardOnly && discovered.count > 1 ? nil : Self.preferredIdentity(in: discovered)
         }
         // An eID signs without reading its certificates first: every read opens the
         // eID client's BOK window, and the engine picks the card's signing key itself.
@@ -371,6 +396,8 @@ final class WebSigningCoordinator {
     /// this only moves the keyboard to the PIN field.
     func readCertificates() async {
         guard pending != nil, cardPresent, !isWorking, !isReadingCertificates else { return }
+        let hardwareID = cardOnly ? selectedIdentityID : nil
+        if cardOnly && (hardwareID == nil || certificatesResolved) { return }
         let needsPIN = selectedIdentityRequiresPIN
         guard !needsPIN || !pin.isEmpty else {
             requestPINFocus()
@@ -380,17 +407,23 @@ final class WebSigningCoordinator {
         isReadingCertificates = true
         errorText = nil
         if !needsPIN { prompt.beginMiddlewareInput() }
-        let resolved = await provider.resolveIdentities(pin: needsPIN ? pin : "")
+        let resolved = if cardOnly {
+            await (provider as? EngineBridgeSigningProvider)?.resolveIdentities(pin: needsPIN ? pin : "", onHardware: hardwareID)
+        } else {
+            await provider.resolveIdentities(pin: needsPIN ? pin : "")
+        }
         if !needsPIN { prompt.endMiddlewareInput() }
         isReadingCertificates = false
         guard session.isCurrent(token) else { return }
 
         if let resolved, !resolved.isEmpty {
+            resolvedHardwareID = hardwareID
             identities = resolved
             selectedIdentityID = Self.preferredIdentity(in: resolved)
         } else {
             errorText = (provider as? EngineBridgeSigningProvider)?.lastResolveError
                 ?? "Certifikáty z karty sa nepodarilo načítať."
+            if cardOnly { pin = "" }
             if needsPIN { requestPINFocus() }
         }
     }
@@ -402,6 +435,15 @@ final class WebSigningCoordinator {
         } else {
             await readCertificates()
         }
+    }
+
+    func chooseAnotherCard() async {
+        guard cardOnly, !isWorking, !isReadingCertificates else { return }
+        resolvedHardwareID = nil
+        selectedIdentityID = nil
+        identities = []
+        pin = ""
+        await refreshIdentities()
     }
 
     private func requestPINFocus() {
@@ -434,6 +476,7 @@ final class WebSigningCoordinator {
     /// here: the phone collects both. The relay accepts the same eForm attributes as
     /// the local engine, so a state-portal form works there; eIDENTITA signs PDFs.
     func confirmViaMobile(method: MobileSigningMethod = .autogramMobile) async {
+        guard !cardOnly else { return }
         guard let pending else { return }
         let refusal = method == .eidentita
             ? Self.eidentitaRefusal(for: pending.request)
@@ -528,7 +571,7 @@ final class WebSigningCoordinator {
     }
 
     func confirm() async {
-        guard let pending, let identityID = selectedIdentityID else {
+        guard !isReadingCertificates, canSignWithCard, let pending, let identityID = selectedIdentityID else {
             errorText = Failure.identityUnavailable.errorDescription
             return
         }
@@ -613,6 +656,7 @@ final class WebSigningCoordinator {
             // Kept open so a mistyped PIN can be corrected without the page
             // having to start over.
             errorText = error.localizedDescription
+            if cardOnly { pin = "" }
             if needsPIN { requestPINFocus() }
         }
     }
@@ -623,6 +667,8 @@ final class WebSigningCoordinator {
         cardWatch = nil
         cardPresent = false
         pending = nil
+        cardOnly = false
+        resolvedHardwareID = nil
         signatureCheck.stop()
         pin = ""
         prompt.hide()

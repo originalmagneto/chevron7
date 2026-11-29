@@ -6,7 +6,9 @@ import digital.slovensko.autogram.drivers.PKCS12KeystoreTokenDriver;
 import digital.slovensko.autogram.drivers.TokenDriver;
 import digital.slovensko.autogram.util.OperatingSystem;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 
 public class DefaultDriverDetector implements DriverDetector {
@@ -66,13 +68,25 @@ public class DefaultDriverDetector implements DriverDetector {
         );
     }
 
+    private static Path installedPath(String first, String... alternatives) {
+        if (Files.isRegularFile(Path.of(first))) return Path.of(first);
+        return Arrays.stream(alternatives).map(Path::of).filter(Files::isRegularFile)
+                .findFirst().orElse(Path.of(first));
+    }
+
     private List<TokenDriver> getMacDrivers() {
         return List.of(
             new PKCS11TokenDriver("Občiansky preukaz (eID klient)", Path.of("/Applications/eID_klient.app/Contents/Frameworks/libPkcs11.dylib"), TokenDriverShortnames.EID, HELPER_TEXT_EID),
             new PKCS11TokenDriver("eObčanka", Path.of("/usr/local/lib/eOPCZE/libeopproxyp11.dylib"), TokenDriverShortnames.CZ_EID, HELPER_TEXT_CZ_EID),
             new PKCS11TokenDriver("I.CA SecureStore", Path.of("/usr/local/lib/pkcs11/libICASecureStorePkcs11.dylib"), TokenDriverShortnames.SECURE_STORE, HELPER_TEXT_SECURE_STORE),
             new PKCS11TokenDriver("MONET+ ProID+Q", Path.of("/usr/local/lib/ProIDPlus/libproidqcm11.dylib"), TokenDriverShortnames.MONET, HELPER_TEXT_MONET),
-            new PKCS11TokenDriver("Gemalto IDPrime 940", Path.of("/usr/local/lib/libIDPrimePKCS11.dylib"), TokenDriverShortnames.GEMALTO, HELPER_TEXT_GEMALTO),
+            new PKCS11TokenDriver("SafeNet eToken / IDPrime",
+                    installedPath("/usr/local/lib/libeTPkcs11.dylib", "/usr/local/lib/libIDPrimePKCS11.dylib"),
+                    TokenDriverShortnames.GEMALTO, HELPER_TEXT_GEMALTO),
+            new PKCS11TokenDriver("Bit4id TokenME",
+                    installedPath("/Library/bit4id/pkcs11/libbit4xpki.dylib", "/Library/bit4id/pkcs11/libbit4ipki.dylib",
+                            "/Applications/PKIManager-bit4id.app/Contents/Resources/etc/libbit4xpki.dylib"),
+                    "bit4id", ""),
             new PKCS12KeystoreTokenDriver("Zo súboru", Path.of(settings.getCustomKeystorePath()), TokenDriverShortnames.KEYSTORE, HELPER_TEXT_KEYSTORE),
             new FakeTokenDriver("Fake token driver",  Path.of("fakeTokenDriver"), TokenDriverShortnames.FAKE, HELPER_TEXT_FAKE),
             new PKCS11TokenDriver("Vlastný ovládač pre PKCS11 Token", Path.of(settings.getCustomPKCS11DriverPath()), TokenDriverShortnames.CUSTOM_PKCS11, HELPER_TEXT_CUSTOM_PKCS11_DRIVER)

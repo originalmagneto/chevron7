@@ -723,6 +723,22 @@ class MachineSigningServiceTest {
         assertEquals("CERTIFICATE_NOT_FOUND", none.getMessage());
     }
 
+    @Test
+    void fingerprintSelectsExactCertificateAndRefusesSwappedToken() {
+        var approved = key(true);
+        var other = key(true);
+        when(approved.getCertificate().getEncoded()).thenReturn(new byte[]{1});
+        when(other.getCertificate().getEncoded()).thenReturn(new byte[]{2});
+        when(approved.getCertificate().isValidOn(org.mockito.ArgumentMatchers.any(java.util.Date.class))).thenReturn(true);
+        when(other.getCertificate().isValidOn(org.mockito.ArgumentMatchers.any(java.util.Date.class))).thenReturn(true);
+
+        var fingerprint = MachineDriverService.certificateKey(approved);
+        assertSame(approved, MachineSigningService.DefaultSigningSession.selectedKey(List.of(other, approved), fingerprint));
+        var failure = assertThrows(MachineProtocolException.class,
+                () -> MachineSigningService.DefaultSigningSession.selectedKey(List.of(other), fingerprint));
+        assertEquals("CERTIFICATE_NOT_FOUND", failure.getMessage());
+    }
+
     private static eu.europa.esig.dss.token.DSSPrivateKeyEntry key(boolean nonRepudiation) {
         var certificate = mock(eu.europa.esig.dss.model.x509.CertificateToken.class);
         when(certificate.checkKeyUsage(eu.europa.esig.dss.enumerations.KeyUsageBit.NON_REPUDIATION))

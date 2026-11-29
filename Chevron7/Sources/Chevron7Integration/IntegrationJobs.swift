@@ -126,6 +126,16 @@ public final class IntegrationJobStore: @unchecked Sendable {
         }
     }
 
+    public func find(key: String, owner: String) throws -> IntegrationJob {
+        try lock.withLock {
+            purgeLocked()
+            guard let entry = entries.values.first(where: { $0.owner == owner && $0.key == key }) else {
+                throw IntegrationError(code: "JOB_UNKNOWN", message: "No retained signing job has this request key.")
+            }
+            return entry.job
+        }
+    }
+
     /// Terminal transitions win once. Delivery-only recovery uses recordDelivery,
     /// so a duplicate engine completion cannot rewrite an existing result.
     @discardableResult

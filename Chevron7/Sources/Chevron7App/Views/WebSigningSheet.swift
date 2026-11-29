@@ -307,9 +307,14 @@ struct WebSigningSheet: View {
     private var cardOption: some View {
         VStack(alignment: .leading, spacing: 12) {
             identityPicker
-            if coordinator.selectedIdentityRequiresPIN {
+            if coordinator.selectedIdentityRequiresPIN && (!coordinator.cardOnly || coordinator.selectedIdentityID != nil) {
                 pinField
-            } else if !coordinator.identities.isEmpty {
+            } else if coordinator.cardOnly, coordinator.selectedIdentityID != nil, !coordinator.certificatesResolved {
+                Button("Načítať certifikáty") {
+                    Task { await coordinator.readCertificates() }
+                }
+                .disabled(coordinator.isReadingCertificates || coordinator.isWorking)
+            } else if !coordinator.identities.isEmpty && (!coordinator.cardOnly || coordinator.selectedIdentityID != nil) {
                 bokNotice
             }
         }
@@ -331,16 +336,24 @@ struct WebSigningSheet: View {
                     cardStatus
                 }
             }
-            if coordinator.certificatesResolved, !coordinator.identities.isEmpty {
+            if (coordinator.certificatesResolved || coordinator.cardOnly), !coordinator.identities.isEmpty {
                 // Every certificate on the card at once, marked qualified, mandate or
                 // commercial, as in the main window, instead of a menu that hides the second.
                 VStack(spacing: 6) {
                     ForEach(coordinator.identities) { identity in
                         IdentityRow(identity: identity,
                                     isSelected: coordinator.selectedIdentityID == identity.id,
-                                    onSelect: { coordinator.selectedIdentityID = identity.id })
+                                    onSelect: { coordinator.selectIdentity(identity.id) })
+                            .disabled(coordinator.isWorking || coordinator.isReadingCertificates)
                     }
                 }
+            }
+            if coordinator.cardOnly && coordinator.certificatesResolved {
+                Button("Vybrať inú kartu alebo USB token") {
+                    Task { await coordinator.chooseAnotherCard() }
+                }
+                .buttonStyle(.link)
+                .disabled(coordinator.isWorking)
             }
         }
     }
@@ -349,7 +362,7 @@ struct WebSigningSheet: View {
     private var cardStatus: some View {
         if coordinator.identities.isEmpty {
             HStack(spacing: 8) {
-                Text("Vložte kartu do čítačky.")
+                Text(coordinator.cardOnly ? "Pripojte podpisovú kartu alebo USB token s ovládačom pre Apple Silicon." : "Vložte kartu do čítačky.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button("Hľadať znova") {
@@ -358,6 +371,10 @@ struct WebSigningSheet: View {
                 .buttonStyle(.link)
                 .font(.caption)
             }
+        } else if coordinator.cardOnly && !coordinator.certificatesResolved {
+            Text("Vyberte kartu alebo USB token.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         } else if !coordinator.certificatesResolved {
             Label(coordinator.identities.first?.label ?? "Karta pripojená", systemImage: "checkmark.circle.fill")
                 .font(.caption)
@@ -401,9 +418,11 @@ struct WebSigningSheet: View {
                 Image(systemName: "person.text.rectangle")
                     .foregroundStyle(.secondary)
             }
-            Text(coordinator.isReadingCertificates || coordinator.isWorking
-                 ? "Zadajte BOK v okne eID klienta."
-                 : "Po kliknutí na Podpísať si eID klient vypýta BOK dvakrát: prihlásenie ku karte a potvrdenie podpisu.")
+            Text(coordinator.cardOnly
+                 ? "Potvrďte podpis na čítačke alebo v okne ovládača."
+                 : coordinator.isReadingCertificates || coordinator.isWorking
+                    ? "Zadajte BOK v okne eID klienta."
+                    : "Po kliknutí na Podpísať si eID klient vypýta BOK dvakrát: prihlásenie ku karte a potvrdenie podpisu.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -426,7 +445,7 @@ struct WebSigningSheet: View {
             .keyboardShortcut(.defaultAction)
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(coordinator.isWorking || coordinator.selectedIdentityID == nil)
+            .disabled(coordinator.isWorking || coordinator.isReadingCertificates || !coordinator.canSignWithCard)
         }
     }
 

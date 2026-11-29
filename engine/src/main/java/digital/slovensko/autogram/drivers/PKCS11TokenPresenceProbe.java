@@ -8,6 +8,11 @@ import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 
@@ -18,6 +23,14 @@ final class PKCS11TokenPresenceProbe {
             ValueLayout.JAVA_LONG, ValueLayout.ADDRESS);
     private static final FunctionDescriptor GET_SLOT_LIST = FunctionDescriptor.of(ValueLayout.JAVA_LONG,
             ValueLayout.JAVA_BYTE, ValueLayout.ADDRESS, ValueLayout.ADDRESS);
+
+    private static final FunctionDescriptor GET_TOKEN_INFO = FunctionDescriptor.of(ValueLayout.JAVA_LONG,
+            ValueLayout.JAVA_LONG, ValueLayout.ADDRESS);
+    // CK_TOKEN_INFO has four fixed character fields (32, 32, 16, 16) before CK_FLAGS.
+    private static final long TOKEN_FLAGS_OFFSET = 96;
+    private static final long PROTECTED_AUTHENTICATION_PATH = 0x100L;
+
+    record TokenSlot(long id, String label, String fingerprint, boolean protectedAuthenticationPath) {}
 
     private PKCS11TokenPresenceProbe() {
     }
@@ -62,6 +75,36 @@ final class PKCS11TokenPresenceProbe {
         }
     }
 
+    static List<TokenSlot> occupiedSlots(Path libraryPath) {
+        try (var arena = Arena.ofConfined()) {
+            var session = open(libraryPath, arena);
+            if (session == null) return List.of();
+            try {
+                var results = new ArrayList<TokenSlot>();
+                var info = arena.allocate(208, ValueLayout.JAVA_LONG.byteAlignment());
+                for (long id : slotIds(session, arena, true)) {
+                    if (id < 0 || id > Integer.MAX_VALUE) continue;
+                    if (session.getTokenInfo == null || invoke(session.getTokenInfo, id, info) != CKR_OK) {
+                        results.add(new TokenSlot(id, "", "", false));
+                        continue;
+                    }
+                    var label = new String(info.asSlice(0, 32).toArray(ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8)
+                            .replaceAll("[\\p{Cc}\\p{Cf}]", "").strip();
+                    var flags = info.get(ValueLayout.JAVA_LONG, TOKEN_FLAGS_OFFSET);
+                    var fingerprint = MessageDigest.getInstance("SHA-256")
+                            .digest(info.asSlice(32, 64).toArray(ValueLayout.JAVA_BYTE));
+                    results.add(new TokenSlot(id, label, HexFormat.of().formatHex(fingerprint),
+                            (flags & PROTECTED_AUTHENTICATION_PATH) != 0));
+                }
+                return List.copyOf(results);
+            } finally {
+                session.close();
+            }
+        } catch (Throwable ignored) {
+            return List.of();
+        }
+    }
+
     static int slotListIndexOf(long[] allSlots, long[] tokenSlots) {
         if (allSlots == null || tokenSlots == null || tokenSlots.length == 0) {
             return -1;
@@ -85,7 +128,9 @@ final class PKCS11TokenPresenceProbe {
         if (initializeResult != CKR_OK && initializeResult != CKR_CRYPTOKI_ALREADY_INITIALIZED) {
             return null;
         }
-        return new Session(getSlotList, finalize, initializeResult == CKR_OK);
+        var tokenInfo = symbols.find("C_GetTokenInfo")
+                .map(address -> Linker.nativeLinker().downcallHandle(address, GET_TOKEN_INFO)).orElse(null);
+        return new Session(getSlotList, tokenInfo, finalize, initializeResult == CKR_OK);
     }
 
     private static long[] slotIds(Session session, Arena arena, boolean tokenPresent) throws Throwable {
@@ -119,7 +164,7 @@ final class PKCS11TokenPresenceProbe {
         return (long) handle.invokeWithArguments(arguments);
     }
 
-    private record Session(MethodHandle getSlotList, MethodHandle finalizeFn, boolean ownsInitialize) {
+    private record Session(MethodHandle getSlotList, MethodHandle getTokenInfo, MethodHandle finalizeFn, boolean ownsInitialize) {
         void close() {
             if (ownsInitialize) {
                 try {
