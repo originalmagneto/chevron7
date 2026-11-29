@@ -6,9 +6,12 @@ import digital.slovensko.autogram.core.DefaultDriverDetector;
 import digital.slovensko.autogram.core.DriverDetector;
 import digital.slovensko.autogram.core.PasswordManager;
 import digital.slovensko.autogram.core.errors.AutogramException;
+import digital.slovensko.autogram.drivers.PKCS11TokenDriver;
 import digital.slovensko.autogram.drivers.TokenDriver;
 import digital.slovensko.autogram.ui.cli.CliKeySelector;
+import digital.slovensko.autogram.util.OperatingSystem;
 import eu.europa.esig.dss.model.DSSException;
+import eu.europa.esig.dss.enumerations.KeyUsageBit;
 import eu.europa.esig.dss.enumerations.QCTypeEnum;
 import eu.europa.esig.dss.spi.QcStatementUtils;
 
@@ -21,6 +24,7 @@ import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.stream.Stream;
 import javax.security.auth.x500.X500Principal;
 
 public final class MachineDriverService {
@@ -69,12 +73,35 @@ public final class MachineDriverService {
         return payload;
     }
 
+    public JsonObject hardwareDrivers() {
+        var drivers = new JsonArray();
+        hardwareSlots(driverDetector).forEach(driver -> {
+            var payload = driverPayload(driver);
+            payload.addProperty("protectedAuthenticationPath", driver.usesProtectedAuthenticationPath());
+            drivers.add(payload);
+        });
+        var payload = new JsonObject();
+        payload.add("drivers", drivers);
+        return payload;
+    }
+
+    private static Stream<PKCS11TokenDriver> hardwareSlots(DriverDetector detector) {
+        if (OperatingSystem.current() != OperatingSystem.MAC) return Stream.empty();
+        return detector.getAvailableDrivers().stream()
+                .filter(driver -> driver instanceof PKCS11TokenDriver)
+                .filter(driver -> !driver.getShortname().equals(DefaultDriverDetector.TokenDriverShortnames.CUSTOM_PKCS11))
+                .flatMap(driver -> ((PKCS11TokenDriver) driver).occupiedSlots());
+    }
+
+    static TokenDriver resolveDriver(DriverDetector detector, String selector) {
+        Stream<? extends TokenDriver> drivers = selector.contains("@") ? hardwareSlots(detector) : detector.getAvailableDrivers().stream();
+        return drivers.filter(candidate -> candidate.getShortname().equals(selector))
+                .findFirst().orElseThrow(() -> new MachineProtocolException("DRIVER_NOT_FOUND"));
+    }
+
     public JsonObject certificates(String driverId, char[] pin) {
         try {
-            var driver = driverDetector.getAvailableDrivers().stream()
-                    .filter(candidate -> candidate.getShortname().equals(driverId))
-                    .findFirst()
-                    .orElseThrow(() -> new MachineProtocolException("DRIVER_NOT_FOUND"));
+            var driver = resolveDriver(driverDetector, driverId);
             return certificates(driver, pin);
         } finally {
             Arrays.fill(pin, '\0');
@@ -115,7 +142,8 @@ public final class MachineDriverService {
 
     static JsonObject discoveryPayload(String providerId, String providerName,
             List<eu.europa.esig.dss.token.DSSPrivateKeyEntry> keys, Date now) {
-        var eligible = keys.stream().filter(key -> key.getCertificate().isValidOn(now)).toList();
+        var eligible = keys.stream().filter(key -> key.getCertificate().isValidOn(now))
+                .filter(key -> !providerId.contains("@") || isSigningCertificate(key)).toList();
         var holderIdentities = eligible.stream()
                 .map(key -> normalizedSubject(key.getCertificate()))
                 .distinct()
@@ -141,13 +169,24 @@ public final class MachineDriverService {
                 : digital.slovensko.autogram.util.DSSUtils.parseCN(certificate.getIssuer().getRFC2253()));
         payload.addProperty("validFrom", timestamp(certificate.getNotBefore()));
         payload.addProperty("validUntil", timestamp(certificate.getNotAfter()));
-        payload.addProperty("certificateKey", opaqueKey("certificate", certificate.getEncoded()));
+        payload.addProperty("certificateKey", certificateKey(key));
         payload.addProperty("holderKey", opaqueKey("holder", normalizedSubject(certificate)));
         var qualification = qualification(certificate);
         if (qualification != null) {
             payload.addProperty("qualification", qualification);
         }
         return payload;
+    }
+
+    static boolean isSigningCertificate(eu.europa.esig.dss.token.DSSPrivateKeyEntry key) {
+        var certificate = key.getCertificate();
+        if (certificate.checkKeyUsage(KeyUsageBit.NON_REPUDIATION)) return true;
+        var statements = QcStatementUtils.getQcStatements(certificate);
+        return statements != null && statements.getQcTypes().contains(QCTypeEnum.QCT_ESIGN);
+    }
+
+    static String certificateKey(eu.europa.esig.dss.token.DSSPrivateKeyEntry key) {
+        return opaqueKey("certificate", key.getCertificate().getEncoded());
     }
 
     private static String qualification(eu.europa.esig.dss.model.x509.CertificateToken certificate) {

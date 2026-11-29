@@ -85,8 +85,13 @@ public final class MachineCliApp {
     }
 
     private static int dispatchDrivers(MachineEventWriter writer, MachineRequest request, MachineDriverService driverService) {
-        requireEmptyPayload(request.payload());
-        var payload = driverService.drivers();
+        var payload = request.payload();
+        var hardwareSlots = payload != null && payload.size() == 1
+                && payload.has("hardwareSlots") && payload.get("hardwareSlots").isJsonPrimitive()
+                && payload.getAsJsonPrimitive("hardwareSlots").isBoolean()
+                && payload.get("hardwareSlots").getAsBoolean();
+        if (!hardwareSlots) requireEmptyPayload(payload);
+        payload = hardwareSlots ? driverService.hardwareDrivers() : driverService.drivers();
         writer.write("session.started", request.requestId(), null, new JsonObject());
         writer.write("driver.detected", request.requestId(), null, payload);
         return complete(writer, request.requestId(), new JsonObject());

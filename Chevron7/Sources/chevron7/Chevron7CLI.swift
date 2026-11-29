@@ -15,8 +15,10 @@ struct Chevron7CLI {
       inspect FILE                   Inspect signatures, without a trusted validation claim
       validate FILE                  Validate signatures (exit 10 unless fully valid)
       sign FILE --output FILE [--format pades|asice] [--level B|T]
+                [--method card] [--input-sha256 SHA256]
                 [--attach FILE ...] [--request-key KEY] [--timeout SECONDS] [--no-wait]
       jobs get ID                    Read retained job state/result
+      jobs find KEY                  Find this session’s retained job by request key
       jobs cancel ID                 Cancel this session's pending job
       jobs save ID --output FILE     Save retained signature without signing again
       register list [--limit 1..100] [--cursor TOKEN] --allow-register

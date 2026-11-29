@@ -17,13 +17,15 @@ struct SigningDriver: Sendable, Equatable, Identifiable {
     let id: String
     let displayName: String
     let tokenPresent: Bool?
+    let protectedAuthenticationPath: Bool
     /// Why this driver cannot be used (Slovak, for the person), nil when it can.
     let unavailableReason: String?
 
-    init(id: String, displayName: String, tokenPresent: Bool? = nil, unavailableReason: String? = nil) {
+    init(id: String, displayName: String, tokenPresent: Bool? = nil, unavailableReason: String? = nil, protectedAuthenticationPath: Bool = false) {
         self.id = id
         self.displayName = displayName
         self.tokenPresent = tokenPresent
+        self.protectedAuthenticationPath = protectedAuthenticationPath
         self.unavailableReason = unavailableReason
     }
 }

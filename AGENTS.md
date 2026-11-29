@@ -1,5 +1,7 @@
 # AGENTS.md - Chevron7 macOS UI
 
+- Hardware integration changes must exercise device selection and signature validation on the release matrix in [CZ hardware verification](Chevron7/docs/CZ-HARDWARE-VERIFICATION.md). Bind each key selection to its slot and certificate fingerprint.
+
 ## Project Overview
 Chevron7 is a 100% native macOS SwiftUI application for Qualified Electronic Signatures (KEP / eIDAS) and Guaranteed Conversion of legal documents (Zarucena konverzia according to Slovak Law No. 305/2013 Z. z. and Decree No. 70/2021 Z. z.). Its signing engine is a fork of slovensko-digital/autogram (see NOTICE).
 

@@ -31,11 +31,20 @@ public class NativePkcs11SignatureToken extends Pkcs11SignatureToken {
 
     private final PasswordManager passwordManager;
     private final SignatureTokenSettings settings;
+    private final Long explicitSlot;
 
     public NativePkcs11SignatureToken(String pkcsPath, PasswordManager pm, SignatureTokenSettings settings, int driverSlotIndex) {
         super(pkcsPath, pm, -1, driverSlotIndex, null);
         this.passwordManager = pm;
         this.settings = settings;
+        explicitSlot = null;
+    }
+
+    public NativePkcs11SignatureToken(String pkcsPath, PasswordManager pm, SignatureTokenSettings settings, Long slot) {
+        super(pkcsPath, pm, Math.toIntExact(slot), -1, null);
+        this.passwordManager = pm;
+        this.settings = settings;
+        explicitSlot = slot;
     }
 
     private byte[] sign(final byte[] bytes, final String javaSignatureAlgorithm, final AlgorithmParameterSpec param, final DSSPrivateKeyEntry keyEntry) throws GeneralSecurityException {
@@ -61,7 +70,7 @@ public class NativePkcs11SignatureToken extends Pkcs11SignatureToken {
             var p11 = getP11(signature);
             var sessionId = getSessionId(signature);
 
-            if (isAlwaysAuthenticate(p11, sessionId, pk) && (settings.getForceContextSpecificLoginEnabled() || !isProtectedAuthenticationPath(p11, getSlotListIndex()))) {
+            if (isAlwaysAuthenticate(p11, sessionId, pk) && (settings.getForceContextSpecificLoginEnabled() || !isProtectedAuthenticationPath(p11, getSlotListIndex(), explicitSlot))) {
                 var password = passwordManager.getContextSpecificPassword();
                 if (password == null) throw new PasswordNotProvidedException();
                 invokeCLogin(p11, sessionId, CKU_CONTEXT_SPECIFIC, password);
@@ -94,17 +103,15 @@ public class NativePkcs11SignatureToken extends Pkcs11SignatureToken {
         return false;
     }
 
-    private static boolean isProtectedAuthenticationPath(Object p11, int slotIndex) throws Exception {
-        var slotList = invokeCGetSlotList(p11, false);
-        if (slotList.length <= slotIndex || slotList.length < 1) {
-            return false;
+    private static boolean isProtectedAuthenticationPath(Object p11, int slotIndex, Long slot) throws Exception {
+        long slotId;
+        if (slot != null) {
+            slotId = slot;
+        } else {
+            var slotList = invokeCGetSlotList(p11, false);
+            if (slotList.length <= Math.max(0, slotIndex)) return false;
+            slotId = slotList[Math.max(0, slotIndex)];
         }
-
-        if (slotIndex < 0) {
-            slotIndex = 0;
-        }
-
-        var slotId = slotList[slotIndex];
         var tokenInfo = invokeCGetTokenInfo(p11, slotId);
         var flags = (long) getPublicField(tokenInfo, "flags");
         return (flags & getPkcs11Constant("CKF_PROTECTED_AUTHENTICATION_PATH")) != 0;

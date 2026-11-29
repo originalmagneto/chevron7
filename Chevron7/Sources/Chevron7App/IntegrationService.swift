@@ -13,7 +13,7 @@ final class IntegrationService {
     private let coordinator: WebSigningCoordinator
     private let history: SignedDocumentStore
     private let reads: IntegrationReadService
-    private let signing: @MainActor (WebSignRequest) async throws -> WebSignResponse
+    private let signing: @MainActor (WebSignRequest, Bool) async throws -> WebSignResponse
     private let engineAvailable: @MainActor () -> Bool
     private let directory: URL
     @ObservationIgnored private var store: IntegrationJobStore?
@@ -35,7 +35,10 @@ final class IntegrationService {
         self.coordinator = coordinator
         history = signedDocuments
         self.engineAvailable = engineAvailable ?? { settingsStore.signingProvider is EngineBridgeSigningProvider }
-        self.signing = signing ?? { try await coordinator.handle($0, integration: true) }
+        self.signing = { request, cardOnly in
+            if let signing { return try await signing(request) }
+            return try await coordinator.handle(request, integration: true, cardOnly: cardOnly)
+        }
         reads = IntegrationReadService(settingsStore: settingsStore)
         self.directory = directory ?? settingsStore.storageRoot.appendingPathComponent("IntegrationJobs", isDirectory: true)
         // Clear stale bytes once at app startup, without launching an engine.
@@ -91,6 +94,7 @@ final class IntegrationService {
                 "apiVersion": .number(1), "version": .string(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"),
                 "ready": .bool(engine), "engineAvailable": .bool(engine), "busy": .bool(isBusy || coordinator.pending != nil || coordinator.otherSigningIsBusy()),
                 "formats": .array([.string("pades"), .string("asice")]), "levels": .array([.string("B"), .string("T")]),
+                "cardOnlySigning": .bool(engine), "expectedInputHash": .bool(true),
                 "confirmationRequired": .bool(true), "maximumInputBytes": .number(Double(IntegrationLimits.maximumInputBytes)),
                 "maximumOutputBytes": .number(Double(IntegrationLimits.maximumOutputBytes)),
                 "maximumRequestBytes": .number(Double(IntegrationLimits.maximumRequestBytes)),
@@ -122,6 +126,7 @@ final class IntegrationService {
             guard args["allowEzzk"]?.bool == true else { throw failure("ACCESS_DENIED", "Account-wide EZZK lookup requires --allow-ezzk.") }
             return try await reads.execute(method: request.method, arguments: args)
         case "sign": return try begin(request, scope: scope)
+        case "jobs.find": return try jobs().find(key: required("requestKey", args), owner: request.session).json
         case "jobs.get": return try jobs().get(id: required("jobId", args), owner: request.session).json
         case "jobs.cancel":
             let id = try required("jobId", args)
@@ -173,6 +178,10 @@ final class IntegrationService {
             remaining -= snapshot.byteCount
         }
         let main = snapshots[0]
+        if let expected = args["inputSHA256"]?.string, main.sha256 != expected {
+            throw failure("INPUT_CHANGED", "The PDF differs from the bytes approved by the host.")
+        }
+        let cardOnly = args["method"]?.string == "card"
         let ext = URL(fileURLWithPath: main.name).pathExtension.lowercased()
         guard ext == "pdf" || (ext == "xdcf" && format == "asice" && paths.isEmpty), paths.isEmpty || (ext == "pdf" && format == "asice") else {
             throw failure("UNSUPPORTED_FORMAT", "Sign accepts a PDF, PDF with ASiC-E attachments, or one finished XDCF as ASiC-E.")
@@ -215,8 +224,11 @@ final class IntegrationService {
                 var signatureCreated = false
                 do {
                     try Task.checkCancellation()
-                    let response = try await self.signing(webRequest)
+                    let response = try await self.signing(webRequest, cardOnly)
                     signatureCreated = true
+                    guard !cardOnly || response.method == "card" else {
+                        throw self.failure("UNEXPECTED_SIGNING_METHOD", "The requested card signature was not returned.")
+                    }
                     try Task.checkCancellation()
                     guard let payload = Data(base64Encoded: response.content), payload.count <= IntegrationLimits.maximumOutputBytes else {
                         throw self.failure("PAYLOAD_TOO_LARGE", "Signed output exceeds the supported limit.")
@@ -327,15 +339,19 @@ final class IntegrationService {
     private func validateArguments(_ request: IntegrationRequest) throws {
         let common: Set<String> = ["roots", "allowRegister", "allowEzzk"]
         let fields: [String: Set<String>] = ["status": [], "inspect": ["file"], "validate": ["file"],
-            "sign": ["file", "output", "format", "level", "attachments", "requestKey"],
-            "jobs.get": ["jobId"], "jobs.cancel": ["jobId"], "jobs.save": ["jobId", "output"],
+            "sign": ["file", "output", "format", "level", "attachments", "requestKey", "method", "inputSHA256"],
+            "jobs.get": ["jobId"], "jobs.find": ["requestKey"], "jobs.cancel": ["jobId"], "jobs.save": ["jobId", "output"],
             "register.list": ["limit", "cursor"], "register.get": ["recordId"], "ezzk.lookup": ["recordId"], "session.close": []]
         guard Set(request.arguments.keys).isSubset(of: common.union(fields[request.method] ?? [])) else {
             throw failure("INVALID_ARGUMENTS", "Unknown argument for \(request.method).")
         }
-        for key in ["file", "output", "format", "level", "requestKey", "jobId", "recordId", "cursor"] where request.arguments[key] != nil {
+        for key in ["file", "output", "format", "level", "requestKey", "jobId", "recordId", "cursor", "method", "inputSHA256"] where request.arguments[key] != nil {
             guard let value = request.arguments[key]?.string, !value.isEmpty, !value.utf8.contains(0), value.utf8.count <= 4096 else {
                 throw failure("INVALID_ARGUMENTS", "\(key) must be a nonempty string of at most 4096 bytes.")
+            }
+            if key == "method", value != "card" { throw failure("INVALID_ARGUMENTS", "Unsupported signing method.") }
+            if key == "inputSHA256", (value.utf8.count != 64 || value.utf8.contains { !(48...57).contains($0) && !(97...102).contains($0) }) {
+                throw failure("INVALID_ARGUMENTS", "inputSHA256 must be a lowercase SHA-256 hex digest.")
             }
             if ["file", "output"].contains(key), !value.hasPrefix("/") { throw failure("INVALID_ARGUMENTS", "\(key) must be an absolute path.") }
         }
