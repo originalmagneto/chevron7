@@ -24,6 +24,21 @@ public struct EFormSigningAttributes: Sendable, Equatable, Codable {
     public let autoLoadEform: Bool
     public let fsFormID: String?
     public let packaging: String?
+    /// The portal's objectDescription and objectFormatIdentifier, which D.Signer writes into
+    /// the form's DataObjectFormat. The engine uses them only with ``dsignerLayout``.
+    public let objectDescription: String?
+    public let objectIdentifier: String?
+    /// Ask the engine for the container D.Signer builds (form named `.xml`,
+    /// `META-INF/signatures.xml`, the form described in its DataObjectFormat). The app
+    /// decides it from the page's host (``WebSignRequest/needsDSignerLayout``), so it never
+    /// travels from the page.
+    public var dsignerLayout = false
+
+    private enum CodingKeys: String, CodingKey {
+        case containerXmlns, schema, transformation, identifier, schemaIdentifier, transformationIdentifier
+        case transformationLanguage, transformationMediaDestinationTypeDescription, transformationTargetEnvironment
+        case embedUsedSchemas, autoLoadEform, fsFormID, packaging, objectDescription, objectIdentifier
+    }
 
     public static let xmlDataContainerXmlns = "http://data.gov.sk/def/container/xmldatacontainer+xml/1.1"
 
@@ -40,7 +55,10 @@ public struct EFormSigningAttributes: Sendable, Equatable, Codable {
         embedUsedSchemas: Bool = false,
         autoLoadEform: Bool = false,
         fsFormID: String? = nil,
-        packaging: String? = nil
+        packaging: String? = nil,
+        objectDescription: String? = nil,
+        objectIdentifier: String? = nil,
+        dsignerLayout: Bool = false
     ) {
         self.containerXmlns = containerXmlns
         self.schema = schema
@@ -55,6 +73,9 @@ public struct EFormSigningAttributes: Sendable, Equatable, Codable {
         self.autoLoadEform = autoLoadEform
         self.fsFormID = fsFormID
         self.packaging = packaging
+        self.objectDescription = objectDescription
+        self.objectIdentifier = objectIdentifier
+        self.dsignerLayout = dsignerLayout
     }
 }
 
@@ -207,6 +228,23 @@ public struct WebSignRequest: Codable, Sendable, Equatable {
     public var allowsAddedTimestamp: Bool {
         guard let host = pageHost?.lowercased() else { return true }
         return host != "slovensko.sk" && !host.hasSuffix(".slovensko.sk")
+    }
+
+    /// eŽaloby (obcan.justice.sk) refuses to send a form signed in the DSS container layout
+    /// ("Premature end of file", 2026-11-30) and sends the same form signed by D.Signer. The
+    /// owner's two signatures of one draft differed only in the layout: the form named `.xdcf`
+    /// instead of `.xml`, `signatures001.xml` instead of `signatures.xml`, and no description
+    /// of the form in the signature.
+    public var needsDSignerLayout: Bool {
+        pageHost?.lowercased() == "obcan.justice.sk"
+    }
+
+    /// The eForm attributes the engine gets: the page's, with the container layout the app
+    /// chose for the page's host.
+    public var engineEForm: EFormSigningAttributes? {
+        guard var eform else { return nil }
+        eform.dsignerLayout = needsDSignerLayout
+        return eform
     }
 
     /// True when the page expects a XAdES ASiC-E container back rather than a

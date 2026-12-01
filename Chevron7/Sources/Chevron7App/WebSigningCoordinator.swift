@@ -568,7 +568,7 @@ final class WebSigningCoordinator {
                 outputFormat: wantsContainer ? .attachedASIC : .embeddedPAdES,
                 pin: pin.isEmpty ? nil : pin,
                 extraFiles: attachments,
-                eform: pending.request.eform,
+                eform: pending.request.engineEForm,
                 signatureLevelOverride: level,
                 filename: pending.request.filename,
                 signsExtraFilesAsDataObjects: !attachments.isEmpty)

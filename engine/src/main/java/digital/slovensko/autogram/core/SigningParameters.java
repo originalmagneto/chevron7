@@ -53,6 +53,7 @@ public class SigningParameters {
     private TSPSource contentTimestampSource;
     private boolean extendsExistingContainer;
     private boolean appendsClause;
+    private DSignerLayout dsignerLayout;
 
     private SigningParameters(
             SignatureLevel level, DigestAlgorithm digestAlgorithm, ASiCContainerType container, SignaturePackaging signaturePackaging,
@@ -410,6 +411,22 @@ public class SigningParameters {
 
     public boolean appendsClause() {
         return appendsClause;
+    }
+
+    /// The container D.Signer builds for a portal's form, which eŽaloby (obcan.justice.sk)
+    /// requires: the XDC keeps its `.xml` name, the signature is `META-INF/signatures.xml`, and
+    /// the form's DataObjectFormat names the form (`description`) and its format (`identifier`,
+    /// the portal's objectFormatIdentifier, a form.xsd URI on eŽaloby). Null for the DSS layout
+    /// every other portal accepts.
+    public record DSignerLayout(String description, String identifier) {
+    }
+
+    public void setDSignerLayout(DSignerLayout value) {
+        dsignerLayout = value;
+    }
+
+    public DSignerLayout getDSignerLayout() {
+        return dsignerLayout;
     }
 
     public boolean shouldEmbedSchemas() {

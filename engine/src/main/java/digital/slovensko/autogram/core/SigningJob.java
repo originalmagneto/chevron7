@@ -13,9 +13,14 @@ import digital.slovensko.autogram.util.Logging;
 import eu.europa.esig.dss.alert.LogOnStatusAlert;
 import eu.europa.esig.dss.asic.cades.signature.ASiCWithCAdESService;
 import eu.europa.esig.dss.asic.xades.signature.ASiCWithXAdESService;
+import eu.europa.esig.dss.asic.xades.signature.SimpleASiCWithXAdESFilenameFactory;
+import eu.europa.esig.dss.asic.xades.ASiCWithXAdESSignatureParameters;
 import eu.europa.esig.dss.cades.signature.CAdESService;
 import eu.europa.esig.dss.enumerations.MimeTypeEnum;
+import eu.europa.esig.dss.enumerations.ObjectIdentifier;
+import eu.europa.esig.dss.enumerations.ObjectIdentifierQualifier;
 import eu.europa.esig.dss.enumerations.SignatureForm;
+import eu.europa.esig.dss.enumerations.SignaturePackaging;
 import eu.europa.esig.dss.enumerations.SignatureLevel;
 import eu.europa.esig.dss.model.DSSDocument;
 import eu.europa.esig.dss.model.FileDocument;
@@ -25,6 +30,10 @@ import eu.europa.esig.dss.pades.timestamp.PAdESTimestampService;
 import eu.europa.esig.dss.pdf.ServiceLoaderPdfObjFactory;
 import eu.europa.esig.dss.spi.x509.tsp.TSPSource;
 import eu.europa.esig.dss.spi.validation.CommonCertificateVerifier;
+import eu.europa.esig.dss.xades.dataobject.DSSDataObjectFormat;
+import eu.europa.esig.dss.xades.dataobject.DataObjectFormatBuilder;
+import eu.europa.esig.dss.xades.reference.ReferenceBuilder;
+import eu.europa.esig.dss.xades.reference.ReferenceIdProvider;
 import eu.europa.esig.dss.xades.signature.XAdESService;
 
 import static digital.slovensko.autogram.core.AutogramMimeType.*;
@@ -103,6 +112,10 @@ public class SigningJob {
         documents.add(getDocument());
         documents.addAll(extraDocuments);
 
+        var dsignerLayout = getParameters().getDSignerLayout();
+        if (dsignerLayout != null)
+            applyDSignerLayout(service, signatureParameters, documents, dsignerLayout);
+
         var contentTimestampSource = getParameters().getContentTimestampSource();
         if (contentTimestampSource != null) {
             // An AllDataObjectsTimeStamp over every data object, inside the signed properties.
@@ -123,6 +136,62 @@ public class SigningJob {
         var dataToSign = service.getDataToSign(documents, signatureParameters);
         var signatureValue = key.sign(dataToSign, getParameters().getDigestAlgorithm());
         return service.signDocument(documents, signatureParameters, signatureValue);
+    }
+
+    /// D.Signer's container for a portal form (eŽaloby): `META-INF/signatures.xml`, and the form's
+    /// DataObjectFormat with the form's name and schema as D.Signer writes them. DSS names the
+    /// references only while it builds them, so they are built here first with its own builder
+    /// and ids, and the DataObjectFormat list (which then replaces the default one) points at them.
+    private static void applyDSignerLayout(ASiCWithXAdESService service, ASiCWithXAdESSignatureParameters parameters,
+            List<DSSDocument> documents, SigningParameters.DSignerLayout layout) {
+        var filenames = new SimpleASiCWithXAdESFilenameFactory();
+        filenames.setSignatureFilename("META-INF/signatures.xml");
+        service.setAsicFilenameFactory(filenames);
+
+        // ASiC-E signs its data objects detached; DSS sets this itself only once it signs.
+        parameters.setSignaturePackaging(SignaturePackaging.DETACHED);
+        var idProvider = new ReferenceIdProvider();
+        idProvider.setSignatureParameters(parameters);
+        var references = new ReferenceBuilder(documents, parameters, idProvider).build();
+        parameters.setReferences(references);
+
+        var formats = new DataObjectFormatBuilder().setReferences(references).build();
+        if (!formats.isEmpty()) {
+            DSSDataObjectFormat form = formats.get(0);
+            form.setDescription(layout.description());
+            if (layout.identifier() != null)
+                form.setObjectIdentifier(new UriObjectIdentifier(layout.identifier()));
+        }
+        parameters.setDataObjectFormatList(formats);
+    }
+
+    /// An ObjectIdentifier given only by a URI, written as D.Signer writes the form.xsd URI:
+    /// `<xades:Identifier>` with no Qualifier.
+    private record UriObjectIdentifier(String uri) implements ObjectIdentifier {
+        @Override
+        public String getUri() {
+            return uri;
+        }
+
+        @Override
+        public String getOid() {
+            return null;
+        }
+
+        @Override
+        public String getDescription() {
+            return null;
+        }
+
+        @Override
+        public String[] getDocumentationReferences() {
+            return null;
+        }
+
+        @Override
+        public ObjectIdentifierQualifier getQualifier() {
+            return null;
+        }
     }
 
     private DSSDocument signDocumentAsXAdeS(SigningKey key) {
@@ -226,7 +295,10 @@ public class SigningJob {
             document.setMimeType(params.isPlainRecordXdc()
                     ? AutogramMimeType.XML_DATACONTAINER
                     : AutogramMimeType.XML_DATACONTAINER_WITH_CHARSET);
-            document.setName(getXdcfFilename(document.getName()));
+            // D.Signer keeps a portal form's ".xml" name, and eŽaloby looks for it.
+            document.setName(params.getDSignerLayout() != null
+                    ? dsignerFilename(document.getName())
+                    : getXdcfFilename(document.getName()));
         }
 
         // Acrobat hides a PAdES signature whose revision still asks it to redraw the form
@@ -237,6 +309,11 @@ public class SigningJob {
             document = PdfFormAppearances.withGeneratedAppearances(document);
 
         return new SigningJob(document, params, responder, extraDocuments);
+    }
+
+    static String dsignerFilename(String name) {
+        var base = name == null ? "document" : name.replaceFirst("(?i)(\\.xml)?\\.xdcf$", "").replaceFirst("(?i)\\.xml$", "");
+        return base + ".xml";
     }
 
     public static SigningJob buildFromRequest(DSSDocument document, SigningParameters params, Responder responder) {

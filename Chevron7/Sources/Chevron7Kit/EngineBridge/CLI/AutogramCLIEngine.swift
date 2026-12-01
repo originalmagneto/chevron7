@@ -411,7 +411,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
             "files": .array(files)
         ]
         if let eform = request.eform {
-            signPayload["eform"] = eformPayload(eform)
+            signPayload["eform"] = Self.eformPayload(eform)
         }
         let machineRequest = MachineV2Request(protocolVersion: 2, requestID: requestID, operation: .sign,
             payload: signPayload)
@@ -619,7 +619,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
 
     /// Encodes eForm attributes for the machine protocol. Schema and transformation
     /// travel base64, matching what the engine's own HTTP server expects.
-    private func eformPayload(_ attributes: EFormSigningAttributes) -> JSONValue {
+    static func eformPayload(_ attributes: EFormSigningAttributes) -> JSONValue {
         var fields: [String: JSONValue] = [
             "embedUsedSchemas": .bool(attributes.embedUsedSchemas),
             "autoLoadEform": .bool(attributes.autoLoadEform)
@@ -644,6 +644,11 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
         put("transformationTargetEnvironment", attributes.transformationTargetEnvironment)
         put("fsFormId", attributes.fsFormID)
         put("packaging", attributes.packaging)
+        if attributes.dsignerLayout {
+            fields["dsignerLayout"] = .bool(true)
+            put("objectDescription", attributes.objectDescription)
+            put("objectIdentifier", attributes.objectIdentifier)
+        }
         return .object(fields)
     }
 

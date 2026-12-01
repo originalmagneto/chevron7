@@ -922,6 +922,115 @@ class MachineSigningServiceTest {
                 manifest);
     }
 
+    /// eŽaloby (obcan.justice.sk) hands the form's XML to addXmlObject and refuses to send a
+    /// container in the DSS layout ("Premature end of file"), while D.Signer's is accepted. With
+    /// dsignerLayout the form keeps its ".xml" name, the signature file is
+    /// META-INF/signatures.xml and the form's DataObjectFormat names the form and its schema,
+    /// as in the container D.Bridge signed for the same draft; the signature stays intact.
+    @Test
+    void dsignerLayoutSignsAPortalFormAsDSignerPacksIt() throws Exception {
+        var retained = new MemoryRetainedFile();
+        var settings = new MachineSettings(true);
+        settings.setSignatureLevel(SignatureLevel.XAdES_BASELINE_B);
+        settings.setEform(new EFormRequest(
+                "http://data.gov.sk/def/container/xmldatacontainer+xml/1.1",
+                base64(probeSchema()),
+                base64(probeTransformation()),
+                PROBE_NS,
+                "http://probe.local/form/1.0/form.xsd", null, "sk", "HTML", "probe",
+                false, false, null, null,
+                "Exekučné konanie - Návrh na vykonanie exekúcie", "http://probe.local/form/1.0/form.xsd", true));
+        var job = MachineSigningService.DefaultSigningSession.signingJob(
+                probeForm().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "/tmp/aa54f8caf-ca8f-3743-88a4-7a05c204e457.xml",
+                new MachineFileResponder(retained, () -> { }), settings);
+        assertEquals("aa54f8caf-ca8f-3743-88a4-7a05c204e457.xml", job.getDocument().getName());
+        var token = new Pkcs12SignatureToken(
+                Objects.requireNonNull(MachineSigningServiceTest.class
+                        .getResource("/digital/slovensko/autogram/test.keystore")).getFile(),
+                new KeyStore.PasswordProtection("".toCharArray()));
+        job.signWithKeyAndRespond(new SigningKey(token, token.getKeys().get(0)));
+
+        var names = new ArrayList<String>();
+        String manifest = null;
+        String signature = null;
+        var container = retained.readAll();
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(container))) {
+            for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                names.add(entry.getName());
+                var content = new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                if (entry.getName().equals("META-INF/manifest.xml")) manifest = content;
+                if (entry.getName().equals("META-INF/signatures.xml")) signature = content;
+            }
+        }
+        assertEquals(List.of("mimetype", "aa54f8caf-ca8f-3743-88a4-7a05c204e457.xml", "META-INF/signatures.xml",
+                "META-INF/manifest.xml"), names);
+        assertTrue(manifest.contains("manifest:full-path=\"aa54f8caf-ca8f-3743-88a4-7a05c204e457.xml\" "
+                + "manifest:media-type=\"application/vnd.gov.sk.xmldatacontainer+xml; charset=UTF-8\""), manifest);
+        assertTrue(signature.contains("URI=\"aa54f8caf-ca8f-3743-88a4-7a05c204e457.xml\""), signature);
+        var referenceId = java.util.regex.Pattern.compile("<ds:Reference Id=\"([^\"]+)\" URI=\"aa54f8caf")
+                .matcher(signature);
+        assertTrue(referenceId.find(), signature);
+        assertTrue(signature.contains("<xades:DataObjectFormat ObjectReference=\"#" + referenceId.group(1) + "\">"
+                + "<xades:Description>Exekučné konanie - Návrh na vykonanie exekúcie</xades:Description>"
+                + "<xades:ObjectIdentifier><xades:Identifier>http://probe.local/form/1.0/form.xsd</xades:Identifier>"
+                + "</xades:ObjectIdentifier>"
+                + "<xades:MimeType>application/vnd.gov.sk.xmldatacontainer+xml; charset=UTF-8</xades:MimeType>"
+                + "</xades:DataObjectFormat>"), signature);
+
+        var validator = eu.europa.esig.dss.validation.SignedDocumentValidator.fromDocument(
+                new eu.europa.esig.dss.model.InMemoryDocument(container, "signed.asice"));
+        validator.setCertificateVerifier(new eu.europa.esig.dss.spi.validation.CommonCertificateVerifier());
+        var signatures = validator.validateDocument().getDiagnosticData().getSignatures();
+        assertEquals(1, signatures.size());
+        assertTrue(signatures.get(0).isSignatureIntact(), "the signature value must verify");
+        assertTrue(signatures.get(0).isSignatureValid(), "every reference must match its data object");
+    }
+
+    /// Protocol v2 carries the D.Signer layout and the form's description in its eform object.
+    @Test
+    void protocolV2CarriesTheDSignerLayout() {
+        var payload = com.google.gson.JsonParser.parseString("""
+                {"driver": "d", "certificateSerial": "s", "pin": "1234", "signatureLevel": "XAdES_BASELINE_B",
+                 "timestamp": {"required": false, "servers": []},
+                 "files": [{"id": "1", "source": "/tmp/a.xml", "target": "/tmp/a.asice"}],
+                 "eform": {"containerXmlns": "http://data.gov.sk/def/container/xmldatacontainer+xml/1.1",
+                           "identifier": "http://probe.local/form/1.0", "schemaIdentifier": "http://probe.local/form.xsd",
+                           "objectDescription": "Návrh", "objectIdentifier": "http://probe.local/form.xsd",
+                           "dsignerLayout": true}}""").getAsJsonObject();
+        var eform = digital.slovensko.autogram.ui.machine.v2.MachineV2RequestValidator.validateSign(payload).eform();
+        assertTrue(eform.dsignerLayout());
+        assertEquals("Návrh", eform.objectDescription());
+        assertEquals("http://probe.local/form.xsd", eform.objectIdentifier());
+
+        payload.getAsJsonObject("eform").remove("dsignerLayout");
+        payload.getAsJsonObject("eform").remove("objectDescription");
+        payload.getAsJsonObject("eform").remove("objectIdentifier");
+        var plain = digital.slovensko.autogram.ui.machine.v2.MachineV2RequestValidator.validateSign(payload).eform();
+        assertFalse(plain.dsignerLayout());
+        assertEquals(null, plain.objectDescription());
+    }
+
+    /// Without dsignerLayout a portal form keeps the DSS layout every other portal accepts.
+    @Test
+    void aPortalFormKeepsTheDssLayoutWithoutDSignerLayout() throws Exception {
+        var settings = new MachineSettings(true);
+        settings.setSignatureLevel(SignatureLevel.XAdES_BASELINE_B);
+        settings.setEform(new EFormRequest(
+                "http://data.gov.sk/def/container/xmldatacontainer+xml/1.1",
+                base64(probeSchema()),
+                base64(probeTransformation()),
+                PROBE_NS,
+                null, null, "sk", "HTML", "probe",
+                true, false, null, null,
+                "Popis formulára", "http://probe.local/form/1.0/form.xsd", false));
+        var job = MachineSigningService.DefaultSigningSession.signingJob(
+                probeForm().getBytes(java.nio.charset.StandardCharsets.UTF_8), "/tmp/formular.xml",
+                new MachineFileResponder(new MemoryRetainedFile(), () -> { }), settings);
+        assertEquals("formular.xdcf", job.getDocument().getName());
+        assertEquals(null, job.getParameters().getDSignerLayout());
+    }
+
     /// Several documents of one portal signature: plain text and an image next to the PDF.
     @Test
     void textAndImageAttachmentsKeepTheirMediaTypes() throws Exception {

@@ -150,6 +150,10 @@ await scenario('BpXml request', async (ditec, page) => {
     check('BpXml identifier', req.eform && req.eform.identifier === 'form-id/1.0', req.eform && req.eform.identifier);
     check('BpXml embed (!includeRefs)', req.eform && req.eform.embedUsedSchemas === false, String(req.eform && req.eform.embedUsedSchemas));
     check('BpXml schema decoded', req.eform && req.eform.schema === XSD, req.eform && req.eform.schema);
+    // D.Signer writes these into the form's DataObjectFormat; eŽaloby needs them (the app decides).
+    check('BpXml object description', req.eform && req.eform.objectDescription === 'desc', req.eform && req.eform.objectDescription);
+    check('BpXml object identifier', req.eform && req.eform.objectIdentifier === 'fmt', req.eform && req.eform.objectIdentifier);
+    check('BpXml layout is the app\'s choice', req.eform && !('dsignerLayout' in req.eform), JSON.stringify(req.eform));
 });
 
 await scenario('XadesXml request', async (ditec, page) => {
@@ -212,6 +216,8 @@ await scenario('Bp2Xml request', async (ditec, page) => {
     check('Bp2Xml schema and transformation raw', req.eform && req.eform.schema === XSD && req.eform.transformation === XSLT,
         JSON.stringify(req.eform));
     check('Bp2Xml embeds (upstream: no includeRefs)', req.eform && req.eform.embedUsedSchemas === true, String(req.eform && req.eform.embedUsedSchemas));
+    check('Bp2Xml object description', req.eform && req.eform.objectDescription === 'desc', req.eform && req.eform.objectDescription);
+    check('Bp2Xml object identifier', req.eform && req.eform.objectIdentifier === NS, req.eform && req.eform.objectIdentifier);
     check('Bp2Xml container namespace', req.eform && req.eform.containerXmlns === 'http://data.gov.sk/def/container/xmldatacontainer+xml/1.1',
         req.eform && req.eform.containerXmlns);
 });
