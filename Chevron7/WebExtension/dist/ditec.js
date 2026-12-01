@@ -320,7 +320,11 @@
           embedUsedSchemas: true,
           autoLoadEform: false,
           fsFormID: null,
-          packaging: "ENVELOPING"
+          packaging: "ENVELOPING",
+          // D.Signer writes both into the form's DataObjectFormat; the app asks the
+          // engine for that layout where a portal needs it (eŽaloby).
+          objectDescription: emptyToNull(object.objectDescription),
+          objectIdentifier: emptyToNull(object.objectFormatIdentifier)
         }
       };
     }
@@ -378,7 +382,9 @@
         embedUsedSchemas: object.xdcIncludeRefs !== true,
         autoLoadEform: false,
         fsFormID: null,
-        packaging: "ENVELOPING"
+        packaging: "ENVELOPING",
+        objectDescription: emptyToNull(object.objectDescription),
+        objectIdentifier: emptyToNull(object.objectFormatIdentifier)
       }
     };
   }

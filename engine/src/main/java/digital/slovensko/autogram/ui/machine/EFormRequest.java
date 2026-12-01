@@ -13,6 +13,12 @@ import java.util.Base64;
  * {@code SigningParameters.buildParameters}.
  *
  * {@code schema} and {@code transformation} are base64, as on the server.
+ *
+ * {@code dsignerLayout} asks for the container D.Signer builds for a portal form: the data
+ * object keeps its {@code .xml} name, the signature file is {@code META-INF/signatures.xml} and
+ * the form's DataObjectFormat carries {@code objectDescription} and {@code objectIdentifier}
+ * (the portal's objectDescription and objectFormatIdentifier, as D.Signer writes them).
+ * eŽaloby (obcan.justice.sk) refused the DSS layout on sending with "Premature end of file".
  */
 public record EFormRequest(
         String containerXmlns,
@@ -27,7 +33,19 @@ public record EFormRequest(
         boolean embedUsedSchemas,
         boolean autoLoadEform,
         String fsFormId,
-        String packaging) {
+        String packaging,
+        String objectDescription,
+        String objectIdentifier,
+        boolean dsignerLayout) {
+
+    public EFormRequest(String containerXmlns, String schema, String transformation, String identifier,
+            String schemaIdentifier, String transformationIdentifier, String transformationLanguage,
+            String transformationMediaDestinationTypeDescription, String transformationTargetEnvironment,
+            boolean embedUsedSchemas, boolean autoLoadEform, String fsFormId, String packaging) {
+        this(containerXmlns, schema, transformation, identifier, schemaIdentifier, transformationIdentifier,
+                transformationLanguage, transformationMediaDestinationTypeDescription, transformationTargetEnvironment,
+                embedUsedSchemas, autoLoadEform, fsFormId, packaging, null, null, false);
+    }
 
     public EFormAttributes toAttributes() {
         var xsltParams = new XsltParams(

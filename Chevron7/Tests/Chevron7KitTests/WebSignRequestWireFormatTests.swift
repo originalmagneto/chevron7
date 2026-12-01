@@ -221,6 +221,68 @@ final class WebSignRequestWireFormatTests: XCTestCase {
         XCTAssertTrue(request(nil).allowsAddedTimestamp)
     }
 
+    /// eŽaloby's addXmlObject as ditec.js sends it. Only obcan.justice.sk gets D.Signer's
+    /// container layout, decided by the app from the page host: a flag the page smuggles into
+    /// the eform object is never decoded.
+    func testEZalobyGetsTheDSignerLayoutOnlyFromItsHost() throws {
+        func request(host: String?) throws -> WebSignRequest {
+            let pageHost = host.map { "\"\($0)\"" } ?? "null"
+            return try decode("""
+            {
+              "requestID": "ditec-1764600000000",
+              "filename": "aa54f8caf-ca8f-3743-88a4-7a05c204e457.xml",
+              "content": "PFByb3Bvc2FsRm9yRXhlY3V0aW9uLz4=",
+              "payloadMimeType": "application/xml;base64",
+              "signatureLevel": "XAdES_BASELINE_B",
+              "container": "ASiC_E",
+              "pageHost": \(pageHost),
+              "eform": {
+                "containerXmlns": "http://data.gov.sk/def/container/xmldatacontainer+xml/1.1",
+                "schema": "<xs:schema/>",
+                "transformation": "<xsl:stylesheet/>",
+                "identifier": "http://data.gov.sk/doc/eform/00166073.RESS_Exekucne_konanie_Navrh_na_vykonanie_exekucie.sk/1.30",
+                "schemaIdentifier": "http://schemas.gov.sk/form/00166073.RESS_Exekucne_konanie_Navrh_na_vykonanie_exekucie.sk/1.30/form.xsd",
+                "transformationIdentifier": null,
+                "transformationLanguage": "sk",
+                "transformationMediaDestinationTypeDescription": "HTML",
+                "transformationTargetEnvironment": null,
+                "embedUsedSchemas": false,
+                "autoLoadEform": false,
+                "fsFormID": null,
+                "packaging": "ENVELOPING",
+                "objectDescription": "Exekučné konanie - Návrh na vykonanie exekúcie",
+                "objectIdentifier": "http://schemas.gov.sk/form/00166073.RESS_Exekucne_konanie_Navrh_na_vykonanie_exekucie.sk/1.30/form.xsd",
+                "dsignerLayout": true
+              }
+            }
+            """)
+        }
+
+        let ezaloby = try request(host: "obcan.justice.sk")
+        XCTAssertEqual(ezaloby.eform?.objectDescription, "Exekučné konanie - Návrh na vykonanie exekúcie")
+        XCTAssertFalse(ezaloby.eform?.dsignerLayout ?? true, "the page cannot choose the layout")
+        XCTAssertTrue(ezaloby.needsDSignerLayout)
+        XCTAssertEqual(ezaloby.engineEForm?.dsignerLayout, true)
+
+        let payload = AutogramCLIEngine.eformPayload(try XCTUnwrap(ezaloby.engineEForm))
+        guard case .object(let fields) = payload else { return XCTFail("expected an object") }
+        XCTAssertEqual(fields["dsignerLayout"], .bool(true))
+        XCTAssertEqual(fields["objectDescription"], .string("Exekučné konanie - Návrh na vykonanie exekúcie"))
+        XCTAssertEqual(fields["objectIdentifier"], .string(
+            "http://schemas.gov.sk/form/00166073.RESS_Exekucne_konanie_Navrh_na_vykonanie_exekucie.sk/1.30/form.xsd"))
+
+        for host in ["slovensko.sk", "pfseform.financnasprava.sk", "justice.sk", "obcan.justice.sk.example.com"] as [String?] + [nil] {
+            let other = try request(host: host)
+            XCTAssertFalse(other.needsDSignerLayout, String(describing: host))
+            XCTAssertEqual(other.engineEForm?.dsignerLayout, false)
+            guard case .object(let otherFields) = AutogramCLIEngine.eformPayload(try XCTUnwrap(other.engineEForm)) else {
+                return XCTFail("expected an object")
+            }
+            XCTAssertNil(otherFields["dsignerLayout"], "every other portal keeps the layout it accepts today")
+            XCTAssertNil(otherFields["objectDescription"])
+        }
+    }
+
     /// addXmlObject2: the portal's finished container, signed as it is.
     func testDecodesAReadyMadeContainerAndAsksForAnASiCContainer() throws {
         let request = try decode("""

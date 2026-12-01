@@ -991,6 +991,11 @@ public final class MachineSigningService {
             var document = new InMemoryDocument(source, filename, detectMimeType(filename, source));
             var parameters = signingParameters(document, settings);
             parameters.setAppendsClause(appendClause != null);
+            var eform = settings.getEform();
+            if (eform != null && eform.dsignerLayout()) {
+                parameters.setDSignerLayout(new SigningParameters.DSignerLayout(
+                        blankToNull(eform.objectDescription()), blankToNull(eform.objectIdentifier())));
+            }
             if (appearance != null) {
                 var field = appearance.appearance();
                 parameters.setVisiblePadesAppearance(appearance.pngBytes(), field.page(), field.originX(), field.originY(),
@@ -1019,6 +1024,10 @@ public final class MachineSigningService {
                 extra.add(new InMemoryDocument(attachment.content(), attachment.name(), mime));
             }
             return SigningJob.buildFromRequest(document, parameters, responder, extra);
+        }
+
+        private static String blankToNull(String value) {
+            return value == null || value.isBlank() ? null : value;
         }
 
         private static byte[] appendedClause(byte[] source, MachineSettings settings,

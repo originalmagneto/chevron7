@@ -384,6 +384,15 @@
                 },
                 "packaging": {
                   "type": "string"
+                },
+                "objectDescription": {
+                  "type": "string"
+                },
+                "objectIdentifier": {
+                  "type": "string"
+                },
+                "dsignerLayout": {
+                  "type": "boolean"
                 }
               }
             }

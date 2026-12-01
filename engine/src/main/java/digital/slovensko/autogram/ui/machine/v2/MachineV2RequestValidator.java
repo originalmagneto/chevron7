@@ -18,7 +18,8 @@ public final class MachineV2RequestValidator {
     private static final java.util.Set<String> EFORM_FIELDS = java.util.Set.of(
             "containerXmlns", "schema", "transformation", "identifier", "schemaIdentifier",
             "transformationIdentifier", "transformationLanguage", "transformationMediaDestinationTypeDescription",
-            "transformationTargetEnvironment", "embedUsedSchemas", "autoLoadEform", "fsFormId", "packaging");
+            "transformationTargetEnvironment", "embedUsedSchemas", "autoLoadEform", "fsFormId", "packaging",
+            "objectDescription", "objectIdentifier", "dsignerLayout");
 
     private MachineV2RequestValidator() {
     }
@@ -84,7 +85,10 @@ public final class MachineV2RequestValidator {
                 optionalBoolean(eform, "embedUsedSchemas"),
                 optionalBoolean(eform, "autoLoadEform"),
                 optionalString(eform, "fsFormId"),
-                optionalString(eform, "packaging"));
+                optionalString(eform, "packaging"),
+                optionalString(eform, "objectDescription"),
+                optionalString(eform, "objectIdentifier"),
+                optionalBoolean(eform, "dsignerLayout"));
     }
 
     private static String optionalString(JsonObject object, String field) {
