@@ -156,7 +156,7 @@ final class PDFAConverterTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(topDark, bottomDark,
-                             "Rasterizovaná strana je prevrátená — text musí ostať hore (top=\(topDark), bottom=\(bottomDark)).")
+                             "Rasterizovaná strana je prevrátená - text musí ostať hore (top=\(topDark), bottom=\(bottomDark)).")
     }
     func testRasterModeHandlesRotatedPageWithoutCropping() throws {
         let source = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.typicalContractPDF()))

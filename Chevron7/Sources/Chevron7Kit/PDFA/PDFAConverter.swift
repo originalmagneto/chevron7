@@ -175,7 +175,7 @@ public struct PDFAConverter: Sendable {
     }
 
 
-    /// PDF s JPEG (DCTDecode) stránkami — raster PDF/A má tak desiatky KB, nie desiatky MB.
+    /// PDF s JPEG (DCTDecode) stránkami - raster PDF/A má tak desiatky KB, nie desiatky MB.
     static func buildJPEGPDF(pages: [(image: CGImage, widthPt: CGFloat, heightPt: CGFloat)],
                              quality: CGFloat) -> Data {
         precondition(!pages.isEmpty, "Žiadne stránky na rasterizáciu")

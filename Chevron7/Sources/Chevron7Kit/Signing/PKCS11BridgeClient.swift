@@ -26,7 +26,7 @@ public enum PKCS11BridgeError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .helperNotFound:
-            return "pkcs11-helper nebol nájdený — preinštaluj aplikáciu."
+            return "pkcs11-helper nebol nájdený - preinštaluj aplikáciu."
         case .helperFailed(let detail):
             return detail
         case .rosettaMissing:

@@ -351,7 +351,7 @@ final class ValidationAndPAdESTests: XCTestCase {
                                 width: max(norm.width * 595, 90),
                                 height: max(norm.height * 842, 30))
         let ink = Self.inkPixels(in: stampPage, pdfRect: widgetRect)
-        XCTAssertGreaterThan(ink, 50, "Widget appearance sa musí vykresliť (ink=\(ink)) — BBox/obsah musia byť validné pre CoreGraphics.")
+        XCTAssertGreaterThan(ink, 50, "Widget appearance sa musí vykresliť (ink=\(ink)) - BBox/obsah musia byť validné pre CoreGraphics.")
     }
 
     static func inkPixels(in page: PDFPage, pdfRect: CGRect) -> Int {
@@ -396,7 +396,7 @@ final class ValidationAndPAdESTests: XCTestCase {
         var padded = Data(repeating: 0x20, count: 400_000)
         padded.append(original)
         let shifted = PDFObjectScanner.rootObjectNumber(in: padded)
-        XCTAssertNil(shifted, "štartxref je absolútny — padding pred súborom ho zneplatní")
+        XCTAssertNil(shifted, "štartxref je absolútny - padding pred súborom ho zneplatní")
 
         var commentPadded = original
         if commentPadded.last != UInt8(ascii: "\n") { commentPadded.append(0x0A) }

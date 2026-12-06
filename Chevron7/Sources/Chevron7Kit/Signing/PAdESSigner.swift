@@ -57,7 +57,7 @@ public struct PAdESSigner: Sendable {
         mDateFormatter.dateFormat = "yyyyMMddHHmmss"
         let mDateString = "D:\(mDateFormatter.string(from: Date()))+00'00'"
         let escapedReason = reason
-            .replacingOccurrences(of: "—", with: "-")
+            .replacingOccurrences(of: "\u{2014}", with: "-")
             .replacingOccurrences(of: "á", with: "a")
             .replacingOccurrences(of: "č", with: "c")
             .replacingOccurrences(of: "í", with: "i")
@@ -494,7 +494,7 @@ public struct PAdESSigner: Sendable {
             "Á": "A", "Ä": "A", "Č": "C", "Ď": "D", "É": "E", "Ě": "E", "Í": "I",
             "Ľ": "L", "Ĺ": "L", "Ň": "N", "Ó": "O", "Ô": "O", "Ř": "R", "Š": "S",
             "Ť": "T", "Ú": "U", "Ů": "U", "Ý": "Y", "Ž": "Z",
-            "·": "-", "—": "-", "–": "-"
+            "·": "-", "\u{2014}": "-", "–": "-"
         ]
         return String(text.map { map[$0] ?? String($0) }.joined())
     }

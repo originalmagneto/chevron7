@@ -71,5 +71,5 @@ Chevron7 is a 100% native macOS SwiftUI application for Qualified Electronic Sig
 - English for code comments, identifiers, and documentation
 - Slovak for end-user legal and interface strings
 - Follow Apple Human Interface Guidelines for macOS (Sequoia / Tahoe / Liquid Glass style)
-- Hard Rule: Never use em dashes in any document or written text! Use hyphens (-), colons (:), or parentheses instead.
+- Hard Rule: Never use em dashes in any document or written text! Use hyphens (-), colons (:), or parentheses instead. Enforced by `Chevron7/scripts/lint-no-em-dash.sh` (run it with `Chevron7/scripts/lint.sh`); in Swift code that must match the character as data, write `"\u{2014}"`.
 - Hard Rule: Keep AGENTS.md and CLAUDE.md in project root in complete sync.

@@ -76,10 +76,10 @@ public struct PDFAValidator: Sendable {
             issues.append("Chýba ICC profil (/DestOutputProfile).")
         }
         if Self.containsUnbalancedEncrypt(document) || document.range(of: "/Encrypt") != nil {
-            issues.append("Dokument je zašifrovaný — PDF/A neumožňuje šifrovanie.")
+            issues.append("Dokument je zašifrovaný - PDF/A neumožňuje šifrovanie.")
         }
         if document.contains("/JavaScript") {
-            issues.append("Dokument obsahuje JavaScript — zakázané v PDF/A.")
+            issues.append("Dokument obsahuje JavaScript - zakázané v PDF/A.")
         }
         if document.contains("/EmbeddedFile") && !document.contains("/AF") {
             issues.append("Vložený súbor nemá asociáciu /AF podľa PDF/A.")
