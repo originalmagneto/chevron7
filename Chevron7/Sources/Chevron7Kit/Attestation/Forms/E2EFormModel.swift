@@ -160,11 +160,11 @@ public struct ConversionCertificateE2ERenderer: Sendable {
     }
 
     private func element(_ name: String, _ value: String) -> String {
-        "<\(name)>\(AttestationClauseGenerator.escape(value))</\(name)>"
+        "<\(name)>\(XMLText.escape(value))</\(name)>"
     }
 
     private func codelist(_ code: Int, _ item: ZakoCodelistItem) -> String {
-        "<Codelist><CodelistCode>\(code)</CodelistCode><CodelistItem><ItemCode>\(AttestationClauseGenerator.escape(item.code))</ItemCode><ItemName Language=\"sk\">\(AttestationClauseGenerator.escape(item.skName))</ItemName></CodelistItem></Codelist>"
+        "<Codelist><CodelistCode>\(code)</CodelistCode><CodelistItem><ItemCode>\(XMLText.escape(item.code))</ItemCode><ItemName Language=\"sk\">\(XMLText.escape(item.skName))</ItemName></CodelistItem></Codelist>"
     }
 }
 
@@ -235,8 +235,8 @@ public struct ConversionRecordE2ERenderer: Sendable {
         x += "<LegalSubject>\(element("Name", m.person.legalSubjectName))</LegalSubject>"
         if let uri = m.person.legalSubjectURI, ConversionRecordRenderer.recordAcceptsIdentifier(uri) {
             x += "<ID><IdentifierType><Codelist><CodelistCode>\(ZakoCodelists.identifierType)</CodelistCode><CodelistItem>"
-            x += "<ItemCode>\(AttestationClauseGenerator.escape(ZakoCodelists.icoIdentifierItem.code))</ItemCode>"
-            x += "<ItemName Language=\"sk\">\(AttestationClauseGenerator.escape(ZakoCodelists.icoIdentifierItem.skName))</ItemName>"
+            x += "<ItemCode>\(XMLText.escape(ZakoCodelists.icoIdentifierItem.code))</ItemCode>"
+            x += "<ItemName Language=\"sk\">\(XMLText.escape(ZakoCodelists.icoIdentifierItem.skName))</ItemName>"
             x += "</CodelistItem></Codelist></IdentifierType>"
             x += element("IdentifierValue", uri) + "</ID>"
         }
@@ -245,6 +245,6 @@ public struct ConversionRecordE2ERenderer: Sendable {
     }
 
     private func element(_ name: String, _ value: String) -> String {
-        "<\(name)>\(AttestationClauseGenerator.escape(value))</\(name)>"
+        "<\(name)>\(XMLText.escape(value))</\(name)>"
     }
 }

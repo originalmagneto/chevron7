@@ -16,24 +16,6 @@ enum EZZKSOAPNamespace {
     static let iamCore = "http://ditec/2017/06/iam/core"
 }
 
-enum EZZKXML {
-    static func escape(_ value: String) -> String {
-        var result = ""
-        result.reserveCapacity(value.count)
-        for character in value {
-            switch character {
-            case "&": result += "&amp;"
-            case "<": result += "&lt;"
-            case ">": result += "&gt;"
-            case "\"": result += "&quot;"
-            case "'": result += "&apos;"
-            default: result.append(character)
-            }
-        }
-        return result
-    }
-}
-
 public enum EZZKSOAPEnvelope {
     /// Wraps an operation element in a SOAP 1.2 envelope. The service rejects a message
     /// without the WS-Addressing Action, MessageID and To headers (ActionMismatch).
@@ -41,9 +23,9 @@ public enum EZZKSOAPEnvelope {
         [
             "<soap:Envelope xmlns:soap=\"\(EZZKSOAPNamespace.soap)\" xmlns:a=\"\(EZZKSOAPNamespace.addressing)\">",
             "<soap:Header>",
-            "<a:Action soap:mustUnderstand=\"1\">\(EZZKXML.escape(action))</a:Action>",
+            "<a:Action soap:mustUnderstand=\"1\">\(XMLText.escape(action))</a:Action>",
             "<a:MessageID>urn:uuid:\(messageID.uuidString.lowercased())</a:MessageID>",
-            "<a:To soap:mustUnderstand=\"1\">\(EZZKXML.escape(url.absoluteString))</a:To>",
+            "<a:To soap:mustUnderstand=\"1\">\(XMLText.escape(url.absoluteString))</a:To>",
             "</soap:Header>",
             "<soap:Body>\(body)</soap:Body>",
             "</soap:Envelope>"
