@@ -188,7 +188,7 @@ final class IntegrationService {
         fingerprintArguments.removeValue(forKey: "requestKey")
         fingerprintArguments["inputs"] = .array(snapshots.map(\.json))
         let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
-        let fingerprint = SHA256.hash(data: try encoder.encode(fingerprintArguments)).map { String(format: "%02x", $0) }.joined()
+        let fingerprint = SHA256.hash(data: try encoder.encode(fingerprintArguments)).hexEncoded()
         try Task.checkCancellation()
         let store = try jobs()
         // Idempotency is checked before output reservation and busy rejection.

@@ -103,7 +103,7 @@ final class IntegrationReadService {
         }
         let fingerprint = SHA256.hash(data: Data(records.map {
             "\($0.id.uuidString):\($0.updatedAt.timeIntervalSince1970)"
-        }.joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
+        }.joined(separator: "\n").utf8)).hexEncoded()
         var offset = 0
         if let raw = arguments["cursor"] {
             guard let text = raw.string, text.utf8.count <= 1024, let data = Data(base64Encoded: text),

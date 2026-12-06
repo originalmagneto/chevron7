@@ -523,7 +523,7 @@ public enum PDFObjectScanner {
     }
 
     static func randomIdentifier() -> String {
-        (0..<16).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined()
+        (0..<16).map { _ in UInt8.random(in: .min ... .max) }.hexEncoded()
     }
 
     public static func firstPageObjectNumber(catalog: String, in data: Data) -> Int? {
