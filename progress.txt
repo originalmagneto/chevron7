@@ -1,5 +1,0 @@
-## Codebase Patterns
-- Hardware integration changes must exercise device selection and signature validation on the release matrix in [CZ hardware verification](Chevron7/docs/CZ-HARDWARE-VERIFICATION.md). Bind each key selection to its slot and certificate fingerprint.
-
-2026-11-29T22:02:33+01:00 · Implemented opt-in hardware signing in Chevron7 CLI, native confirmation and the PKCS#11 engine. Bind the selected slot and end-entity certificate before signing. The release matrix requires real cards and tokens.
-2026-11-29T22:05:32+01:00 · Verified 219 Java tests and 76 selected Swift tests (2 skipped), native PKCS#11 slot selection with a synthetic library, and the locally ad-hoc signed app bundle with CLI v1 and the empty reader state. Bit4id 1.4.11.877 provides the expected ARM64 module. Hardware acceptance and Developer ID signing are pending.
