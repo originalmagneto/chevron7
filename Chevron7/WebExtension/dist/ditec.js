@@ -18,6 +18,24 @@
 (function () {
   "use strict";
 
+  // The manifest runs this file in the page's own world (`world: "MAIN"`), so a
+  // page whose Content-Security-Policy refuses foreign scripts still gets it.
+  // content.js keeps a <script src> fallback for a Safari that ignores the key,
+  // which would otherwise run this file in the isolated world, where the page
+  // never sees window.ditec. Three cases therefore leave without doing anything.
+  // There a content script API is present: the isolated world, not the page.
+  if (typeof browser !== "undefined" && browser && browser.runtime && browser.runtime.id) return;
+  // A second copy, from the fallback or from Safari injecting the extension
+  // again into an open page: window.ditec is ours already and cannot change.
+  if (window.ditec && window.ditec.isChevron7) return;
+  // The per-site switch, mirrored into the page origin's localStorage by
+  // content.js because this world cannot read browser.storage.
+  try {
+    if (window.localStorage && window.localStorage.getItem("chevron7.siteDisabled") === "true") return;
+  } catch (error) {
+    // Sandboxed frames have no localStorage. Treat them as enabled.
+  }
+
   var CHANNEL_REQUEST = "chevron7-request";
   var CHANNEL_RESPONSE = "chevron7-response";
   var XDC_XMLNS = "http://data.gov.sk/def/container/xmldatacontainer+xml/1.1";
@@ -71,6 +89,12 @@
 
   var counter = 0;
   var pending = new Map();
+
+  // content.js asks once, synchronously, whether this file already ran in the
+  // page world; without an answer it injects the <script src> fallback.
+  window.addEventListener("chevron7-ping", function () {
+    window.dispatchEvent(new CustomEvent("chevron7-pong"));
+  });
 
   window.addEventListener(CHANNEL_RESPONSE, function (event) {
     var detail = event.detail || {};
