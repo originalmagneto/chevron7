@@ -30,12 +30,22 @@ public abstract class XDCValidator {
     private static final Charset ENCODING = StandardCharsets.UTF_8;
 
     public static boolean isXDCContent(DSSDocument document) {
-        try {
-            var is = document.openStream();
-            var docString = new String(is.readAllBytes(), ENCODING);
-            var xdcSchema = EFormUtils.class.getResourceAsStream("xmldatacontainer.xsd");
+        try (var is = document.openStream();
+             var xdcSchema = EFormUtils.class.getResourceAsStream("xmldatacontainer.xsd")) {
+            if (xdcSchema == null)
+                return false;
 
-            return validateXmlContentAgainstXsd(docString, new String(xdcSchema.readAllBytes(), ENCODING));
+            var bytes = is.readAllBytes();
+            var schemaString = new String(xdcSchema.readAllBytes(), ENCODING);
+            // Same rule as EFormUtils.getXmlFromDocument: valid UTF-8 is read as
+            // UTF-8, anything else by its XML declaration (upstream autogram
+            // ab54f4f9 reads every document by its declaration).
+            if (EFormUtils.isValidUtf8(bytes))
+                return validateXmlContentAgainstXsd(new String(bytes, ENCODING), schemaString);
+
+            var schema = XMLUtils.getSecureSchemaFactory().newSchema(new StreamSource(new StringReader(schemaString)));
+            schema.newValidator().validate(new StreamSource(new java.io.ByteArrayInputStream(bytes)));
+            return true;
 
         } catch (IOException | NullPointerException | XMLValidationException e) {
             return false;

@@ -41,6 +41,11 @@ public class EFormResourceLoader {
         try {
             document = dataLoader.getDocument(url);
         } catch (DSSExternalResourceException e) {
+            // A download refused before it reached the network carries no
+            // transport cause (upstream autogram 41eb44a4): a missing resource.
+            if (e.getCause() == null || e.getCause().getMessage() == null)
+                return null;
+
             var matcher = Pattern.compile("HTTP status code : (\\d{3})").matcher(e.getCause().getMessage());
             if (!matcher.find())
                 return null;
@@ -146,24 +151,10 @@ public class EFormResourceLoader {
     }
 
     public ManifestXsltEntry selectXslt(ArrayList<ManifestXsltEntry> entries, String xsltDestinationType, String xsltLanguage, String xsltTarget, String xsltDigest, String canonicalizationMethod, String sourcePrefix) {
-        if (xsltDestinationType != null)
-            entries.removeIf(entry -> !xsltDestinationType.equals(entry.destinationType()));
-
-        if (xsltLanguage != null)
-            entries.removeIf(entry -> !xsltLanguage.equals(entry.language()));
-
-        if (xsltTarget != null)
-            entries.removeIf(entry -> !xsltTarget.equals(entry.target()));
-
-        entries = filterIfExist(entries, e -> e.mediaDestination().equals("sign"));
-        entries = filterIfExist(entries, e -> List.of("HTML", "XHTML").contains(e.destinationType()));
-        entries = filterIfExist(entries, e -> e.mediaDestination().equals("view"));
-        entries = filterIfExist(entries, e -> e.destinationType().equals("XHTML"));
-        entries = filterIfExist(entries, e -> e.language().equals("sk"));
-        entries = filterIfExist(entries, e -> e.language().equals("en"));
-
-
-        if (xsltDigest != null)
+        // Upstream autogram 904abf84 and 4875a6d0: a container that names the
+        // digest of its presentation XSLT gets exactly that one, whatever the
+        // other filters would have preferred.
+        if (xsltDigest != null) {
             entries.removeIf(entry -> {
                 try {
                     var xsltString = getResource(sourcePrefix + entry.fullPath());
@@ -177,6 +168,28 @@ public class EFormResourceLoader {
                     return true;
                 }
             });
+
+            return entries.stream().findFirst().orElse(null);
+        }
+
+        if (xsltDestinationType != null)
+            entries.removeIf(entry -> !xsltDestinationType.equals(entry.destinationType()));
+
+        // Portals pass the language as they spell it ("SK"), manifests as "sk".
+        if (xsltLanguage != null)
+            entries.removeIf(entry -> entry.language() == null || !xsltLanguage.equalsIgnoreCase(entry.language()));
+
+        entries = filterIfExist(entries, e -> "sign".equals(e.mediaDestination()));
+        entries = filterIfExist(entries, e -> List.of("HTML", "XHTML").contains(e.destinationType()));
+        entries = filterIfExist(entries, e -> "view".equals(e.mediaDestination()));
+        entries = filterIfExist(entries, e -> "XHTML".equals(e.destinationType()));
+        entries = filterIfExist(entries, e -> "sk".equals(e.language()));
+        entries = filterIfExist(entries, e -> "en".equals(e.language()));
+
+        // TargetEnvironment only tells apart transformations with the same
+        // destination type and language; a manifest without it still serves.
+        if (xsltTarget != null)
+            entries = filterIfExist(entries, e -> xsltTarget.equals(e.target()));
 
         return entries.stream().findFirst().orElse(null);
     }

@@ -53,9 +53,9 @@ public abstract class EFormResourcesBuilder {
             if (formUri == null)
                 return null;
 
-            var schemaNode = (Element) getNoTextFirstChild(getElementFromXdc(xdc, "UsedXSDEmbedded"));
+            var schemaNode = getFirstElementChild(getElementFromXdc(xdc, "UsedXSDEmbedded"));
             var schema = transformElementToString(schemaNode);
-            var transformationNode = (Element) getNoTextFirstChild(getElementFromXdc(xdc, "UsedPresentationSchemaEmbedded"));
+            var transformationNode = getFirstElementChild(getElementFromXdc(xdc, "UsedPresentationSchemaEmbedded"));
             var transformation = transformElementToString(transformationNode);
             if (transformation == null || schema == null)
                 return null;
