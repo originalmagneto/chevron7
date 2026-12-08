@@ -1,5 +1,6 @@
 package digital.slovensko.autogram.core.eforms;
 
+import digital.slovensko.autogram.core.eforms.dto.ManifestXsltEntry;
 import digital.slovensko.autogram.util.XMLUtils;
 import eu.europa.esig.dss.model.DSSDocument;
 import eu.europa.esig.dss.model.InMemoryDocument;
@@ -50,6 +51,87 @@ public class EFormResourceLoaderTest {
 				.map(entry -> entry.destinationType())
 				.toList());
 		Assertions.assertTrue(dataLoader.getRequestedUrls().isEmpty());
+	}
+
+	@Test
+	void blockedDownloadWithoutTransportCauseRemainsAMissingResource() {
+		var loader = new EFormResourceLoader(new InlineDataLoader(Map.of()));
+		Assertions.assertNull(Assertions.assertDoesNotThrow(() -> loader.getResource("https://test.example/missing")));
+	}
+
+	@Test
+	void selectXsltDoesNotThrowWhenEntryLanguageIsNull() {
+		var entries = new ArrayList<ManifestXsltEntry>();
+		entries.add(new ManifestXsltEntry(null, null, "HTML", null, "x.xslt", "sign"));
+
+		var result = Assertions.assertDoesNotThrow(
+				() -> new EFormResourceLoader(new TestDataLoader(Map.of())).selectXslt(entries, null, "sk", null, null, null, "prefix/"));
+
+		Assertions.assertNull(result);
+	}
+
+	@Test
+	void selectXsltMatchesLanguageIgnoringCase() {
+		var entries = new ArrayList<ManifestXsltEntry>();
+		entries.add(new ManifestXsltEntry("application/xslt+xml", "sk", "HTML", null, "form.sb.xslt", "sign"));
+
+		var result = new EFormResourceLoader(new TestDataLoader(Map.of())).selectXslt(entries, null, "SK", null, null, null, "prefix/");
+
+		Assertions.assertEquals("form.sb.xslt", result.fullPath());
+	}
+
+	@Test
+	void selectXsltKeepsEntryWithRequestedTargetEnvironment() {
+		var entries = new ArrayList<ManifestXsltEntry>();
+		entries.add(new ManifestXsltEntry("application/xslt+xml", "sk", "HTML", "A", "form.sb.xslt", "sign"));
+		entries.add(new ManifestXsltEntry("application/xslt+xml", "sk", "HTML", "B", "form2.sb.xslt", "sign"));
+
+		var result = new EFormResourceLoader(new TestDataLoader(Map.of())).selectXslt(entries, null, null, "B", null, null, "prefix/");
+
+		Assertions.assertEquals("form2.sb.xslt", result.fullPath());
+	}
+
+	@Test
+	void selectXsltTreatsTargetEnvironmentAsPreferenceOnly() {
+		var entries = new ArrayList<ManifestXsltEntry>();
+		entries.add(new ManifestXsltEntry("application/xslt+xml", "sk", "HTML", null, "form.sb.xslt", "sign"));
+
+		var result = new EFormResourceLoader(new TestDataLoader(Map.of())).selectXslt(entries, null, null, "Web", null, null, "prefix/");
+
+		Assertions.assertEquals("form.sb.xslt", result.fullPath());
+	}
+
+	@Test
+	void selectXsltPrefersTheDigestOverOtherPreferences() throws Exception {
+		var viewXslt = "<xsl:stylesheet version=\"1.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\"><xsl:output method=\"html\"/></xsl:stylesheet>";
+		var signXslt = "<xsl:stylesheet version=\"1.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\"><xsl:output method=\"text\"/></xsl:stylesheet>";
+		var dataLoader = new InlineDataLoader(Map.of("prefix/form.html.xslt", viewXslt, "prefix/form.sb.xslt", signXslt));
+		var canonicalization = "http://www.w3.org/2006/12/xml-c14n11";
+		var digest = EFormUtils.computeDigest(viewXslt.getBytes(java.nio.charset.StandardCharsets.UTF_8), canonicalization,
+				eu.europa.esig.dss.enumerations.DigestAlgorithm.SHA256, EFormUtils.ENCODING);
+		var entries = new ArrayList<ManifestXsltEntry>();
+		entries.add(new ManifestXsltEntry("application/xslt+xml", "sk", "HTML", null, "form.sb.xslt", "sign"));
+		entries.add(new ManifestXsltEntry("application/xslt+xml", "sk", "HTML", null, "form.html.xslt", "view"));
+
+		var result = new EFormResourceLoader(dataLoader).selectXslt(entries, null, null, null, digest, canonicalization, "prefix/");
+
+		Assertions.assertEquals("form.html.xslt", result.fullPath());
+	}
+
+	private static final class InlineDataLoader extends FileCacheDataLoader {
+		private final Map<String, String> contentByUrl;
+
+		private InlineDataLoader(Map<String, String> contentByUrl) {
+			this.contentByUrl = contentByUrl;
+		}
+
+		@Override
+		public DSSDocument getDocument(String url) {
+			var content = contentByUrl.get(url);
+			if (content == null)
+				throw new eu.europa.esig.dss.spi.exception.DSSExternalResourceException("HTTP status code : 404");
+			return new InMemoryDocument(content.getBytes(java.nio.charset.StandardCharsets.UTF_8), url);
+		}
 	}
 
 	private static NodeList getManifestFileEntries(String filename) throws Exception {

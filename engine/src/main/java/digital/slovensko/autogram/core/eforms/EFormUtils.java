@@ -151,7 +151,7 @@ public abstract class EFormUtils {
             try {
                 node = document.importNode(element, true);
             } catch (DOMException e) {
-                node = document.importNode(getNoTextFirstChild(element), true);
+                node = document.importNode(getFirstElementChild(element), true);
             }
 
             document.appendChild(node);
@@ -201,18 +201,27 @@ public abstract class EFormUtils {
 
         var identifierNode = xmlData.getAttributes().getNamedItem("Identifier");
 
-        if (identifierNode != null)
-            return identifierNode.getNodeValue();
+        String result;
+        if (identifierNode != null) {
+            result = identifierNode.getNodeValue();
+        } else {
+            var firstChild = getFirstElementChild(xmlData);
+            if (firstChild == null)
+                return null;
 
-        var firstChild = getNoTextFirstChild(xmlData);
-        if (firstChild == null)
+            var xsiSchemaLocationNode = firstChild.getAttributes().getNamedItemNS("http://www.w3.org/2001/XMLSchema-instance", "schemaLocation");
+            if (xsiSchemaLocationNode == null)
+                return null;
+
+            result = xsiSchemaLocationNode.getNodeValue();
+        }
+
+        // Upstream autogram 4875a6d0: an empty identifier is none, and a
+        // schemaLocation pointing at the form's XSD names the form without it.
+        if (result == null || result.isEmpty())
             return null;
 
-        var xsiSchemaLocationNode = firstChild.getAttributes().getNamedItemNS("http://www.w3.org/2001/XMLSchema-instance", "schemaLocation");
-        if (xsiSchemaLocationNode == null)
-            return null;
-
-        return xsiSchemaLocationNode.getNodeValue();
+        return result.replace("/form.xsd", "");
     }
 
     public static String getNamespaceFromEformXml(Document xml) {
@@ -243,13 +252,21 @@ public abstract class EFormUtils {
     }
 
     public static Document getXmlFromDocument(DSSDocument documentToDisplay) throws XMLValidationException {
-        try {
-            var is = documentToDisplay.openStream();
-            var inputSource = new InputSource(is);
-            inputSource.setEncoding(ENCODING.displayName());
-            var parsedDocument = XMLUtils.getSecureDocumentBuilder().parse(inputSource);
+        try (var is = documentToDisplay.openStream()) {
+            var bytes = is.readAllBytes();
+            // Bytes that are valid UTF-8 are read as UTF-8 whatever the XML
+            // declaration says, as always: a web form's XML reaches the signer
+            // as text encoded in UTF-8 and may keep a declaration that no
+            // longer describes its bytes. Anything else, such as a form file
+            // saved in windows-1250, used to fail here; the declaration now
+            // decides its encoding (upstream autogram ab54f4f9).
+            if (isValidUtf8(bytes)) {
+                var inputSource = new InputSource(new ByteArrayInputStream(bytes));
+                inputSource.setEncoding(ENCODING.displayName());
+                return XMLUtils.getSecureDocumentBuilder().parse(inputSource);
+            }
 
-            return parsedDocument;
+            return XMLUtils.getSecureDocumentBuilder().parse(new ByteArrayInputStream(bytes));
 
         } catch (Exception e) {
             throw new XMLValidationException(FAILED_TO_LOAD_XML, e);
@@ -273,7 +290,7 @@ public abstract class EFormUtils {
         if (xmlData.getFirstChild() == null)
             throw new XMLValidationException(EMPTY_XMLDATA);
 
-        var firstChild = getNoTextFirstChild(xmlData);
+        var firstChild = getFirstElementChild(xmlData);
         if (firstChild == null)
             throw new XMLValidationException(EMPTY_XMLDATA);
 
@@ -287,18 +304,41 @@ public abstract class EFormUtils {
         return responseDocument;
     }
 
-    static Node getNoTextFirstChild(Node xmlData) {
-        var node = xmlData.getFirstChild();
-        // In an indented XML, whitespaces between XMLData and its content are considered as text nodes.
-        // If there is a text node, validate it against all-whitespace regex and skip it.
-        if (node.getNodeType() == Node.TEXT_NODE) {
-            if (!node.getNodeValue().matches("\\s*"))
-                throw new XMLValidationException(XMLDATA_INVALID_TEXT);
-
-            return node.getNextSibling();
+    /**
+     * The first element inside XMLData. Whitespace, comments and processing
+     * instructions before it are skipped (upstream autogram 4875a6d0 skips
+     * every non-element node). Text that is not whitespace is still refused:
+     * the container schema declares XMLData mixed, so such text would be
+     * signed as part of the container while it is neither validated nor shown.
+     */
+    static Element getFirstElementChild(Node xmlData) {
+        for (var node = xmlData.getFirstChild(); node != null; node = node.getNextSibling()) {
+            switch (node.getNodeType()) {
+                case Node.ELEMENT_NODE:
+                    return (Element) node;
+                case Node.TEXT_NODE:
+                case Node.CDATA_SECTION_NODE:
+                    if (!node.getNodeValue().matches("\\s*"))
+                        throw new XMLValidationException(XMLDATA_INVALID_TEXT);
+                    break;
+                default:
+                    break;
+            }
         }
 
-        return node;
+        return null;
+    }
+
+    public static boolean isValidUtf8(byte[] bytes) {
+        try {
+            StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(bytes));
+            return true;
+        } catch (java.nio.charset.CharacterCodingException e) {
+            return false;
+        }
     }
 
     public static String transform(DSSDocument documentToDisplay, String transformation) throws TransformationException {

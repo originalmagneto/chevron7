@@ -122,3 +122,12 @@ Manifests (generated, `manifest/manifest.ts`):
 - Not ported: hiding the composer's signing method picker (cosmetic), the localhost:37200 intercept (no local API in Chevron7).
 - Different on purpose: Chevron7 runs `ditec.js` as a `world: "MAIN"` content script, with the `<script src>` upstream uses only as a fallback.
 - Candidates: `esluzby.socpoist.sk/moj-portal` (D.Bridge 2 / D.Launcher 2, upstream issue #272), and `jiscd.sk`, `mef.statistics.sk`, `portal.minv.sk` (D.Launcher 1 or XZEP, issues #98, #95, #66) need a look at their signing pages before anything is added.
+
+## Upstream Autogram desktop app (slovensko-digital/autogram, commit 5f1cce0)
+
+It holds no portal or website knowledge: CORS is `*`, there is no host list and no per-form special case. Its form knowledge is the three registries the engine already uses (the slovensko.sk eForm dataset, the FS S3 mirror `forms.xml`, the ORSR prefixes). Its eForm fixes of 2026-07 to 2026-10 were taken into the engine on 2026-12-08 with two deliberate differences:
+
+- Encoding (ab54f4f9): upstream reads every XML by its declaration. The engine keeps reading valid UTF-8 as UTF-8, because the Safari extension sends a form's XML as UTF-8 text that may keep a stale declaration, and only reads by the declaration what is not valid UTF-8 (which failed before).
+- XMLData (4875a6d0): upstream skips every non-element node before the form. The engine skips comments and processing instructions but still refuses non-whitespace text, because `xmldatacontainer.xsd` declares XMLData mixed and such text would be signed without being validated or shown.
+
+Not taken: the proxy-aware loader (41eb44a4, apart from its null-cause guard), the `/api/v1` HTTP server, batch GUI changes, MSIX and single-instance code.
