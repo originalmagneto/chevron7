@@ -710,6 +710,23 @@ async function kosiceScenarios() {
     const cancelled = await step((cb) => xades.getSignedXmlWithEnvelopeBase64(cb));
     check('kosice: a cancel reaches the widget as DitecError code 1',
         cancelled[0] === 'error' && page.ditec.utils.isDitecError(cancelled[1]) && cancelled[1].code === 1, JSON.stringify(cancelled));
+
+    // The widget's xasic flow, in its own argument order: xdcIdentifier and
+    // xdcVersion stay empty, the form is named by objectFormatIdentifier.
+    page.app.outcome = 'signed';
+    const formID = 'http://schemas.gov.sk/form/esmao.eforms.kosice.egov_1985/201501.4';
+    const before = page.requests.length;
+    await step((cb) => bp.initialize(cb));
+    const added = await step((cb) => bp.addXmlObject('Formular', 'XML', formID, '<Priznanie xmlns="urn:kosice:pes"/>', '', '',
+        '<xs:schema/>', 'http://kosice/pes.xsd', '<xsl:stylesheet/>', 'http://kosice/pes.xsl', 'HTML', 'SK', '', true,
+        'http://data.gov.sk/def/container/xmldatacontainer+xml/1.0', cb));
+    const bpSigned = await step((cb) => bp.sign('signature_' + page.ditec.utils.generateGuid(), jQuery.lomtec.signer.hash, jQuery.lomtec.signer.policy, cb));
+    const asic = await step((cb) => bp.getSignatureWithASiCEnvelopeBase64(cb));
+    const bpRequest = page.requests[before] || {};
+    check('kosice xasic: the ASiC getter returns the signature', added[0] === 'ok' && bpSigned[0] === 'ok'
+        && asic[0] === 'ok' && asic[1] === SIGNED, JSON.stringify([added, bpSigned, asic]).slice(0, 240));
+    check('kosice xasic: the form is named by objectFormatIdentifier', (bpRequest.eform || {}).identifier === formID,
+        JSON.stringify(bpRequest.eform || {}).slice(0, 240));
 }
 
 // --- konto.bratislava.sk (D.Bridge 1 from slovensko.sk, one script per file) ---
