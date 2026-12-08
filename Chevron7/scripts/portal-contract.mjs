@@ -30,6 +30,8 @@ const fixtureDir = path.join(root, 'Chevron7', '.build', 'portal-fixtures');
 const FIXTURES = {
     schranka: path.join(fixtureDir, 'DSignerMulti-schranka.js'),
     nove: path.join(fixtureDir, 'DSignerMulti-nove.js'),
+    rpvsBridge: path.join(fixtureDir, 'rpvs-DBridge.min.js'),
+    rpvsSign: path.join(fixtureDir, 'rpvs-DitecSign.min.js'),
 };
 
 const XDC_MIME = 'application/vnd.gov.sk.xmldatacontainer+xml';
@@ -128,6 +130,7 @@ function newPage(portalFile) {
     vm.createContext(sandbox);
     vm.runInContext(ditecSource, sandbox, { filename: 'ditec.js' });
     page.ditec = sandbox.window.ditec;
+    page.sandbox = sandbox;
 
     if (portalFile) {
         const code = fs.readFileSync(portalFile, 'utf8').replace(/^﻿/, '');
@@ -550,6 +553,77 @@ async function pfsScenario() {
     }
 }
 
+// --- rpvs.gov.sk (eSluzby, D.Bridge 1 bundled by the portal) ---
+//
+// RPVS loads its own DBridge.min.js and drives dSigXadesBpJs from
+// DitecSign.min.js: deploy, then addXmlObject (a form built from XML, schema and
+// transformation in base64, includeRefs true) or addXmlObject2 (a finished XDC),
+// sign() and getSignatureWithASiCEnvelopeBase64 once sign() answers with nothing.
+// Both scripts run verbatim as page scripts; only jQuery and the page are doubles.
+
+async function rpvsScenarios() {
+    if (!fs.existsSync(FIXTURES.rpvsBridge) || !fs.existsSync(FIXTURES.rpvsSign)) {
+        console.log('SKIP: rpvs (run scripts/fetch-portal-fixtures.sh)');
+        return;
+    }
+    const page = newPage(null);
+    const sb = page.sandbox;
+    const dom = { hide() {}, removeAttr() { return dom; }, data() { return undefined; } };
+    sb.$ = Object.assign(() => dom, { toaster() {} });
+    sb.navigator = { userAgent: 'Mozilla/5.0 (Macintosh) Safari/605.1.15', platform: 'MacIntel' };
+    // A page script's bare `ditec` is window.ditec in a browser.
+    sb.ditec = page.ditec;
+    const ours = page.ditec.dSigXadesBpJs;
+
+    let bridgeError = null;
+    try {
+        vm.runInContext(fs.readFileSync(FIXTURES.rpvsBridge, 'utf8'), sb, { filename: 'rpvs-DBridge.min.js' });
+    } catch (error) {
+        bridgeError = error;
+    }
+    // D.Bridge stops where it extends the frozen ditec.utils; the page loads
+    // DitecSign as its own script, so only the adapter matters.
+    check('rpvs: D.Bridge leaves the adapter ours', sb.ditec === page.ditec && page.ditec.dSigXadesBpJs === ours,
+        bridgeError && bridgeError.message);
+
+    vm.runInContext(fs.readFileSync(FIXTURES.rpvsSign, 'utf8'), sb, { filename: 'rpvs-DitecSign.min.js' });
+    const signer = new sb.Rpvs.App.ElektronickeSluzby.DitecSign();
+    signer.init('http://www.rpvs.gov.sk/policy');
+    let deployed = null;
+    signer.Deploy((ok) => { deployed = ok; });
+    await settle(30);
+    check('rpvs: deploy succeeds without Java', deployed === true && signer.IsInitialized() === true, deployed);
+
+    const results = [];
+    signer.SignXmlData('Oznamenie', 'Oznámenie o overení', 'RPVS_Oznamenie', '1.0',
+        '<Oznamenie xmlns="http://www.rpvs.gov.sk/oznamenie"/>', b64('<xs:schema/>'), b64('<xsl:stylesheet/>'),
+        'http://www.rpvs.gov.sk/oznamenie', 'http://www.rpvs.gov.sk/oznamenie.xsd', 'http://www.rpvs.gov.sk/oznamenie.xsl',
+        (el, result) => results.push(result), 'button');
+    await settle(300);
+    const form = page.requests[0] || {};
+    const eform = form.eform || {};
+    check('rpvs: form returns the signed ASiC-E', results[0] === SIGNED, results[0]);
+    check('rpvs: form is built from its XML into an ASiC-E',
+        form.payloadMimeType === 'application/xml;base64' && form.container === 'ASiC_E'
+        && form.signatureLevel === 'XAdES_BASELINE_B', JSON.stringify(form).slice(0, 200));
+    check('rpvs: form keeps identifier, decoded schema and references',
+        eform.identifier === 'RPVS_Oznamenie/1.0' && eform.schema === '<xs:schema/>'
+        && eform.transformation === '<xsl:stylesheet/>' && eform.embedUsedSchemas === false
+        && eform.transformationMediaDestinationTypeDescription === 'HTML' && eform.transformationLanguage === 'sk',
+        JSON.stringify(eform));
+
+    signer.SignXmlContainer({
+        ObjectId: 'Dokument', Description: 'Dokument', NamespaceUri: 'http://www.rpvs.gov.sk/oznamenie',
+        XmlDataContainer: b64('<xdc:XMLDataContainer/>'), Xsd: b64('<xs:schema/>'), Xsl: b64('<xsl:stylesheet/>'),
+    }, (el, result) => results.push(result), 'button');
+    await settle(300);
+    const container = page.requests[1] || {};
+    check('rpvs: finished XDC returns the signed ASiC-E', results[1] === SIGNED, results[1]);
+    check('rpvs: finished XDC is signed as it is',
+        container.payloadMimeType === XDC_MIME + ';base64' && container.content === b64('<xdc:XMLDataContainer/>')
+        && container.container === 'ASiC_E', JSON.stringify(container).slice(0, 200));
+}
+
 // --- ditec.js surface the portals rely on ---
 
 async function surfaceScenarios() {
@@ -603,6 +677,7 @@ await portalScenarios('schranka', FIXTURES.schranka);
 await portalScenarios('nove', FIXTURES.nove);
 await noveComposerScenarios(FIXTURES.nove);
 await pfsScenario();
+await rpvsScenarios();
 await surfaceScenarios();
 currentPage = null;
 
