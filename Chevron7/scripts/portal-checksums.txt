@@ -23,3 +23,8 @@ f9b1382796746790d8d788745c930b9f7978e8203996f007885cdda2369b375c  https://obcan.
 763a9382b79f1211f8b1676af367eaeb9d576138eef489e830dd2bafdd00a9f2  https://obcan.justice.sk/zep/dSigXadesBp.min.js  -
 1b2e85577c16aaba14a7d48c5a5d449d6faaee67fd0d185da7a2b904305dd813  https://obcan.justice.sk/zep/dSigXadesExtender.min.js  -
 6df5ce486a07021fd72db6cb7d6a2f7896616d5b027ac386e22ca47d8af4d531  https://obcan.justice.sk/zep/dViewer.min.js  -
+# rpvs.gov.sk eSluzby (reviewed 2026-12-08): the portal bundles D.Bridge 1 and drives dSigXadesBpJs
+# from DitecSign.min.js; OznamenieOverenia.min.js decides which DitecSign call each step makes.
+8fa6e25652b22d125faa29f8aae09ad0d9b58cd6d38b1716ed512dfedee9b975  https://rpvs.gov.sk/eSluzby/lib/DBridge/DBridge.min.js  rpvs-DBridge.min.js
+2e263fe6180d1ca5c3d5ba847a008760914de08ab15fc4384adb5a9a9403d52f  https://rpvs.gov.sk/eSluzby/Areas/ElektronickeSluzby/Scripts/DitecSign.min.js  rpvs-DitecSign.min.js
+ef94e0f4dcf507c71b35e072cc6dc5204afbf60878980588255e34abe53137e7  https://rpvs.gov.sk/eSluzby/Areas/ElektronickeSluzby/Scripts/OznamenieOverenia.min.js  -
