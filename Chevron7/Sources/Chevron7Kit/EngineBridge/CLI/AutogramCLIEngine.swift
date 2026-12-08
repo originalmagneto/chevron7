@@ -11,6 +11,10 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     /// VALIDATE only. The engine handles a session's requests one after another, so a slow
     /// trusted-list validation on the signing session would hold up a v2 signature.
     private let validationSession: MachineSessionProcess
+    /// VISUALIZE only, ended when the panel that asked closes: a form whose display comes
+    /// from the registries may take a while, and neither a signature nor a validation (whose
+    /// timeout ends its helper) should wait on it or end with it.
+    private let previewSession: MachineSessionProcess
     private let configuration: ProcessConfiguration
     private let driverResolver: DriverResolver
     private let outputService: OutputService
@@ -24,6 +28,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
         runner: CLIProcessRunner = .init(),
         machineSession: MachineSessionProcess = .init(),
         validationSession: MachineSessionProcess = .init(),
+        previewSession: MachineSessionProcess = .init(),
         driverResolver: DriverResolver = .init(),
         outputService: OutputService = .init(),
         timestampSourceProvider: any TimestampSourceProviding = TimestampSourcePreferencesStore()
@@ -32,6 +37,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
         self.runner = runner
         self.machineSession = machineSession
         self.validationSession = validationSession
+        self.previewSession = previewSession
         self.driverResolver = driverResolver
         self.outputService = outputService
         self.timestampSourceProvider = timestampSourceProvider
@@ -222,16 +228,14 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
         return try ConversionEvidence.decode(payload: event.payload)
     }
 
-    /// Runs on the validation session: a form whose resources come from the registries may
-    /// take a while, and the signing helper stays free for the signature.
     func visualizeForm(sourceURL: URL, eform: EFormSigningAttributes) async throws -> FormVisualization {
         let requestID = UUID().uuidString
         let request = MachineV2Request(protocolVersion: 2, requestID: requestID, operation: .visualize, payload: [
             "source": .string(sourceURL.resolvingSymlinksInPath().path),
             "eform": Self.eformPayload(eform)
         ])
-        let events = try await validationSession.send(SecureMachineV2Request(envelope: request),
-                                                      configuration: configuration)
+        let events = try await previewSession.send(SecureMachineV2Request(envelope: request),
+                                                   configuration: configuration)
         guard let event = events.last(where: { $0.type == .visualizationCompleted && $0.requestID == requestID }) else {
             throw SigningFailure.engine("The signing helper returned no form preview.")
         }
@@ -382,10 +386,15 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
         await machineSession.stop()
     }
 
+    func stopFormPreview() async {
+        await previewSession.stop()
+    }
+
     func cancel() async {
         await runner.cancel()
         await machineSession.stop()
         await validationSession.stop()
+        await previewSession.stop()
     }
 
     /// Whether a v2 signature with this card ends its helper even when it succeeded. The eID

@@ -461,6 +461,8 @@ public protocol QualifiedSigningProviding: Sendable {
     /// An electronic form rendered by the transformation its signature will reference
     /// (`eform` as the signature gets it), for the confirmation before signing.
     func visualizeForm(_ data: Data, filename: String?, eform: EFormSigningAttributes) async throws -> FormVisualization
+    /// Ends whatever renders form previews once the panel that asked for them closes.
+    func endFormPreview() async
     /// Ends a `sign` still in progress, so a signature the person gave up on stops holding
     /// the card; that `sign` then throws.
     func cancelSigning() async
@@ -486,6 +488,8 @@ extension QualifiedSigningProviding {
                               eform: EFormSigningAttributes) async throws -> FormVisualization {
         throw SigningFailure.engine("Náhľad formulára vyžaduje podpisový engine.")
     }
+
+    public func endFormPreview() async {}
 
     public var addsSignatureToExistingContainer: Bool { false }
 

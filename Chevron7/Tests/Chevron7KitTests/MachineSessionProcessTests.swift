@@ -251,7 +251,7 @@ final class MachineSessionProcessTests: XCTestCase {
         XCTAssertTrue(line.contains(#""operation":"VISUALIZE""#))
         XCTAssertTrue(line.contains(Data("<xsl:stylesheet/>".utf8).base64EncodedString()))
         XCTAssertTrue(line.contains("Oznamenie.xml"))
-        await engine.stopValidation()
+        await engine.stopFormPreview()
     }
 
     func testFormVisualizationPayloadsDecode() throws {

@@ -90,6 +90,9 @@ final class WebSigningCoordinator {
     /// The electronic form as its own transformation shows it; nil for anything else.
     private(set) var formPreview: FormPreview?
     private var formPreviewTask: Task<Void, Never>?
+    /// Ends the preview helper after a panel closed; the next preview waits for it, so the
+    /// end never lands on a helper a newer request already uses.
+    private var formPreviewEnd: Task<Void, Never>?
     /// Tells a late result from an earlier request apart: schranka sends the same request ID
     /// every time.
     private var formPreviewGeneration = UUID()
@@ -654,7 +657,9 @@ final class WebSigningCoordinator {
         formPreview = .loading
         let provider = provider
         let filename = request.filename
+        let previousEnd = formPreviewEnd
         formPreviewTask = Task { [weak self] in
+            await previousEnd?.value
             let result: FormPreview
             do {
                 result = Self.formPreview(of: try await provider.visualizeForm(data, filename: filename, eform: eform))
@@ -664,6 +669,13 @@ final class WebSigningCoordinator {
             guard let self, !Task.isCancelled, self.formPreviewGeneration == generation else { return }
             self.formPreview = result
         }
+    }
+
+    /// The web view could not show the rendered form (no rule list, a failed load, a crashed
+    /// web process): the panel falls back to the XML excerpt instead of a blank box.
+    func formPreviewCouldNotBeShown() {
+        guard case .html = formPreview else { return }
+        formPreview = .unavailable("Náhľad formulára sa nepodarilo zobraziť. Jeho obsah je v ukážke XML.")
     }
 
     nonisolated static func formPreview(of visualization: FormVisualization) -> FormPreview {
@@ -692,6 +704,14 @@ final class WebSigningCoordinator {
         cardWatch = nil
         cardPresent = false
         pending = nil
+        if formPreviewTask != nil {
+            let provider = provider
+            let previousEnd = formPreviewEnd
+            formPreviewEnd = Task {
+                await previousEnd?.value
+                await provider.endFormPreview()
+            }
+        }
         formPreviewTask?.cancel()
         formPreviewTask = nil
         formPreviewGeneration = UUID()

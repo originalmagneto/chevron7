@@ -260,10 +260,14 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 try await engine.visualizeForm(sourceURL: sourceURL, eform: eform)
             }
         } catch CLIProcessFailure.timedOut {
-            // The validation session still runs the hung request.
-            await engine.stopValidation()
+            // The preview helper still runs the hung request.
+            await engine.stopFormPreview()
             throw FormVisualizationFailure.timedOut
         }
+    }
+
+    public func endFormPreview() async {
+        await engine.stopFormPreview()
     }
 
     private func signatureTree(

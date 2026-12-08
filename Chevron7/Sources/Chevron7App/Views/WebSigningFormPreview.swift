@@ -10,6 +10,7 @@ import Chevron7Kit
 struct WebSigningFormPreview: View {
     let preview: WebSigningCoordinator.FormPreview
     let filename: String
+    var onDisplayFailure: @MainActor () -> Void = {}
     @State private var enlarged = false
 
     var body: some View {
@@ -54,7 +55,7 @@ struct WebSigningFormPreview: View {
                     .foregroundStyle(.secondary)
             }
         case .html(let html):
-            FormHTMLView(html: html, fitsWidth: true)
+            FormHTMLView(html: html, fitsWidth: true, onFailure: onDisplayFailure)
         case .text(let text):
             FormTextView(text: text)
         case .unavailable(let message):
@@ -88,7 +89,7 @@ struct WebSigningFormPreview: View {
             Group {
                 switch preview {
                 case .html(let html):
-                    FormHTMLView(html: html, fitsWidth: false)
+                    FormHTMLView(html: html, fitsWidth: false, onFailure: { enlarged = false; onDisplayFailure() })
                 case .text(let text):
                     FormTextView(text: text)
                 case .loading, .unavailable:
@@ -126,6 +127,8 @@ struct FormHTMLView: NSViewRepresentable {
     let html: String
     /// Scales the page down so the form's width fits the panel's slot.
     let fitsWidth: Bool
+    /// The page could not be shown; the caller falls back to something else.
+    var onFailure: @MainActor () -> Void = {}
 
     static let ruleListIdentifier = "chevron7-form-preview-block-everything"
 
@@ -166,12 +169,14 @@ struct FormHTMLView: NSViewRepresentable {
         if fitsWidth { webView.pageZoom = Self.slotZoom }
         webView.setAccessibilityLabel("Náhľad formulára")
         context.coordinator.fitsWidth = fitsWidth
+        context.coordinator.onFailure = onFailure
         context.coordinator.load(html, into: webView)
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.fitsWidth = fitsWidth
+        context.coordinator.onFailure = onFailure
         if context.coordinator.loadedHTML != html {
             context.coordinator.load(html, into: webView)
         }
@@ -187,18 +192,27 @@ struct FormHTMLView: NSViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loadedHTML: String?
         var fitsWidth = true
+        var onFailure: @MainActor () -> Void = {}
         var loadTask: Task<Void, Never>?
+        /// The load of the form itself; a link the policy cancels is not a failure.
+        private var formNavigation: WKNavigation?
 
         /// Nothing is loaded until the rule list is in place; without it the page stays blank.
         func load(_ html: String, into webView: WKWebView) {
             loadedHTML = html
             loadTask?.cancel()
-            loadTask = Task { [weak webView] in
-                guard let rules = await Self.blockEverything(), !Task.isCancelled, let webView else { return }
+            loadTask = Task { [weak self, weak webView] in
+                let rules = await Self.blockEverything()
+                guard !Task.isCancelled, let self, let webView else { return }
+                guard let rules else {
+                    // Without the rule list nothing is loaded at all.
+                    self.onFailure()
+                    return
+                }
                 let controller = webView.configuration.userContentController
                 controller.removeAllContentRuleLists()
                 controller.add(rules)
-                webView.loadHTMLString(FormHTMLView.sealed(html), baseURL: nil)
+                self.formNavigation = webView.loadHTMLString(FormHTMLView.sealed(html), baseURL: nil)
             }
         }
 
@@ -216,6 +230,19 @@ struct FormHTMLView: NSViewRepresentable {
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
             // Only the HTML string itself (about:blank) loads; no link or redirect leaves it.
             decisionHandler(navigationAction.request.url?.absoluteString == "about:blank" ? .allow : .cancel)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            if navigation === formNavigation { onFailure() }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) {
+            if navigation === formNavigation { onFailure() }
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            onFailure()
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

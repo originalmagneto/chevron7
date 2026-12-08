@@ -28,7 +28,8 @@ struct WebSigningSheet: View {
                             .frame(minHeight: 460)
                     } else if let pending = coordinator.pending, let preview = coordinator.formPreview {
                         // A fixed slot, so the panel does not resize while the form renders.
-                        WebSigningFormPreview(preview: preview, filename: pending.request.filename)
+                        WebSigningFormPreview(preview: preview, filename: pending.request.filename,
+                                              onDisplayFailure: coordinator.formPreviewCouldNotBeShown)
                             .frame(width: 400)
                             .frame(minHeight: 460)
                     }
