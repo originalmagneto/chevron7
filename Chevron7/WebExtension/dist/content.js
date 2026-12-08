@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
-// Content script. Injects the page-context shim and relays its requests to the
-// background worker, which is the only caller of native messaging.
+// Content script. Relays the page-world shim's requests to the background
+// worker, which is the only caller of native messaging; the manifest puts the
+// shim itself (ditec.js, inject.js) into the page's world.
 //
 // Safari injects content scripts again into pages that are already open when the
 // extension is reloaded, for instance after Chevron7 is reinstalled. A second copy
@@ -55,8 +56,26 @@ const disabledAtLoad = readMirror();
 if (disabledAtLoad) {
   console.log("[Chevron7] na tejto stránke vypnuté, ponechávam pôvodný D.Signer");
 } else {
-  // ditec.js must land before the page script runs, so it is injected first and
-  // synchronously; inject.js only adds the direct window.chevron7 surface.
+  injectFallbackIfNeeded();
+  pinComposerSigningMethod();
+}
+
+// The manifest runs ditec.js and inject.js in the page's own world before any
+// page script, where a page Content-Security-Policy cannot refuse them (a
+// <script src> from here can be: konto.bratislava.sk has a nonce-only
+// script-src ready, report-only today). ditec.js answers this ping at once.
+// No answer means it did not run in the page world, for instance in a Safari
+// that ignores `world: "MAIN"`, so both files are added the old way, where
+// ditec.js must still land before the page script runs. Both files leave at
+// once when the other path already defined their object.
+function injectFallbackIfNeeded() {
+  let answered = false;
+  const onPong = () => { answered = true; };
+  window.addEventListener("chevron7-pong", onPong);
+  window.dispatchEvent(new CustomEvent("chevron7-ping"));
+  window.removeEventListener("chevron7-pong", onPong);
+  if (answered) return;
+  console.log("[Chevron7] ditec.js nebeží vo svete stránky, vkladám ho značkou <script>");
   for (const file of ["ditec.js", "inject.js"]) {
     const script = document.createElement("script");
     script.src = browser.runtime.getURL(file);
@@ -64,7 +83,6 @@ if (disabledAtLoad) {
     (document.head || document.documentElement).appendChild(script);
     script.remove();
   }
-  pinComposerSigningMethod();
 }
 
 // The nove.slovensko.sk message composer keeps its signing method in the page's

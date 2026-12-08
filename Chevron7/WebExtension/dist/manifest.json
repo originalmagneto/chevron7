@@ -41,6 +41,31 @@
         "https://city-account-next.staging.bratislava.sk/*"
       ],
       "js": [
+        "ditec.js",
+        "inject.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://*.slovensko.sk/*",
+        "https://slovensko.sk/*",
+        "https://schranka.upvsfixnew.gov.sk/*",
+        "https://pfseform.financnasprava.sk/*",
+        "https://*.financnasprava.sk/*",
+        "https://eformulare.socpoist.sk/*",
+        "https://eform.esluzbykosice.sk/*",
+        "https://www.esluzbykosice.sk/*",
+        "https://sluzby.orsr.sk/*",
+        "https://obcan.justice.sk/*",
+        "https://rpvs.gov.sk/*",
+        "https://konto.bratislava.sk/*",
+        "https://city-account-next.dev.bratislava.sk/*",
+        "https://city-account-next.staging.bratislava.sk/*"
+      ],
+      "js": [
         "content.js"
       ],
       "all_frames": true,

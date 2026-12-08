@@ -395,6 +395,161 @@ await scenario('Xades addTxt/addPng', async (ditec) => {
     check('Xades addPngObject exists', typeof ditec.dSigXadesJs.addPngObject === 'function');
 });
 
+// --- page-world entry: the manifest runs ditec.js and inject.js with
+// `world: "MAIN"`, content.js keeps a <script src> fallback ---
+
+const injectSource = fs.readFileSync(path.join(root, 'Chevron7', 'WebExtension', 'dist', 'inject.js'), 'utf8');
+
+function bareWorld({ storage = {}, browser } = {}) {
+    const listeners = new Map();
+    const window = {
+        localStorage: { getItem: (key) => (key in storage ? storage[key] : null) },
+        addEventListener(type, fn) {
+            if (!listeners.has(type)) listeners.set(type, []);
+            listeners.get(type).push(fn);
+        },
+        removeEventListener(type, fn) {
+            listeners.set(type, (listeners.get(type) || []).filter((f) => f !== fn));
+        },
+        dispatchEvent(event) {
+            for (const fn of listeners.get(event.type) || []) fn(event);
+            return true;
+        },
+    };
+    class CustomEvent {
+        constructor(type, opts) { this.type = type; this.detail = (opts || {}).detail; }
+    }
+    const sandbox = { window, CustomEvent, console, btoa, atob, setTimeout, clearTimeout, Map };
+    if (browser) sandbox.browser = browser;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    const run = (src, name) => vm.runInContext(src, sandbox, { filename: name });
+    // content.js's check, run from the same window.
+    const pong = () => {
+        let answered = false;
+        const on = () => { answered = true; };
+        window.addEventListener('chevron7-pong', on);
+        window.dispatchEvent(new CustomEvent('chevron7-ping'));
+        window.removeEventListener('chevron7-pong', on);
+        return answered;
+    };
+    return { window, run, pong };
+}
+
+{
+    const world = bareWorld();
+    check('page world: no answer before ditec.js', world.pong() === false);
+    world.run(source, 'ditec.js');
+    world.run(injectSource, 'inject.js');
+    const first = world.window.ditec;
+    check('page world: ditec.js defines window.ditec', first && first.isChevron7 === true);
+    check('page world: inject.js defines window.chevron7', world.window.chevron7 && world.window.chevron7.isChevron7 === true);
+    check('page world: ditec.js answers the ping', world.pong() === true);
+    let threw = null;
+    try {
+        world.run(source, 'ditec.js');
+        world.run(injectSource, 'inject.js');
+    } catch (e) {
+        threw = e;
+    }
+    check('page world: a second copy leaves quietly', threw === null, String(threw));
+    check('page world: a second copy keeps the first object', world.window.ditec === first);
+}
+
+{
+    const world = bareWorld({ storage: { 'chevron7.siteDisabled': 'true' } });
+    world.run(source, 'ditec.js');
+    world.run(injectSource, 'inject.js');
+    check('switched-off site: no window.ditec', world.window.ditec === undefined);
+    check('switched-off site: no window.chevron7', world.window.chevron7 === undefined);
+    check('switched-off site: no answer to the ping', world.pong() === false);
+}
+
+{
+    const world = bareWorld({ browser: { runtime: { id: 'app.slovensko.chevron7.WebExtension' } } });
+    world.run(source, 'ditec.js');
+    world.run(injectSource, 'inject.js');
+    check('isolated world: ditec.js does nothing', world.window.ditec === undefined);
+    check('isolated world: inject.js does nothing', world.window.chevron7 === undefined);
+    check('isolated world: no answer, so content.js falls back', world.pong() === false);
+}
+
+// The real content.js against the same window: it adds the <script src>
+// fallback only when ditec.js did not answer from the page world.
+const contentSource = fs.readFileSync(path.join(root, 'Chevron7', 'WebExtension', 'dist', 'content.js'), 'utf8');
+
+function runContentScript(world, storage = {}) {
+    const added = [];
+    const element = () => ({ src: '', async: true, remove() {} });
+    const document = {
+        createElement: () => element(),
+        head: { appendChild: (node) => { added.push(node.src); } },
+        documentElement: { appendChild: (node) => { added.push(node.src); } },
+    };
+    const sandbox = {
+        window: Object.assign(world.window, {
+            localStorage: {
+                getItem: (key) => (key in storage ? storage[key] : null),
+                setItem() {},
+                removeItem() {},
+            },
+        }),
+        document,
+        location: { href: 'https://konto.bratislava.sk/', host: 'konto.bratislava.sk', hostname: 'konto.bratislava.sk' },
+        CustomEvent: class { constructor(type, opts) { this.type = type; this.detail = (opts || {}).detail; } },
+        console: { log() {}, warn() {}, error() {} },
+        browser: {
+            runtime: {
+                id: 'app.slovensko.chevron7.WebExtension',
+                getURL: (file) => `safari-web-extension://test/${file}`,
+                onMessage: { addListener() {} },
+                sendMessage: async () => ({ ok: true }),
+            },
+            storage: { local: { get: async () => ({}) } },
+        },
+    };
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(contentSource, sandbox, { filename: 'content.js' });
+    return added;
+}
+
+{
+    const world = bareWorld();
+    world.run(source, 'ditec.js');
+    const added = runContentScript(world);
+    check('content.js: page world answered, no <script> added', added.length === 0, JSON.stringify(added));
+}
+
+{
+    const world = bareWorld();
+    const added = runContentScript(world);
+    check('content.js: no answer, adds ditec.js then inject.js', JSON.stringify(added) === JSON.stringify([
+        'safari-web-extension://test/ditec.js',
+        'safari-web-extension://test/inject.js',
+    ]), JSON.stringify(added));
+}
+
+{
+    const world = bareWorld();
+    const added = runContentScript(world, { 'chevron7.siteDisabled': 'true' });
+    check('content.js: switched-off site adds nothing', added.length === 0, JSON.stringify(added));
+}
+
+{
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'Chevron7', 'WebExtension', 'dist', 'manifest.json'), 'utf8'));
+    const scripts = manifest.content_scripts || [];
+    const main = scripts.find((entry) => entry.world === 'MAIN');
+    const relay = scripts.find((entry) => (entry.js || []).includes('content.js'));
+    check('manifest: ditec.js and inject.js run in the page world', main && JSON.stringify(main.js) === '["ditec.js","inject.js"]', JSON.stringify(main));
+    check('manifest: page world at document_start in every frame', main && main.run_at === 'document_start' && main.all_frames === true);
+    check('manifest: page world listed before content.js', main && scripts.indexOf(main) < scripts.indexOf(relay));
+    check('manifest: page world and relay match the same hosts', main && relay && JSON.stringify(main.matches) === JSON.stringify(relay.matches));
+    const accessible = (manifest.web_accessible_resources || [])[0] || {};
+    check('manifest: fallback files stay web accessible', (accessible.resources || []).includes('ditec.js') && (accessible.resources || []).includes('inject.js'));
+    check('manifest: fallback matches the same hosts', relay && JSON.stringify(accessible.matches) === JSON.stringify(relay.matches));
+}
+
 if (failures > 0) {
     console.log(`\n${failures} check(s) failed`);
     process.exit(1);

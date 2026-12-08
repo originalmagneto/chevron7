@@ -14,6 +14,16 @@
 // src/dbridge_js/ditecx). What is here is the transport and the object shape.
 
 (function () {
+  // Same three exits as ditec.js: the isolated world (a Safari that ignores
+  // `world: "MAIN"`), a second copy, and a site switched off in the popup.
+  if (typeof browser !== "undefined" && browser && browser.runtime && browser.runtime.id) return;
+  if (window.chevron7 && window.chevron7.isChevron7) return;
+  try {
+    if (window.localStorage && window.localStorage.getItem("chevron7.siteDisabled") === "true") return;
+  } catch (error) {
+    // Sandboxed frames have no localStorage. Treat them as enabled.
+  }
+
   const CHANNEL_REQUEST = "chevron7-request";
   const CHANNEL_RESPONSE = "chevron7-response";
 
