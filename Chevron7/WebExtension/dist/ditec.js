@@ -375,7 +375,11 @@
       xml = object.xdcXMLData;
       schema = fromBase64(object.xdcUsedXSD);
       transformation = fromBase64(object.xdcUsedXSLT);
-      identifier = formIdentifierWithVersion(object.xdcIdentifier, object.xdcVersion);
+      // The Košice signer widget's xasic flow passes xdcIdentifier and
+      // xdcVersion empty and the versioned form identifier only as
+      // objectFormatIdentifier (as upstream autogram-extension reads it).
+      identifier = formIdentifierWithVersion(
+        object.xdcIdentifier || object.objectFormatIdentifier, object.xdcVersion);
     } else {
       xml = object.sourceXml;
       schema = object.sourceXsd;
