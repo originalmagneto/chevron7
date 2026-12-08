@@ -4,6 +4,7 @@
 import Foundation
 import XCTest
 @testable import Chevron7Kit
+import Chevron7WebBridge
 
 /// The machine protocol v2 session runs one helper process for many requests. A request
 /// the app cancelled (a validation that timed out) keeps running in the engine, which later
@@ -223,6 +224,44 @@ final class MachineSessionProcessTests: XCTestCase {
         let session = MachineSessionProcess()
         sessions.append(session)
         return session
+    }
+
+    /// The form preview goes to the engine with the eForm attributes the signature carries
+    /// and comes back as the engine rendered it.
+    func testFormVisualizationCarriesTheEFormAndDecodesTheRenderedForm() async throws {
+        let source = directory.appending(path: "Oznamenie.xml")
+        try Data("<a/>".utf8).write(to: source)
+        let captured = directory.appending(path: "request.json")
+        let configuration = try makeHelper(script: """
+            while IFS= read -r line; do
+              printf '%s\\n' "$line" > '\(captured.path)'
+              id=$(printf '%s' "$line" | /usr/bin/sed -E 's/.*"requestId":"([^"]+)".*/\\1/')
+              printf '{"protocolVersion":2,"requestId":"%s","type":"visualization.completed","emittedAt":"2026-12-08T10:00:00Z","payload":{"kind":"HTML","content":"<h1>ACME</h1>","bytes":13}}\\n' "$id"
+              printf '{"protocolVersion":2,"requestId":"%s","type":"request.completed","emittedAt":"2026-12-08T10:00:00Z","payload":{}}\\n' "$id"
+            done
+            """)
+        let engine = AutogramCLIEngine(configuration: configuration)
+
+        let visualization = try await engine.visualizeForm(
+            sourceURL: source,
+            eform: EFormSigningAttributes(transformation: "<xsl:stylesheet/>", identifier: "http://schemas.gov.sk/form/x/1.5"))
+
+        XCTAssertEqual(visualization, .html("<h1>ACME</h1>"))
+        let line = try String(contentsOf: captured, encoding: .utf8)
+        XCTAssertTrue(line.contains(#""operation":"VISUALIZE""#))
+        XCTAssertTrue(line.contains(Data("<xsl:stylesheet/>".utf8).base64EncodedString()))
+        XCTAssertTrue(line.contains("Oznamenie.xml"))
+        await engine.stopValidation()
+    }
+
+    func testFormVisualizationPayloadsDecode() throws {
+        XCTAssertEqual(try FormVisualization.decode(payload: ["kind": .string("TXT"), "content": .string("t")]), .text("t"))
+        XCTAssertEqual(try FormVisualization.decode(payload: ["kind": .string("NONE")]), FormVisualization.none)
+        XCTAssertEqual(try FormVisualization.decode(payload: ["kind": .string("UNSUPPORTED"),
+                                                              "destinationType": .string("FO")]),
+                       .unsupported(destinationType: "FO"))
+        XCTAssertThrowsError(try FormVisualization.decode(payload: ["kind": .string("HTML")]))
+        XCTAssertThrowsError(try FormVisualization.decode(payload: ["kind": .string("PDF")]))
     }
 
     private func makeHelper(script body: String) throws -> ProcessConfiguration {

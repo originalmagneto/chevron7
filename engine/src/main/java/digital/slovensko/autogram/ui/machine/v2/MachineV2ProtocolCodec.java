@@ -109,7 +109,8 @@ enum MachineV2Operation {
     SIGN,
     TIMESTAMP,
     VALIDATE,
-    EVIDENCE;
+    EVIDENCE,
+    VISUALIZE;
 
     static MachineV2Operation parse(String value) {
         try {

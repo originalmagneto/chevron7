@@ -85,7 +85,7 @@ public final class MachineV2CliApp {
     }
 
     private static void dispatch(MachineV2Request request, EventWriter writer, MachineDriverService driverService,
-            MachineInspectionService inspectionService, ValidationSession validationSession) {
+            MachineInspectionService inspectionService, ValidationSession validationSession) throws Exception {
         switch (request.operation()) {
             case CAPABILITIES -> capabilities(request, writer, driverService);
             case INSPECT -> inspect(request, writer, inspectionService);
@@ -94,6 +94,7 @@ public final class MachineV2CliApp {
             case SIGN -> sign(request, writer);
             case VALIDATE -> validate(request, writer, validationSession);
             case EVIDENCE -> evidence(request, writer, validationSession);
+            case VISUALIZE -> visualize(request, writer);
             case TIMESTAMP -> throw new MachineProtocolException("OPERATION_UNAVAILABLE");
         }
     }
@@ -194,6 +195,20 @@ public final class MachineV2CliApp {
         preview.addProperty("mediaType", document.mediaType());
         preview.addProperty("contentBase64", Base64.getEncoder().encodeToString(document.content()));
         writer.write("preview.completed", request.requestId(), null, preview);
+        writer.completed(request.requestId(), new JsonObject());
+    }
+
+    /// An electronic form rendered by its own transformation, for the confirmation before a
+    /// signature. Takes the source and the eForm attributes the signature will carry.
+    private static void visualize(MachineV2Request request, EventWriter writer) throws Exception {
+        var payload = request.payload();
+        if (payload.size() != 2 || !isNonBlankString(payload.get("source")) || !payload.has("eform")) {
+            throw new MachineProtocolException("PROTOCOL_INVALID_REQUEST");
+        }
+        var eform = MachineV2RequestValidator.eform(payload.get("eform"));
+        var visualization = new digital.slovensko.autogram.ui.machine.MachineFormVisualizationService()
+                .visualize(java.nio.file.Path.of(payload.get("source").getAsString()), eform);
+        writer.write("visualization.completed", request.requestId(), null, visualization);
         writer.completed(request.requestId(), new JsonObject());
     }
 

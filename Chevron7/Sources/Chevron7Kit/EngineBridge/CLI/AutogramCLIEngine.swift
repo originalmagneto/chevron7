@@ -222,6 +222,22 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
         return try ConversionEvidence.decode(payload: event.payload)
     }
 
+    /// Runs on the validation session: a form whose resources come from the registries may
+    /// take a while, and the signing helper stays free for the signature.
+    func visualizeForm(sourceURL: URL, eform: EFormSigningAttributes) async throws -> FormVisualization {
+        let requestID = UUID().uuidString
+        let request = MachineV2Request(protocolVersion: 2, requestID: requestID, operation: .visualize, payload: [
+            "source": .string(sourceURL.resolvingSymlinksInPath().path),
+            "eform": Self.eformPayload(eform)
+        ])
+        let events = try await validationSession.send(SecureMachineV2Request(envelope: request),
+                                                      configuration: configuration)
+        guard let event = events.last(where: { $0.type == .visualizationCompleted && $0.requestID == requestID }) else {
+            throw SigningFailure.engine("The signing helper returned no form preview.")
+        }
+        return try FormVisualization.decode(payload: event.payload)
+    }
+
     /// The helper keeps running a validation the app gave up on and answers the session's
     /// requests one after another, so the timed-out helper is ended and the next validation
     /// starts a fresh one. Other validations still waiting on it fail as cancelled.
@@ -462,7 +478,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
                     continuation.yield(.failed(fileID, .engine(message)))
                 }
             case .requestStarted, .certificatesAvailable, .inspectionCompleted, .previewCompleted,
-                    .validationCompleted, .evidenceCompleted, .requestCompleted, .requestFailed:
+                    .validationCompleted, .evidenceCompleted, .visualizationCompleted, .requestCompleted, .requestFailed:
                 break
             }
         }

@@ -26,6 +26,11 @@ struct WebSigningSheet: View {
                         WebSigningDocumentPreview(document: document, filename: pending.request.filename)
                             .frame(width: 360)
                             .frame(minHeight: 460)
+                    } else if let pending = coordinator.pending, let preview = coordinator.formPreview {
+                        // A fixed slot, so the panel does not resize while the form renders.
+                        WebSigningFormPreview(preview: preview, filename: pending.request.filename)
+                            .frame(width: 400)
+                            .frame(minHeight: 460)
                     }
                     controls
                 }
@@ -146,7 +151,8 @@ struct WebSigningSheet: View {
                 attachmentList(pending.attachments)
             }
 
-            if let excerpt = pending.xmlExcerpt {
+            // Once the form is rendered beside it, the raw XML adds nothing to read.
+            if let excerpt = pending.xmlExcerpt, coordinator.formPreview?.isRendered != true {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(pending.request.eform != nil || pending.request.payloadMimeType.contains("xml")
                         ? "Ukážka obsahu formulára (čiastočný náhľad):"
