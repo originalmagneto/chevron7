@@ -28,3 +28,7 @@ f9b1382796746790d8d788745c930b9f7978e8203996f007885cdda2369b375c  https://obcan.
 8fa6e25652b22d125faa29f8aae09ad0d9b58cd6d38b1716ed512dfedee9b975  https://rpvs.gov.sk/eSluzby/lib/DBridge/DBridge.min.js  rpvs-DBridge.min.js
 2e263fe6180d1ca5c3d5ba847a008760914de08ab15fc4384adb5a9a9403d52f  https://rpvs.gov.sk/eSluzby/Areas/ElektronickeSluzby/Scripts/DitecSign.min.js  rpvs-DitecSign.min.js
 ef94e0f4dcf507c71b35e072cc6dc5204afbf60878980588255e34abe53137e7  https://rpvs.gov.sk/eSluzby/Areas/ElektronickeSluzby/Scripts/OznamenieOverenia.min.js  -
+# www.esluzbykosice.sk (reviewed 2026-12-08): D.Bridge 1 and the portal's ui.Signer widget in one
+# inline script of every e-form page; the page around it changes per request, so only that script is
+# hashed (fourth field). The widget's default container "xxades" drives dSigXadesJs.
+b66faab7236fb4980a211a4f9db8f45d3f60d534e1c5a8b5f51bff606580477d  https://www.esluzbykosice.sk/info/e-form/229  kosice-signer.js  inline:lomtec.signer

@@ -32,6 +32,7 @@ const FIXTURES = {
     nove: path.join(fixtureDir, 'DSignerMulti-nove.js'),
     rpvsBridge: path.join(fixtureDir, 'rpvs-DBridge.min.js'),
     rpvsSign: path.join(fixtureDir, 'rpvs-DitecSign.min.js'),
+    kosice: path.join(fixtureDir, 'kosice-signer.js'),
 };
 
 const XDC_MIME = 'application/vnd.gov.sk.xmldatacontainer+xml';
@@ -64,7 +65,7 @@ process.on('unhandledRejection', (error) => {
  * `app.outcome` decides how the next signature ends: 'signed', 'cancelled'
  * (the person closed the panel) or an error message.
  */
-function newPage(portalFile) {
+function newPage(portalFile, host) {
     const requests = [];
     const app = { outcome: 'signed' };
     const shell = { errors: [], alerts: [], modals: [] };
@@ -126,6 +127,7 @@ function newPage(portalFile) {
         setTimeout: (fn, ms, ...args) => realSetTimeout(fn, Math.min(ms || 0, 10), ...args),
         clearTimeout: (...args) => clearTimeout(...args),
     };
+    if (host) sandbox.location = { protocol: 'https:', hostname: host };
     sandbox.globalThis = sandbox;
     vm.createContext(sandbox);
     vm.runInContext(ditecSource, sandbox, { filename: 'ditec.js' });
@@ -624,6 +626,91 @@ async function rpvsScenarios() {
         && container.container === 'ASiC_E', JSON.stringify(container).slice(0, 200));
 }
 
+// --- www.esluzbykosice.sk (D.Bridge 1 and the ui.Signer widget inline) ---
+//
+// Every e-form page carries one inline script: D.Bridge first, then the
+// portal's jQuery widget. On any other portal D.Bridge stops at the frozen
+// ditec.utils, which here would take the widget down with it, so ditec.js lets
+// ditec.utils take D.Bridge's new members on this host only. The widget's
+// default container "xxades" signs through dSigXadesJs: addXmlObject2 (nine
+// arguments), sign, getSignedXmlWithEnvelopeBase64; it names each signature
+// with ditec.utils.generateGuid and reads errors with isDitecError.
+
+async function kosiceScenarios() {
+    if (!fs.existsSync(FIXTURES.kosice)) {
+        console.log('SKIP: kosice (run scripts/fetch-portal-fixtures.sh)');
+        return;
+    }
+    const source = fs.readFileSync(FIXTURES.kosice, 'utf8');
+
+    // Elsewhere ditec.utils stays frozen, and this script stops inside D.Bridge.
+    const other = newPage(null, 'eform.esluzbykosice.sk');
+    check('kosice: ditec.utils stays frozen on other hosts', Object.isFrozen(other.ditec.utils));
+
+    const page = newPage(null, 'www.esluzbykosice.sk');
+    const sb = page.sandbox;
+    const widgets = {};
+    const jQuery = function () { return jQuery; };
+    jQuery.widget = (name, prototype) => { widgets[name] = prototype; const [ns, w] = name.split('.'); jQuery[ns] = jQuery[ns] || {}; jQuery[ns][w] = {}; };
+    jQuery.extend = (target, ...sources) => Object.assign(target, ...sources);
+    jQuery.isFunction = (fn) => typeof fn === 'function';
+    sb.jQuery = jQuery;
+    sb.$ = jQuery;
+    sb.navigator = { userAgent: 'Mozilla/5.0 (Macintosh) Safari/605.1.15', platform: 'MacIntel' };
+    sb.ditec = page.ditec;
+    const bp = page.ditec.dSigXadesBpJs;
+    const xades = page.ditec.dSigXadesJs;
+    const utilsBefore = { ...page.ditec.utils };
+
+    let loadError = null;
+    try {
+        vm.runInContext(source, sb, { filename: 'kosice-signer.js' });
+    } catch (error) {
+        loadError = error;
+    }
+    check('kosice: the inline script runs to its end', loadError === null && typeof sb.initializeSignerVariables === 'function',
+        loadError && loadError.message);
+    check('kosice: the signer widget is registered', typeof (widgets['ui.Signer'] || {})._sign === 'function'
+        && jQuery.lomtec.signer.container === 'xxades');
+    check('kosice: both adapters stay ours', page.ditec.dSigXadesBpJs === bp && page.ditec.dSigXadesJs === xades);
+    check('kosice: D.Bridge adds members but replaces none of ours',
+        Object.keys(utilsBefore).every((name) => page.ditec.utils[name] === utilsBefore[name])
+        && typeof page.ditec.utils.ChainedCallback === 'function', Object.keys(page.ditec.utils).length);
+    const guid = page.ditec.utils.generateGuid();
+    check('kosice: generateGuid names a signature', /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(guid), guid);
+
+    // The widget's xxades flow, in its own argument order.
+    const step = (fn) => new Promise((resolve) => fn({ onSuccess: (value) => resolve(['ok', value]), onError: (error) => resolve(['error', error]) }));
+    const deployed = await step((cb) => xades.deploy({ platforms: jQuery.lomtec.signer.platforms }, cb));
+    await step((cb) => xades.setLanguage('SK', cb));
+    await step((cb) => xades.initialize(cb));
+    await step((cb) => xades.addXmlObject2('Formular', 'Daň za psa', '<Priznanie xmlns="urn:kosice:pes"/>', '<xs:schema/>',
+        'urn:kosice:pes', 'http://kosice/pes.xsd', '<xsl:stylesheet/>', 'http://kosice/pes.xsl', 'HTML', cb));
+    const signed = await step((cb) => xades.sign('signature_' + guid, jQuery.lomtec.signer.hash, jQuery.lomtec.signer.policy, cb));
+    const envelope = await step((cb) => xades.getSignedXmlWithEnvelopeBase64(cb));
+    const request = page.requests[0] || {};
+    check('kosice: deploy and sign need no Java', deployed[0] === 'ok' && signed[0] === 'ok', JSON.stringify([deployed, signed]));
+    check('kosice: the envelope getter returns the signature', envelope[0] === 'ok' && envelope[1] === SIGNED, JSON.stringify(envelope));
+    check('kosice: the form is signed from its XML as upstream does', request.payloadMimeType === 'application/xml;base64'
+        && request.container === 'ASiC_E' && (request.eform || {}).identifier === 'urn:kosice:pes'
+        && (request.eform || {}).schema === '<xs:schema/>', JSON.stringify(request).slice(0, 240));
+
+    // The widget's "view" action deploys D.Viewer, which D.Bridge would build
+    // with a launcher behind it; here it fails like any unsupported component.
+    const viewer = await step((cb) => page.ditec.dViewerJs.deploy({ platforms: jQuery.lomtec.signer.platforms }, cb));
+    check('kosice: D.Viewer answers with a DitecError, never a launcher',
+        viewer[0] === 'error' && page.ditec.utils.isDitecError(viewer[1]) && page.requests.length === 1, JSON.stringify(viewer));
+    check('kosice: no viewer stub on other hosts', other.ditec.dViewerJs === undefined);
+
+    page.app.outcome = 'cancelled';
+    await step((cb) => xades.initialize(cb));
+    await step((cb) => xades.addXmlObject2('Formular', 'Daň za psa', '<Priznanie/>', '', 'urn:kosice:pes', '', '', '', 'HTML', cb));
+    await step((cb) => xades.sign('signature_' + page.ditec.utils.generateGuid(), '', '', cb));
+    const cancelled = await step((cb) => xades.getSignedXmlWithEnvelopeBase64(cb));
+    check('kosice: a cancel reaches the widget as DitecError code 1',
+        cancelled[0] === 'error' && page.ditec.utils.isDitecError(cancelled[1]) && cancelled[1].code === 1, JSON.stringify(cancelled));
+}
+
 // --- ditec.js surface the portals rely on ---
 
 async function surfaceScenarios() {
@@ -678,6 +765,7 @@ await portalScenarios('nove', FIXTURES.nove);
 await noveComposerScenarios(FIXTURES.nove);
 await pfsScenario();
 await rpvsScenarios();
+await kosiceScenarios();
 await surfaceScenarios();
 currentPage = null;
 

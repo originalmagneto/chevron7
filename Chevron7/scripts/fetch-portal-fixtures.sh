@@ -19,13 +19,34 @@ FIXTURE_DIR=".build/portal-fixtures"
 mkdir -p "$FIXTURE_DIR"
 STATUS=0
 
-while read -r expected url fixture; do
+# A fourth field `inline:<marker>` keeps only the page's inline script that
+# contains the marker (scripts/portal-inline-script.py).
+keep_inline_script() {
+    local file="$1" extract="$2" tmp
+    case "$extract" in
+        inline:*)
+            tmp=$(mktemp)
+            if ! python3 -I scripts/portal-inline-script.py "$file" "${extract#inline:}" > "$tmp"; then
+                rm -f "$tmp"
+                echo "ERROR: no inline signer script in $file" >&2
+                return 1
+            fi
+            mv "$tmp" "$file"
+            ;;
+    esac
+}
+
+while read -r expected url fixture extract; do
     case "$expected" in ""|\#*) continue ;; esac
     [ "$fixture" = "-" ] && continue
 
     target="$FIXTURE_DIR/$fixture"
     if ! curl --fail --silent --show-error --location -o "$target" "$url"; then
         echo "ERROR: download failed: $url" >&2
+        STATUS=2
+        continue
+    fi
+    if ! keep_inline_script "$target" "${extract:-}"; then
         STATUS=2
         continue
     fi

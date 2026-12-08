@@ -912,17 +912,16 @@
     versions: {}
   };
 
-  // The D.Bridge libraries start with `var ditec = ditec || {}` in strict mode,
-  // so their writes into window.ditec throw and they never load. A non-strict
-  // build would replace the adapters, so these properties are read-only; only
-  // `config` and `versions` stay writable for the portal's config.js.
+  // D.Bridge starts with `var ditec = ditec || {}`. A strict build throws on
+  // its first write into window.ditec and never loads; a non-strict one (RPVS,
+  // the Košice e-services) runs until it extends the frozen ditec.utils and
+  // stops there. Either way it could not replace the adapters, which are
+  // read-only; only `config` and `versions` stay writable for config.js.
   function lock(name, value) {
     Object.defineProperty(ditec, name, { value: value, writable: false, enumerable: true, configurable: false });
   }
 
-  lock("isAutogram", true);
-  lock("isChevron7", true);
-  lock("utils", Object.freeze({
+  var utils = {
     ERROR_CANCELLED: ERROR_CANCELLED,
     ERROR_GENERAL: ERROR_GENERAL,
     ERROR_NOT_INSTALLED: -201,
@@ -930,10 +929,51 @@
     ERROR_LAUNCH_FORBIDDEN: -203,
     isDitecError: function (error) { return error != null && error.name === "DitecError"; },
     createDitecError: createDitecError,
-    extendClass: function () {}
-  }));
+    extendClass: function () {},
+    // The Košice signer widget names each signature with it.
+    generateGuid: function () {
+      var hex = "";
+      for (var i = 0; i < 32; i++) hex += Math.floor(Math.random() * 16).toString(16);
+      return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-"
+        + hex.slice(16, 20) + "-" + hex.slice(20);
+    }
+  };
+
+  // www.esluzbykosice.sk ships D.Bridge and its own signer widget in one inline
+  // script, so stopping D.Bridge there would leave the page without a widget.
+  // There ditec.utils takes D.Bridge's new members, while every member above
+  // stays ours and the adapters stay locked. Other portals keep the frozen
+  // object they were verified with.
+  var pageHost = typeof location !== "undefined" && location ? String(location.hostname || "") : "";
+  var utilsTakesDBridgeMembers = pageHost === "www.esluzbykosice.sk";
+  if (utilsTakesDBridgeMembers) {
+    Object.keys(utils).forEach(function (name) {
+      Object.defineProperty(utils, name, { writable: false, configurable: false });
+    });
+  } else {
+    Object.freeze(utils);
+  }
+
+  lock("isAutogram", true);
+  lock("isChevron7", true);
+  lock("utils", utils);
   lock("dSigXadesJs", new DSigXadesAdapter());
   lock("dSigXadesBpJs", new DSigXadesBpAdapter());
+
+  // Where D.Bridge runs to its end it would also build its own viewer, Gina and
+  // extender components, which deploy through D.Launcher or a Java JNLP. The
+  // Košice widget deploys the viewer for its "view" action, so these answer
+  // with a DitecError instead, as an unsupported component does elsewhere.
+  if (utilsTakesDBridgeMembers) {
+    [["dViewerJs", "D.Viewer"], ["dGinaJs", "D.Gina"], ["dSigXadesExtenderJs", "D.Signer Extender"]].forEach(function (entry) {
+      lock(entry[0], {
+        deploy: function (options, callback) { unsupported(entry[1], callback); },
+        deployCancel: function (callback) {
+          if (callback && callback.onSuccess) callback.onSuccess();
+        }
+      });
+    });
+  }
 
   try {
     Object.defineProperty(window, "ditec", {

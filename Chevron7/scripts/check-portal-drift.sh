@@ -13,13 +13,26 @@ cd "$(dirname "$0")/.."
 MANIFEST="scripts/portal-checksums.txt"
 STATUS=0
 
-while read -r expected url fixture; do
+# A fourth field `inline:<marker>` hashes only the page's inline script that
+# contains the marker (scripts/portal-inline-script.py).
+keep_inline_script() {
+    local file="$1" extract="$2" tmp
+    case "$extract" in
+        inline:*)
+            tmp=$(mktemp)
+            python3 -I scripts/portal-inline-script.py "$file" "${extract#inline:}" > "$tmp" || { rm -f "$tmp"; return 1; }
+            mv "$tmp" "$file"
+            ;;
+    esac
+}
+
+while read -r expected url fixture extract; do
     case "$expected" in ""|\#*) continue ;; esac
 
     # Download to a file first: hashing a piped curl would turn a failed
     # download into the hash of empty input and report it as drift.
     tmp=$(mktemp)
-    if curl --fail --silent --show-error --location "$url" -o "$tmp"; then
+    if curl --fail --silent --show-error --location "$url" -o "$tmp" && keep_inline_script "$tmp" "${extract:-}"; then
         actual=$(shasum -a 256 "$tmp" | cut -d' ' -f1)
     else
         actual=""

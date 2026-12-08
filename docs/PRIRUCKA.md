@@ -84,7 +84,7 @@ Označte PDF vo Finderi a v kontextovej ponuke zvoľte **Rýchle akcie ▸ Podp�
 
 ## Podpisovanie na štátnych weboch
 
-Rozšírenie Chevron7 pre Safari podpisuje priamo na slovensko.sk (schránka aj nove.slovensko.sk), financnasprava.sk, sluzby.orsr.sk, eformulare.socpoist.sk, obcan.justice.sk, rpvs.gov.sk, konto.bratislava.sk a eform.esluzbykosice.sk (na rpvs.gov.sk zatiaľ bez odoslaného podania). Portál zavolá svoj obvyklý podpisovač a Chevron7 ho obslúži namiesto neho. Prehliadač a aplikácia sa spoja priamo v Macu, bez otvoreného portu a bez internetu.
+Rozšírenie Chevron7 pre Safari podpisuje priamo na slovensko.sk (schránka aj nove.slovensko.sk), financnasprava.sk, sluzby.orsr.sk, eformulare.socpoist.sk, obcan.justice.sk, rpvs.gov.sk, konto.bratislava.sk, eform.esluzbykosice.sk a www.esluzbykosice.sk (na rpvs.gov.sk a www.esluzbykosice.sk zatiaľ bez odoslaného podania). Portál zavolá svoj obvyklý podpisovač a Chevron7 ho obslúži namiesto neho. Prehliadač a aplikácia sa spoja priamo v Macu, bez otvoreného portu a bez internetu.
 
 | Čo platí | Detail |
 |---|---|
