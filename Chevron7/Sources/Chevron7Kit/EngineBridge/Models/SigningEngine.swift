@@ -12,6 +12,11 @@ protocol SigningEngine: Sendable {
     func previewEmbeddedDocument(sourceURL: URL, named: String) async throws -> EmbeddedDocumentPreview
     func validate(files: [PDFItemDescriptor]) async throws -> [PDFInspection]
     func conversionEvidence(file: PDFItemDescriptor) async throws -> ConversionEvidence
+    /// The form at `sourceURL` (an `.xml` or `.xdcf`) rendered by its own transformation,
+    /// with the eForm attributes its signature will carry. Touches no card.
+    func visualizeForm(sourceURL: URL, eform: EFormSigningAttributes) async throws -> FormVisualization
+    /// Ends the helper form previews run on.
+    func stopFormPreview() async
     /// Gives up on a validation that timed out: ends whatever still runs it, so the next
     /// validation does not queue behind the hung request.
     func stopValidation() async
@@ -34,7 +39,13 @@ extension SigningEngine {
         throw SigningFailure.engine("Overenie pre zaručenú konverziu vyžaduje podpisový engine.")
     }
 
+    func visualizeForm(sourceURL: URL, eform: EFormSigningAttributes) async throws -> FormVisualization {
+        throw SigningFailure.engine("Náhľad formulára vyžaduje podpisový engine.")
+    }
+
     func stopValidation() async {}
+
+    func stopFormPreview() async {}
 
     func stopSigning() async {}
 }

@@ -62,7 +62,7 @@ public final class MachineV2RequestValidator {
                 payload.has("eform") ? eform(payload.get("eform")) : null);
     }
 
-    private static EFormRequest eform(JsonElement value) {
+    static EFormRequest eform(JsonElement value) {
         if (value == null || !value.isJsonObject()) {
             throw invalid();
         }

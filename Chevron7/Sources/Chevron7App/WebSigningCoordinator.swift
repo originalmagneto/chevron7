@@ -33,6 +33,22 @@ final class WebSigningCoordinator {
         let attachments: [Attachment]
     }
 
+    /// What the panel shows of an electronic form while and after the engine renders it.
+    enum FormPreview: Equatable {
+        case loading
+        /// Untrusted markup from the portal's or the registry's XSLT.
+        case html(String)
+        case text(String)
+        case unavailable(String)
+
+        var isRendered: Bool {
+            switch self {
+            case .html, .text: return true
+            case .loading, .unavailable: return false
+            }
+        }
+    }
+
     /// A further data object of the signature, listed in the panel so nothing is
     /// signed unseen.
     struct Attachment: Identifiable {
@@ -71,6 +87,15 @@ final class WebSigningCoordinator {
     var otherSigningIsBusy: @MainActor () -> Bool = { false }
     var signingDidStart: (@MainActor (String) -> Void)?
     private(set) var pending: Pending?
+    /// The electronic form as its own transformation shows it; nil for anything else.
+    private(set) var formPreview: FormPreview?
+    private var formPreviewTask: Task<Void, Never>?
+    /// Ends the preview helper after a panel closed; the next preview waits for it, so the
+    /// end never lands on a helper a newer request already uses.
+    private var formPreviewEnd: Task<Void, Never>?
+    /// Tells a late result from an earlier request apart: schranka sends the same request ID
+    /// every time.
+    private var formPreviewGeneration = UUID()
     /// Existing signatures of the document in the panel, for its banner.
     let signatureCheck: WebSigningSignatureCheck
     var pin: String = ""
@@ -316,6 +341,7 @@ final class WebSigningCoordinator {
         startCardWatch()
         // Synchronous, so `finish` always finds what it has to stop.
         signatureCheck.start(fileName: request.filename, data: bytes, provider: provider)
+        startFormPreview(for: request, data: bytes)
 
         return try await withCheckedThrowingContinuation { continuation in
             if session.open(continuation) == nil {
@@ -617,12 +643,79 @@ final class WebSigningCoordinator {
         }
     }
 
+    /// Renders an electronic form with the transformation its signature will reference, on
+    /// the engine's validation helper, so the panel opens at once and the signing helper stays
+    /// free. A failure only leaves the XML excerpt: signing never waits on the preview.
+    private func startFormPreview(for request: WebSignRequest, data: Data) {
+        formPreviewTask?.cancel()
+        let generation = UUID()
+        formPreviewGeneration = generation
+        guard let eform = request.engineEForm else {
+            formPreview = nil
+            return
+        }
+        formPreview = .loading
+        let provider = provider
+        let filename = request.filename
+        let previousEnd = formPreviewEnd
+        formPreviewTask = Task { [weak self] in
+            await previousEnd?.value
+            let result: FormPreview
+            do {
+                result = Self.formPreview(of: try await provider.visualizeForm(data, filename: filename, eform: eform))
+            } catch {
+                result = .unavailable(Self.formPreviewFailure(error))
+            }
+            guard let self, !Task.isCancelled, self.formPreviewGeneration == generation else { return }
+            self.formPreview = result
+        }
+    }
+
+    /// The web view could not show the rendered form (no rule list, a failed load, a crashed
+    /// web process): the panel falls back to the XML excerpt instead of a blank box.
+    func formPreviewCouldNotBeShown() {
+        guard case .html = formPreview else { return }
+        formPreview = .unavailable("Náhľad formulára sa nepodarilo zobraziť. Jeho obsah je v ukážke XML.")
+    }
+
+    nonisolated static func formPreview(of visualization: FormVisualization) -> FormPreview {
+        switch visualization {
+        case .html(let html):
+            return .html(html)
+        case .text(let text):
+            return .text(text)
+        case .none:
+            return .unavailable("Formulár nemá vlastné zobrazenie. Jeho obsah je v ukážke XML.")
+        case .unsupported:
+            return .unavailable("Zobrazenie tohto formulára Chevron7 zatiaľ neukáže. Jeho obsah je v ukážke XML.")
+        }
+    }
+
+    nonisolated static func formPreviewFailure(_ error: Error) -> String {
+        if case FormVisualizationFailure.timedOut = error {
+            return "Príprava náhľadu formulára trvala príliš dlho. Jeho obsah je v ukážke XML."
+        }
+        return "Náhľad formulára sa nepodarilo pripraviť. Jeho obsah je v ukážke XML."
+    }
+
     private func finish(_ result: Result<WebSignResponse, Error>, token: UUID?) {
         guard session.isCurrent(token) else { return }
         cardWatch?.cancel()
         cardWatch = nil
         cardPresent = false
         pending = nil
+        if formPreviewTask != nil {
+            let provider = provider
+            let previousEnd = formPreviewEnd
+            formPreviewEnd = Task {
+                await previousEnd?.value
+                await provider.endFormPreview()
+            }
+        }
+        formPreviewTask?.cancel()
+        formPreviewTask = nil
+        formPreviewGeneration = UUID()
+        formPreview = nil
         signatureCheck.stop()
         pin = ""
         prompt.hide()

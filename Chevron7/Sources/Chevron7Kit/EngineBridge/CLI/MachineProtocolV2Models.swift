@@ -12,6 +12,7 @@ enum MachineV2Operation: String, Codable, Sendable, Equatable {
     case timestamp = "TIMESTAMP"
     case validate = "VALIDATE"
     case evidence = "EVIDENCE"
+    case visualize = "VISUALIZE"
 
     var requiresToken: Bool {
         self == .certificates || self == .sign
@@ -68,6 +69,7 @@ enum MachineV2EventType: String, Codable, Sendable, Equatable {
     case previewCompleted = "preview.completed"
     case validationCompleted = "validation.completed"
     case evidenceCompleted = "evidence.completed"
+    case visualizationCompleted = "visualization.completed"
     case fileSigningStarted = "file.signingStarted"
     case fileProgress = "file.progress"
     case fileCompleted = "file.completed"

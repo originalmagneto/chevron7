@@ -248,6 +248,28 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         }
     }
 
+    public func visualizeForm(_ data: Data, filename: String?,
+                              eform: EFormSigningAttributes) async throws -> FormVisualization {
+        let workDirectory = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workDirectory) }
+        let sourceURL = EnginePaths.canonical(
+            workDirectory.appendingPathComponent(Self.eformSourceName(for: filename)))
+        try data.write(to: sourceURL, options: [.atomic])
+        do {
+            return try await Self.withTimeLimit(validationTimeout) { [engine] in
+                try await engine.visualizeForm(sourceURL: sourceURL, eform: eform)
+            }
+        } catch CLIProcessFailure.timedOut {
+            // The preview helper still runs the hung request.
+            await engine.stopFormPreview()
+            throw FormVisualizationFailure.timedOut
+        }
+    }
+
+    public func endFormPreview() async {
+        await engine.stopFormPreview()
+    }
+
     private func signatureTree(
         in fileURL: URL,
         run: @Sendable ([PDFItemDescriptor]) async throws -> [PDFInspection]
@@ -388,6 +410,14 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     /// Name of the PDF handed to the engine. For an ASiC-E the engine keeps this
     /// name inside the container, where a portal looks for the original document,
     /// so the browser path's real filename is used; a PAdES output is unaffected.
+    /// The engine decides how to treat a form by its extension: `.xdcf` is a finished
+    /// container, anything else is form XML.
+    static func eformSourceName(for filename: String?) -> String {
+        let name = filename.map { ($0 as NSString).lastPathComponent } ?? "form.xml"
+        let extensionIsXML = ["xml", "xdcf"].contains((name as NSString).pathExtension.lowercased())
+        return extensionIsXML ? name : "form.xml"
+    }
+
     static func pdfSourceName(for request: SigningRequest) -> String {
         guard request.outputFormat != .embeddedPAdES,
               let filename = request.filename.map({ ($0 as NSString).lastPathComponent }),
@@ -555,9 +585,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         } else if request.eform != nil {
             // The engine decides how to treat the payload from the file extension,
             // so an eForm has to arrive as XML rather than under a .pdf name.
-            let name = request.filename.map { ($0 as NSString).lastPathComponent } ?? "form.xml"
-            let extensionIsXML = ["xml", "xdcf"].contains((name as NSString).pathExtension.lowercased())
-            sourceURL = workDirectory.appendingPathComponent(extensionIsXML ? name : "form.xml")
+            sourceURL = workDirectory.appendingPathComponent(Self.eformSourceName(for: request.filename))
             try request.pdfData.write(to: sourceURL, options: [.atomic])
         } else if request.signsAsRecordContainer {
             // EZZK's GetConversionRecord expects the signed record's data object

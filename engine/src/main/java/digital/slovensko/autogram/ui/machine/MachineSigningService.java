@@ -747,11 +747,11 @@ public final class MachineSigningService {
         return MimeTypeEnum.PDF;
     }
 
-    private static ASiCContainerType containerTypeFor(SignatureLevel level) {
+    static ASiCContainerType containerTypeFor(SignatureLevel level) {
         return level != null && level.getSignatureForm() == SignatureForm.XAdES ? ASiCContainerType.ASiC_E : null;
     }
 
-    private static SignaturePackaging packagingOf(String value) {
+    static SignaturePackaging packagingOf(String value) {
         if (value == null || value.isBlank()) {
             return null;
         }

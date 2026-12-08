@@ -205,6 +205,100 @@ class MachineV2CliAppTest {
                 payload.getAsJsonObject("evidence").getAsJsonArray("signatures").get(0).getAsJsonObject().get("id").getAsString());
     }
 
+    @Test
+    void visualizesAFormWithTheTransformationItsSignatureWouldCarry() throws Exception {
+        var xml = resource("general_agenda.xml");
+        var xsd = resource("general_agenda.xsd");
+        var text = resource("general_agenda.xslt");
+        var html = ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                + "<xsl:stylesheet version=\"1.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\""
+                + " xmlns:g=\"http://schemas.gov.sk/form/App.GeneralAgenda/1.9\">"
+                + "<xsl:output method=\"html\"/>"
+                + "<xsl:template match=\"/\"><html><body><h1><xsl:value-of select=\"g:GeneralAgenda/g:subject\"/></h1>"
+                + "</body></html></xsl:template></xsl:stylesheet>").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var source = Files.write(temporaryDirectory.resolve("form.xml"), xml).toRealPath();
+        // A portal's finished container (BP addXmlObject2) shows the form inside it.
+        var container = Files.write(temporaryDirectory.resolve("Formular.xdcf"), resource("general_agenda.xdcf")).toRealPath();
+        var pdf = Files.writeString(temporaryDirectory.resolve("form.pdf"), "%PDF-1.7\n%%EOF").toRealPath();
+        var input = visualize("text", source, eform(text, xsd))
+                + visualize("html", source, eform(html, xsd))
+                + visualize("container", container, eform(text, xsd))
+                + visualize("unknown", source, "{}")
+                + visualize("pdf", pdf, eform(text, xsd))
+                + "{\"protocolVersion\":2,\"requestId\":\"no-eform\",\"operation\":\"VISUALIZE\",\"payload\":{\"source\":\""
+                + source + "\"}}\n";
+        var output = new StringWriter();
+
+        var code = MachineV2CliApp.start(commandLine(), new StringReader(input), new PrintWriter(output),
+                new PrintWriter(new StringWriter()), new MachineDriverService(), new MachineInspectionService());
+
+        var events = Arrays.stream(output.toString().strip().split("\\n"))
+                .map(JsonParser::parseString)
+                .map(element -> element.getAsJsonObject())
+                .toList();
+        var visualizations = events.stream()
+                .filter(event -> "visualization.completed".equals(event.get("type").getAsString()))
+                .collect(java.util.stream.Collectors.toMap(event -> event.get("requestId").getAsString(),
+                        event -> event.getAsJsonObject("payload")));
+        var failures = events.stream()
+                .filter(event -> "request.failed".equals(event.get("type").getAsString()))
+                .collect(java.util.stream.Collectors.toMap(event -> event.get("requestId").getAsString(),
+                        event -> event.getAsJsonObject("payload").get("code").getAsString()));
+
+        assertEquals(0, code);
+        assertEquals(java.util.Set.of("text", "html", "container"), visualizations.keySet(), failures.toString());
+        assertEquals("TXT", visualizations.get("text").get("kind").getAsString());
+        assertTrue(visualizations.get("text").get("content").getAsString().startsWith("Všeobecná agenda"));
+        assertTrue(visualizations.get("text").get("content").getAsString().contains("Testovacie podanie"));
+        assertEquals("HTML", visualizations.get("html").get("kind").getAsString());
+        assertTrue(visualizations.get("html").get("content").getAsString().contains("<h1>Testovacie podanie</h1>"));
+        assertEquals("TXT", visualizations.get("container").get("kind").getAsString());
+        assertTrue(visualizations.get("container").get("content").getAsString().startsWith("Všeobecná agenda"));
+        // A form neither the request nor the registries describe is refused, as its signature would be.
+        assertTrue(failures.containsKey("unknown"));
+        assertEquals("PROTOCOL_INVALID_REQUEST", failures.get("pdf"));
+        assertEquals("PROTOCOL_INVALID_REQUEST", failures.get("no-eform"));
+        assertFalse(output.toString().contains(temporaryDirectory.toString()));
+    }
+
+    @Test
+    void refusesToVisualizeAFormItsSignatureWouldRefuse() throws Exception {
+        var invalid = "<GeneralAgenda xmlns=\"http://schemas.gov.sk/form/App.GeneralAgenda/1.9\"><unknown/></GeneralAgenda>"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var source = Files.write(temporaryDirectory.resolve("form.xml"), invalid).toRealPath();
+        var input = visualize("invalid", source, eform(resource("general_agenda.xslt"), resource("general_agenda.xsd")));
+        var output = new StringWriter();
+
+        MachineV2CliApp.start(commandLine(), new StringReader(input), new PrintWriter(output),
+                new PrintWriter(new StringWriter()), new MachineDriverService(), new MachineInspectionService());
+
+        var types = Arrays.stream(output.toString().strip().split("\\n"))
+                .map(JsonParser::parseString)
+                .map(element -> element.getAsJsonObject().get("type").getAsString())
+                .toList();
+        assertEquals(List.of("request.started", "request.failed"), types);
+    }
+
+    private static byte[] resource(String name) throws Exception {
+        try (var stream = MachineV2CliAppTest.class.getResourceAsStream("/digital/slovensko/autogram/" + name)) {
+            return stream.readAllBytes();
+        }
+    }
+
+    private static String eform(byte[] transformation, byte[] schema) {
+        var encoder = Base64.getEncoder();
+        return "{\"identifier\":\"http://data.gov.sk/doc/eform/App.GeneralAgenda/1.9\","
+                + "\"containerXmlns\":\"http://data.gov.sk/def/container/xmldatacontainer+xml/1.1\","
+                + "\"transformation\":\"" + encoder.encodeToString(transformation) + "\","
+                + "\"schema\":\"" + encoder.encodeToString(schema) + "\","
+                + "\"embedUsedSchemas\":false,\"autoLoadEform\":false}";
+    }
+
+    private static String visualize(String requestId, Path source, String eform) {
+        return "{\"protocolVersion\":2,\"requestId\":\"" + requestId + "\",\"operation\":\"VISUALIZE\",\"payload\":{\"source\":\""
+                + source + "\",\"eform\":" + eform + "}}\n";
+    }
+
     private static org.apache.commons.cli.CommandLine commandLine() throws Exception {
         var options = new Options()
                 .addOption(null, "machine-readable", false, "")
