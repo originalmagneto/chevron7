@@ -55,7 +55,15 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     }
 
     func drivers() async throws -> [SigningDriver] {
-        let events = try await run(MachineRequest(protocolVersion: 1, requestID: UUID().uuidString, operation: .drivers, payload: [:]))
+        try await drivers(payload: [:])
+    }
+
+    func hardwareDrivers() async throws -> [SigningDriver] {
+        try await drivers(payload: ["hardwareSlots": .bool(true)])
+    }
+
+    private func drivers(payload arguments: [String: JSONValue]) async throws -> [SigningDriver] {
+        let events = try await run(MachineRequest(protocolVersion: 1, requestID: UUID().uuidString, operation: .drivers, payload: arguments))
         return try signingDrivers(in: payload(for: .driverDetected, in: events))
     }
 
@@ -72,7 +80,8 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
                 displayName: name,
                 tokenPresent: bool(in: candidate["tokenPresent"]),
                 unavailableReason: driverResolver.unavailableReason(driverURL: URL(fileURLWithPath: path),
-                                                                    displayName: name)
+                                                                    displayName: name),
+                protectedAuthenticationPath: bool(in: candidate["protectedAuthenticationPath"]) == true
             )
         }
     }
@@ -379,7 +388,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     /// after DP DPH on pfseform.financnasprava.sk, 2026-11-25). Protocol v1 starts a helper
     /// per signature anyway; other cards keep theirs, so a stamped batch is not slowed down.
     static func retiresHelperAfterSigning(driverID: String) -> Bool {
-        driverID == EngineBridgeSigningProvider.driverID
+        !EngineBridgeSigningProvider.requiresPIN(driverID: driverID)
     }
 
     /// Machine protocol v2 signing. Carries the visible PAdES appearance and the

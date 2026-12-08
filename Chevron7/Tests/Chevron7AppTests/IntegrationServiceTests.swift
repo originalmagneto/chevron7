@@ -1,5 +1,6 @@
 import XCTest
 import Foundation
+import CryptoKit
 import Observation
 import Chevron7Integration
 import Chevron7Kit
@@ -66,6 +67,44 @@ final class IntegrationServiceTests: XCTestCase {
         XCTAssertEqual(calls, 1)
         let again = try await service.execute(request("jobs.get", ["jobId": .string(id)]))
         XCTAssertEqual(again, result)
+    }
+
+    func testApprovedSnapshotHashAndSessionBoundRecovery() async throws {
+        var calls = 0
+        let (service, _) = service { request in
+            calls += 1
+            return WebSignResponse(requestID: request.requestID, content: Data("signed".utf8).base64EncodedString(),
+                                   signedBy: "Test", issuedBy: "Test", method: "card", signatureLevel: request.signatureLevel)
+        }
+        let source = try input()
+        let output = folder.appendingPathComponent("signed.pdf")
+        var args: [String: JSONValue] = ["file": .string(source.path), "output": .string(output.path),
+            "method": .string("card"), "level": .string("T"), "requestKey": .string("card"),
+            "inputSHA256": .string(String(repeating: "0", count: 64))]
+        do {
+            _ = try await service.execute(request("sign", args))
+            XCTFail("Changed bytes admitted")
+        } catch let error as IntegrationError {
+            XCTAssertEqual(error.code, "INPUT_CHANGED")
+        }
+        XCTAssertEqual(calls, 0)
+        let digest = SHA256.hash(data: try Data(contentsOf: source)).map { String(format: "%02x", $0) }.joined()
+        args["inputSHA256"] = .string(digest)
+        let job = try await service.execute(request("sign", args))
+        let id = try XCTUnwrap(job["jobId"]?.string)
+        let finished = try await terminal(service, id)
+        XCTAssertEqual(finished["state"]?.string, "completed")
+        XCTAssertEqual(finished["result"]?["method"], .string("card"))
+        let find: [String: JSONValue] = ["requestKey": .string("card")]
+        let recovered = try await service.execute(request("jobs.find", find))
+        XCTAssertEqual(recovered, finished)
+        do {
+            _ = try await service.execute(request("jobs.find", find, owner: "some-other-session"))
+            XCTFail("Job disclosed to another session")
+        } catch let error as IntegrationError {
+            XCTAssertEqual(error.code, "JOB_UNKNOWN")
+        }
+        XCTAssertEqual(calls, 1)
     }
 
     func testBusyAdmissionAndReleaseNotifyObservedControls() async throws {

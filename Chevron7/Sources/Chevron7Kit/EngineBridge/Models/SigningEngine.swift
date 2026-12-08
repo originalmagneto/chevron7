@@ -6,6 +6,7 @@ import Foundation
 protocol SigningEngine: Sendable {
     func capabilities() async throws -> EngineCapabilities
     func drivers() async throws -> [SigningDriver]
+    func hardwareDrivers() async throws -> [SigningDriver]
     func certificates(driverID: String, pin: Secret?) async throws -> [SigningCertificate]
     func certificateDiscovery(driverID: String, pin: Secret?) async throws -> CertificateDiscovery
     func inspect(files: [PDFItemDescriptor]) async throws -> [PDFInspection]
@@ -22,6 +23,7 @@ protocol SigningEngine: Sendable {
 }
 
 extension SigningEngine {
+    func hardwareDrivers() async throws -> [SigningDriver] { [] }
     func previewEmbeddedDocument(sourceURL: URL, named: String) async throws -> EmbeddedDocumentPreview {
         throw SigningFailure.engine("This signing engine does not support embedded document previews.")
     }

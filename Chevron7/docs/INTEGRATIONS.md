@@ -31,6 +31,7 @@ CLI=/Applications/Chevron7.app/Contents/Helpers/chevron7
 | `inspect FILE` | `chevron7_inspect` |
 | `validate FILE` | `chevron7_validate` |
 | `sign FILE --output FILE --format pades\|asice --level B\|T` | `chevron7_sign` |
+| `jobs find KEY` | CLI only. Look up the retained job by the original request key. |
 | `jobs get ID` | `chevron7_job_get` |
 | `jobs cancel ID` | `chevron7_job_cancel` |
 | `jobs save ID --output FILE` | `chevron7_job_save` |
@@ -54,7 +55,15 @@ The job handle is `result.jobId`; its lifecycle is `result.state` (`awaitingConf
 
 `jobs get` is non-consuming. Jobs expire 30 minutes after termination and do not survive an app restart. Ending an MCP process releases its session, so MCP job recovery is available only while that process remains connected. Up to 64 job records and 256 MiB of reserved retained bytes are permitted; output is limited to 64 MiB. Capacity can be reached before 64 jobs because output capacity is reserved before signing. Individual/combined input admission is bounded to 23 MiB; the encoded request ceiling is 32 MiB. Capabilities are the authoritative machine-readable limits.
 
-Persist a `requestKey` before sending a signature. Identical inputs with the same key and session recover the original job while retained; changed inputs conflict. The CLI uses its initial response `requestId` as the key when none is supplied. After an uncertain transport outcome, query a known job or deliberately recover the identical request with its original key. Never automatically retry with a new key.
+For a locally confirmed hardware request, call `sign --method card --input-sha256 HEX`.
+Check `cardOnlySigning` and `expectedInputHash` in the `status --json` result
+before using these options. The app offers only occupied PKCS#11 slots for this
+request. It compares the expected SHA-256 with the snapshot before showing the
+panel. The user selects the slot and certificate in Chevron7. The card engine
+checks the certificate fingerprint on that slot before signing. The caller never
+handles the PIN. Omitting the options preserves the ordinary signing workflow.
+
+Persist a `requestKey` before sending a signature. Identical inputs with the same key and session recover the original job while retained; changed inputs conflict. The CLI uses its initial response `requestId` as the key when none is supplied. After an uncertain transport outcome, use `jobs get ID` if the ID is known or `jobs find KEY` with the same session. A missing job does not establish that no signature was created. Never automatically retry with a new key.
 
 `OUTPUT_DELIVERY_FAILED` means signed bytes may already exist. Keep the job and use `jobs save ID --output NEW_FILE` with the same session. This saves retained bytes without another signature. An expired job cannot recover those bytes.
 

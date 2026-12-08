@@ -22,7 +22,7 @@ struct CLIOptions: Sendable {
         var index = 0
         var localCommand: String?
         let flags: Set<String> = ["--json", "--no-wait", "--allow-register", "--allow-ezzk", "--help", "--version"]
-        let valued: Set<String> = ["--session", "--root", "--output", "--format", "--level", "--attach", "--request-key", "--limit", "--cursor", "--timeout"]
+        let valued: Set<String> = ["--session", "--root", "--output", "--format", "--level", "--attach", "--request-key", "--limit", "--cursor", "--timeout", "--method", "--input-sha256"]
         while index < tokens.count {
             let token = tokens[index]; index += 1
             if token == "--" { positional.append(contentsOf: tokens[index...]); break }
@@ -59,8 +59,8 @@ struct CLIOptions: Sendable {
         switch method {
         case "help", "version", "status", "mcp": count = 0; allowedOptions = []
         case "inspect", "validate": count = 1; allowedOptions = []
-        case "sign": count = 1; allowedOptions = ["--output", "--format", "--level", "--request-key", "--timeout"]
-        case "jobs.get", "jobs.cancel": count = 1; allowedOptions = []
+        case "sign": count = 1; allowedOptions = ["--output", "--format", "--level", "--request-key", "--timeout", "--method", "--input-sha256"]
+        case "jobs.get", "jobs.find", "jobs.cancel": count = 1; allowedOptions = []
         case "jobs.save": count = 1; allowedOptions = ["--output"]
         case "register.list": count = 0; allowedOptions = ["--limit", "--cursor"]
         case "register.get", "ezzk.lookup": count = 1; allowedOptions = []
@@ -72,12 +72,14 @@ struct CLIOptions: Sendable {
         if method == "mcp", json { throw Self.invalid("MCP stdout is reserved for protocol messages; omit --json.") }
         if method == "mcp", roots.isEmpty { throw Self.invalid("MCP needs at least one --root directory chosen by the host.") }
         if ["inspect", "validate", "sign"].contains(method) { arguments["file"] = .string(Self.absolute(operands[0])) }
-        if method.hasPrefix("jobs.") { arguments["jobId"] = .string(operands[0]) }
+        if method == "jobs.find" { arguments["requestKey"] = .string(operands[0]) }
+        else if method.hasPrefix("jobs.") { arguments["jobId"] = .string(operands[0]) }
         if method == "register.get" || method == "ezzk.lookup" { arguments["recordId"] = .string(operands[0]) }
-        for (option, key) in [("--output", "output"), ("--format", "format"), ("--level", "level"), ("--request-key", "requestKey"), ("--cursor", "cursor")] {
+        for (option, key) in [("--output", "output"), ("--format", "format"), ("--level", "level"), ("--request-key", "requestKey"), ("--cursor", "cursor"), ("--method", "method"), ("--input-sha256", "inputSHA256")] {
             if let value = values[option] { arguments[key] = .string(option == "--output" ? Self.absolute(value) : value) }
         }
         if method == "sign" {
+            if let method = values["--method"], method != "card" { throw Self.invalid("Use --method card.") }
             if let raw = values["--timeout"] {
                 guard let seconds = Double(raw), seconds.isFinite, (1...3600).contains(seconds) else { throw Self.invalid("Timeout must be from 1 to 3600 seconds.") }
                 timeout = seconds

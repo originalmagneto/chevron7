@@ -886,10 +886,7 @@ public final class MachineSigningService {
                     settings.setTsaServer(null, timestampDataLoader);
                 }
                 settings.setTsaEnabled(request.signatureLevel().endsWith("_T"));
-                var driver = driverDetector.getAvailableDrivers().stream()
-                        .filter(candidate -> candidate.getShortname().equals(request.driver()))
-                        .findFirst()
-                        .orElseThrow(() -> new MachineProtocolException("DRIVER_NOT_FOUND"));
+                var driver = MachineDriverService.resolveDriver(driverDetector, request.driver());
                 return DefaultSigningSession.open(driver, request, settings, passwordManagerFactory, timestampDataLoader);
             } catch (Throwable exception) {
                 timestampDataLoader.clearAuthentication();
@@ -1146,7 +1143,11 @@ public final class MachineSigningService {
             if (SIGNING_KEY_ON_TOKEN.equals(certificateSerial)) {
                 return onlySigningKey(keys);
             }
-            var matches = keys.stream().filter(key -> CliKeySelector.serial(key).equals(certificateSerial)).toList();
+            var matches = keys.stream().filter(key -> certificateSerial.startsWith("v1:")
+                    ? key.getCertificate().isValidOn(new java.util.Date())
+                        && MachineDriverService.certificateKey(key).equals(certificateSerial)
+                        && MachineDriverService.isSigningCertificate(key)
+                    : CliKeySelector.serial(key).equals(certificateSerial)).toList();
             if (matches.size() != 1) {
                 throw new MachineProtocolException(matches.isEmpty() ? "CERTIFICATE_NOT_FOUND" : "CERTIFICATE_AMBIGUOUS");
             }

@@ -53,7 +53,7 @@ public struct IntegrationError: Error, LocalizedError, Codable, Sendable, Equata
         case "BUSY", "CAPACITY_EXCEEDED": 4
         case "CANCELLED", "USER_CANCELLED": 5
         case "TIMEOUT": 6
-        case "FILE_ACCESS", "UNSAFE_PATH", "OUTPUT_EXISTS", "OUTPUT_DELIVERY_FAILED", "FILE_TOO_LARGE": 7
+        case "FILE_ACCESS", "UNSAFE_PATH", "OUTPUT_EXISTS", "OUTPUT_DELIVERY_FAILED", "FILE_TOO_LARGE", "INPUT_CHANGED": 7
         case "OUTCOME_UNKNOWN", "JOB_UNKNOWN", "JOB_EXPIRED": 9
         case "VALIDATION_NOT_VALID": 10
         default: 8
@@ -74,7 +74,7 @@ public enum IntegrationLimits {
     public static let maximumRetainedBytes = 256 * 1024 * 1024
     public static let maximumJobs = 64
     public static let jobLifetime: TimeInterval = 30 * 60
-    public static let methods: Set<String> = ["status", "inspect", "validate", "sign", "jobs.get", "jobs.cancel", "jobs.save", "register.list", "register.get", "ezzk.lookup", "session.close"]
+    public static let methods: Set<String> = ["status", "inspect", "validate", "sign", "jobs.get", "jobs.find", "jobs.cancel", "jobs.save", "register.list", "register.get", "ezzk.lookup", "session.close"]
 }
 
 public struct IntegrationRequest: Codable, Sendable, Equatable {
