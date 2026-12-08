@@ -960,6 +960,21 @@
   lock("dSigXadesJs", new DSigXadesAdapter());
   lock("dSigXadesBpJs", new DSigXadesBpAdapter());
 
+  // Where D.Bridge runs to its end it would also build its own viewer, Gina and
+  // extender components, which deploy through D.Launcher or a Java JNLP. The
+  // Košice widget deploys the viewer for its "view" action, so these answer
+  // with a DitecError instead, as an unsupported component does elsewhere.
+  if (utilsTakesDBridgeMembers) {
+    [["dViewerJs", "D.Viewer"], ["dGinaJs", "D.Gina"], ["dSigXadesExtenderJs", "D.Signer Extender"]].forEach(function (entry) {
+      lock(entry[0], {
+        deploy: function (options, callback) { unsupported(entry[1], callback); },
+        deployCancel: function (callback) {
+          if (callback && callback.onSuccess) callback.onSuccess();
+        }
+      });
+    });
+  }
+
   try {
     Object.defineProperty(window, "ditec", {
       value: ditec,

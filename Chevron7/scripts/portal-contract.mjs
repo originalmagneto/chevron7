@@ -695,6 +695,13 @@ async function kosiceScenarios() {
         && request.container === 'ASiC_E' && (request.eform || {}).identifier === 'urn:kosice:pes'
         && (request.eform || {}).schema === '<xs:schema/>', JSON.stringify(request).slice(0, 240));
 
+    // The widget's "view" action deploys D.Viewer, which D.Bridge would build
+    // with a launcher behind it; here it fails like any unsupported component.
+    const viewer = await step((cb) => page.ditec.dViewerJs.deploy({ platforms: jQuery.lomtec.signer.platforms }, cb));
+    check('kosice: D.Viewer answers with a DitecError, never a launcher',
+        viewer[0] === 'error' && page.ditec.utils.isDitecError(viewer[1]) && page.requests.length === 1, JSON.stringify(viewer));
+    check('kosice: no viewer stub on other hosts', other.ditec.dViewerJs === undefined);
+
     page.app.outcome = 'cancelled';
     await step((cb) => xades.initialize(cb));
     await step((cb) => xades.addXmlObject2('Formular', 'Daň za psa', '<Priznanie/>', '', 'urn:kosice:pes', '', '', '', 'HTML', cb));
