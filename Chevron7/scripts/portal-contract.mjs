@@ -33,6 +33,7 @@ const FIXTURES = {
     rpvsBridge: path.join(fixtureDir, 'rpvs-DBridge.min.js'),
     rpvsSign: path.join(fixtureDir, 'rpvs-DitecSign.min.js'),
     kosice: path.join(fixtureDir, 'kosice-signer.js'),
+    dbridge: ['config.js', 'dCommon.min.js', 'dSigXadesBp.min.js'].map((name) => path.join(fixtureDir, `dbridge-${name}`)),
 };
 
 const XDC_MIME = 'application/vnd.gov.sk.xmldatacontainer+xml';
@@ -711,6 +712,57 @@ async function kosiceScenarios() {
         cancelled[0] === 'error' && page.ditec.utils.isDitecError(cancelled[1]) && cancelled[1].code === 1, JSON.stringify(cancelled));
 }
 
+// --- konto.bratislava.sk (D.Bridge 1 from slovensko.sk, one script per file) ---
+//
+// The city account (bratislava/konto.bratislava.sk, next/src/components/forms/
+// signer) loads config.js, dCommon.min.js and dSigXadesBp.min.js from
+// slovensko.sk one after another as separate <Script> elements and goes on in
+// each one's load event, which fires even when the file throws while it runs.
+// Then useFormSignerLoader asks detectSupportedPlatforms and useFormSigner runs
+// deploy, initialize, addXmlObject (15 arguments and a callback), sign and
+// getSignatureWithASiCEnvelopeBase64. A distillation of that order; the D.Bridge
+// files are the real ones.
+
+async function bratislavaScenarios() {
+    if (!FIXTURES.dbridge.every((file) => fs.existsSync(file))) {
+        console.log('SKIP: bratislava (run scripts/fetch-portal-fixtures.sh)');
+        return;
+    }
+    const page = newPage(null, 'konto.bratislava.sk');
+    const sb = page.sandbox;
+    sb.navigator = { userAgent: 'Mozilla/5.0 (Macintosh) Safari/605.1.15', platform: 'MacIntel' };
+    sb.ditec = page.ditec;
+    const bp = page.ditec.dSigXadesBpJs;
+    for (const file of FIXTURES.dbridge) {
+        try {
+            vm.runInContext(fs.readFileSync(file, 'utf8'), sb, { filename: path.basename(file) });
+        } catch (error) {
+            // A separate script element: its load event still fires.
+        }
+    }
+    check('bratislava: ditec.utils stays frozen and the adapter ours', Object.isFrozen(page.ditec.utils) && page.ditec.dSigXadesBpJs === bp);
+
+    const step = (fn) => new Promise((resolve) => fn({ onSuccess: (value) => resolve(['ok', value]), onError: (error) => resolve(['error', error]) }));
+    const platforms = await step((cb) => page.ditec.dSigXadesBpJs.detectSupportedPlatforms(null, cb));
+    check('bratislava: the loader finds a supported platform', platforms[0] === 'ok' && Array.isArray(platforms[1]) && platforms[1].length > 0,
+        JSON.stringify(platforms));
+    const deployed = await step((cb) => bp.deploy({ platforms: platforms[1] }, cb));
+    await step((cb) => bp.initialize(cb));
+    const added = await step((cb) => bp.addXmlObject('form', 'Priznanie k dani z nehnuteľností', 'https://data.slovensko.sk/form/ba',
+        '<Priznanie xmlns="urn:ba:dzn"/>', 'App.DZN', '1.0', b64('<xs:schema/>'), 'http://ba/dzn.xsd', b64('<xsl:stylesheet/>'),
+        'http://ba/dzn.xsl', 'HTML', 'sk', '', false, 'http://data.gov.sk/def/container/xmldatacontainer+xml/1.1', cb));
+    const signed = await step((cb) => bp.sign('signature-1', '', '', cb));
+    const envelope = await step((cb) => bp.getSignatureWithASiCEnvelopeBase64(cb));
+    const request = page.requests[0] || {};
+    check('bratislava: deploy, add and sign succeed', deployed[0] === 'ok' && added[0] === 'ok' && signed[0] === 'ok',
+        JSON.stringify([deployed, added, signed]));
+    check('bratislava: the ASiC getter returns the signature', envelope[0] === 'ok' && envelope[1] === SIGNED, JSON.stringify(envelope));
+    check('bratislava: the form is signed from its XML into an ASiC-E with embedded schemas',
+        request.payloadMimeType === 'application/xml;base64' && request.container === 'ASiC_E'
+        && (request.eform || {}).identifier === 'App.DZN/1.0' && (request.eform || {}).embedUsedSchemas === true,
+        JSON.stringify(request).slice(0, 240));
+}
+
 // --- ditec.js surface the portals rely on ---
 
 async function surfaceScenarios() {
@@ -766,6 +818,7 @@ await noveComposerScenarios(FIXTURES.nove);
 await pfsScenario();
 await rpvsScenarios();
 await kosiceScenarios();
+await bratislavaScenarios();
 await surfaceScenarios();
 currentPage = null;
 
