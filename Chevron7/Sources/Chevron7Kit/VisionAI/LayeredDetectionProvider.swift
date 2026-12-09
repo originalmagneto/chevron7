@@ -137,7 +137,8 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
     public var progress: (@Sendable (_ processed: Int, _ total: Int) -> Void)?
 
     public init(builtIn: BuiltInCandidateSource = BuiltInCandidateSource(),
-                extraSources: [any CandidateSourcing] = [ContourCandidateSource(), SaliencyCandidateSource()],
+                extraSources: [any CandidateSourcing] = [ContourCandidateSource(), SaliencyCandidateSource(),
+                                                          InkCandidateSource()],
                 classifier: TwoStageClassifier,
                 renderTargetWidth: Int = LayeredDetectionProvider.defaultRenderTargetWidth,
                 maxConcurrentPages: Int = max(1, ProcessInfo.processInfo.activeProcessorCount / 2)) {
@@ -153,7 +154,7 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
                                    learnedSource: LearnedCandidateSource? = nil) -> LayeredDetectionProvider {
         let knn = FeaturePrintClassifier(bank: bank)
         let fm: (any ElementClassifying)? = useFoundationModel ? FoundationModelClassifier.makeIfAvailable() : nil
-        var extra: [any CandidateSourcing] = [ContourCandidateSource(), SaliencyCandidateSource()]
+        var extra: [any CandidateSourcing] = [ContourCandidateSource(), SaliencyCandidateSource(), InkCandidateSource()]
         if let learnedSource { extra.append(learnedSource) }
         return LayeredDetectionProvider(extraSources: extra,
                                         classifier: TwoStageClassifier(primary: knn, secondary: fm))
@@ -298,8 +299,31 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
                 detectedByAI: true, reviewState: .pending,
                 detectionSource: Self.sourceString(candidate: candidate, judgement: judgement)))
         }
-        return PageResult(elements: result, sourceFailures: sourceFailures,
+        return PageResult(elements: Self.suppressingNested(result), sourceFailures: sourceFailures,
                           filteredCandidates: filteredCandidates)
+    }
+
+    /// Share of a finding's box inside a larger finding of the same kind at which
+    /// it counts as a piece of that finding.
+    static let nestedOverlap = 0.7
+
+    /// Drops AI findings that are a piece of a larger AI finding of the same kind:
+    /// the ring text and star of one stamp, or the twists of one cord, each came
+    /// back as its own finding (three extra "Úradná pečiatka" on the sample listina).
+    /// Findings of different kinds stay, as do the built-in passthrough elements.
+    static func suppressingNested(_ elements: [SecurityElement]) -> [SecurityElement] {
+        func area(_ e: SecurityElement) -> Double { e.boundingBox.width * e.boundingBox.height }
+        return elements.enumerated().filter { index, element in
+            guard element.detectedByAI else { return true }
+            return !elements.enumerated().contains { otherIndex, other in
+                guard otherIndex != index, other.detectedByAI, other.kind == element.kind,
+                      BuiltInVisionProvider.overlapFraction(element.boundingBox, other.boundingBox) >= nestedOverlap
+                else { return false }
+                // The larger one wins; of two equal boxes the earlier one stays.
+                let (a, b) = (area(element), area(other))
+                return b > a || (b == a && otherIndex < index)
+            }
+        }.map(\.element)
     }
 
     /// Foundation Model budget order: hinted candidates first, then the ones more

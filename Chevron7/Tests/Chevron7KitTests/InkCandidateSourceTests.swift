@@ -1,0 +1,189 @@
+// SPDX-FileCopyrightText: 2026 Marián Čuprík
+// SPDX-License-Identifier: EUPL-1.2
+
+import XCTest
+import CoreGraphics
+@testable import Chevron7Kit
+
+final class InkCandidateSourceTests: XCTestCase {
+    /// White page of the detector's render width, drawn with a top-left origin.
+    private func page(_ draw: (CGContext) -> Void) throws -> (pixels: PixelMap, image: CGImage) {
+        let width = 760, height = 400
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                              bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(red: 0.98, green: 0.98, blue: 0.97, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        draw(context)
+        let image = try XCTUnwrap(context.makeImage())
+        return (try XCTUnwrap(PixelMap(cgImage: image, targetWidth: width)), image)
+    }
+
+    private func pixelRect(_ box: NormalizedRect, _ pixels: PixelMap) -> CGRect {
+        PageCrop.pixelRect(for: box, imageWidth: pixels.width, imageHeight: pixels.height, margin: 0)
+    }
+
+    private func contains(_ candidates: [DetectionCandidate], _ expected: CGRect, in pixels: PixelMap,
+                          tolerance: CGFloat = 4) -> Bool {
+        candidates.contains {
+            let r = pixelRect($0.box, pixels)
+            return abs(r.minX - expected.minX) <= tolerance && abs(r.maxX - expected.maxX) <= tolerance &&
+                abs(r.minY - expected.minY) <= tolerance && abs(r.maxY - expected.maxY) <= tolerance
+        }
+    }
+
+    /// A red seal and a violet stamp ring that touch are proposed apart: the
+    /// built-in detector grew one component over both (sample listina, 2026-12-09).
+    func testRedSealAndVioletStampThatTouchAreProposedApart() throws {
+        let seal = CGRect(x: 100, y: 100, width: 70, height: 70)
+        let ring = CGRect(x: 165, y: 105, width: 80, height: 80)
+        let (pixels, _) = try page { context in
+            context.setFillColor(CGColor(red: 0.75, green: 0.12, blue: 0.1, alpha: 1))
+            context.fillEllipse(in: seal)
+            context.setStrokeColor(CGColor(red: 0.42, green: 0.3, blue: 0.75, alpha: 1))
+            context.setLineWidth(3)
+            context.strokeEllipse(in: ring.insetBy(dx: 1.5, dy: 1.5))
+        }
+        let candidates = InkCandidateSource().candidates(pixels: pixels, pageIndex: 0)
+        XCTAssertTrue(candidates.allSatisfy { $0.sources == [.ink] })
+        XCTAssertTrue(contains(candidates, seal, in: pixels), "\(candidates.map { pixelRect($0.box, pixels) })")
+        XCTAssertTrue(contains(candidates, ring, in: pixels), "\(candidates.map { pixelRect($0.box, pixels) })")
+    }
+
+    /// The letters of a blue paraph ("J.K.") form one candidate.
+    func testLettersOfAParaphFormOneCandidate() throws {
+        let (pixels, _) = try page { context in
+            context.setStrokeColor(CGColor(red: 0.15, green: 0.25, blue: 0.7, alpha: 1))
+            context.setLineWidth(2)
+            context.move(to: CGPoint(x: 40, y: 300)); context.addLine(to: CGPoint(x: 52, y: 330)); context.strokePath()
+            context.move(to: CGPoint(x: 60, y: 300)); context.addLine(to: CGPoint(x: 70, y: 332)); context.strokePath()
+            context.move(to: CGPoint(x: 70, y: 316)); context.addLine(to: CGPoint(x: 82, y: 300)); context.strokePath()
+        }
+        let candidates = InkCandidateSource().candidates(pixels: pixels, pageIndex: 0)
+        XCTAssertTrue(contains(candidates, CGRect(x: 39, y: 299, width: 44, height: 34), in: pixels),
+                      "\(candidates.map { pixelRect($0.box, pixels) })")
+    }
+
+    /// Black or grey printed text is never coloured ink.
+    func testBlackTextProposesNothing() throws {
+        let (pixels, _) = try page { context in
+            context.setFillColor(CGColor(gray: 0.1, alpha: 1))
+            for row in 0..<5 { context.fill(CGRect(x: 40, y: 40 + row * 20, width: 500, height: 8)) }
+            context.setFillColor(CGColor(gray: 0.55, alpha: 1))
+            context.fill(CGRect(x: 40, y: 200, width: 300, height: 8))
+        }
+        XCTAssertTrue(InkCandidateSource().candidates(pixels: pixels, pageIndex: 0).isEmpty)
+    }
+
+    /// One twist of a cord or a speck of colour is too small to take a model call.
+    func testSpecksBelowTheSizeFloorAreDropped() throws {
+        let (pixels, _) = try page { context in
+            context.setFillColor(CGColor(red: 0.8, green: 0.1, blue: 0.1, alpha: 1))
+            context.fill(CGRect(x: 300, y: 200, width: 12, height: 20))
+        }
+        XCTAssertTrue(InkCandidateSource().candidates(pixels: pixels, pageIndex: 0).isEmpty)
+    }
+
+    /// A seal with a thin cord threaded beside it: the group and the dominant seal
+    /// are both proposed, a few strokes of one signature are not split.
+    func testDominantPartOfAGroupIsProposedOnItsOwn() throws {
+        let seal = CGRect(x: 300, y: 100, width: 60, height: 60)
+        let (pixels, _) = try page { context in
+            context.setFillColor(CGColor(red: 0.75, green: 0.12, blue: 0.1, alpha: 1))
+            context.fillEllipse(in: seal)
+            context.fill(CGRect(x: 372, y: 60, width: 3, height: 140))
+        }
+        let candidates = InkCandidateSource().candidates(pixels: pixels, pageIndex: 0)
+        XCTAssertTrue(contains(candidates, seal, in: pixels), "\(candidates.map { pixelRect($0.box, pixels) })")
+        XCTAssertTrue(contains(candidates, CGRect(x: 300, y: 60, width: 75, height: 140), in: pixels))
+    }
+
+    func testHueFamilies() {
+        XCTAssertEqual(InkCandidateSource.family(hue: 0), .red)
+        XCTAssertEqual(InkCandidateSource.family(hue: 350), .red)
+        XCTAssertEqual(InkCandidateSource.family(hue: 120), .green)
+        XCTAssertEqual(InkCandidateSource.family(hue: 225), .blue)
+        XCTAssertEqual(InkCandidateSource.family(hue: 250), .blue)
+    }
+
+    // MARK: - Gates
+
+    private func exclusions(text: [NormalizedRect] = [], barcodes: [NormalizedRect] = []) -> BuiltInVisionProvider.VisionExclusions {
+        var exclusions = BuiltInVisionProvider.VisionExclusions()
+        exclusions.textBoxes = text
+        exclusions.barcodeBoxes = barcodes
+        return exclusions
+    }
+
+    /// OCR reads a pen stroke as words; coloured ink still reaches classification
+    /// while a contour of the same box does not.
+    func testInkCandidatePassesTheTextGateButNotABarcode() {
+        let box = NormalizedRect(x: 0.7, y: 0.2, width: 0.15, height: 0.075)
+        let text = exclusions(text: [box])
+        XCTAssertTrue(CandidateMerger.passesGates(DetectionCandidate(pageIndex: 0, box: box, sources: [.ink]), exclusions: text))
+        XCTAssertTrue(CandidateMerger.passesGates(DetectionCandidate(pageIndex: 0, box: box, sources: [.ink, .contour]), exclusions: text))
+        XCTAssertFalse(CandidateMerger.passesGates(DetectionCandidate(pageIndex: 0, box: box, sources: [.contour]), exclusions: text))
+        XCTAssertFalse(CandidateMerger.passesGates(DetectionCandidate(pageIndex: 0, box: box, sources: [.ink]),
+                                                   exclusions: exclusions(barcodes: [box])))
+    }
+
+    func testInkCandidateSurvivesTheQualityFilterOverOCRText() throws {
+        let (pixels, image) = try page { context in
+            context.setStrokeColor(CGColor(red: 0.15, green: 0.25, blue: 0.7, alpha: 1))
+            context.setLineWidth(2)
+            context.move(to: CGPoint(x: 100, y: 100)); context.addCurve(to: CGPoint(x: 250, y: 110),
+                control1: CGPoint(x: 150, y: 40), control2: CGPoint(x: 200, y: 160))
+            context.strokePath()
+        }
+        let box = NormalizedRect(x: 0.1, y: 0.55, width: 0.25, height: 0.3)
+        var text = exclusions(text: [box])
+        text.textBoxes = [box]
+        let prepared = PreparedPage(pageIndex: 0, pixels: pixels, image: image, exclusions: text)
+        XCTAssertNotNil(CandidateQualityFilter.filter(DetectionCandidate(pageIndex: 0, box: box, sources: [.ink]), page: prepared))
+        XCTAssertNil(CandidateQualityFilter.filter(DetectionCandidate(pageIndex: 0, box: box, sources: [.contour]), page: prepared))
+    }
+
+    /// Scanner shadows along the border came out as 4 px slivers and took 6 of the
+    /// 12 model calls on the sample listina; a cord near the edge is far thicker.
+    func testEdgeSliversAreDroppedButThickBoxesAtTheEdgeStay() {
+        let none = exclusions()
+        let sliver = DetectionCandidate(pageIndex: 0, box: .init(x: 0.001, y: 0.55, width: 0.004, height: 0.12), sources: [.contour])
+        let rightSliver = DetectionCandidate(pageIndex: 0, box: .init(x: 0.994, y: 0.47, width: 0.005, height: 0.05), sources: [.contour])
+        let cord = DetectionCandidate(pageIndex: 0, box: .init(x: 0.005, y: 0.77, width: 0.07, height: 0.2), sources: [.contour])
+        let thinInside = DetectionCandidate(pageIndex: 0, box: .init(x: 0.5, y: 0.5, width: 0.004, height: 0.12), sources: [.contour])
+        XCTAssertFalse(CandidateMerger.passesGates(sliver, exclusions: none))
+        XCTAssertFalse(CandidateMerger.passesGates(rightSliver, exclusions: none))
+        XCTAssertTrue(CandidateMerger.passesGates(cord, exclusions: none))
+        XCTAssertTrue(CandidateMerger.passesGates(thinInside, exclusions: none))
+    }
+
+    // MARK: - Nested findings
+
+    private func finding(_ kind: SecurityElement.Kind, _ box: NormalizedRect, ai: Bool = true) -> SecurityElement {
+        SecurityElement(kind: kind, pageIndex: 0, boundingBox: box, confidence: 0.9, detectedByAI: ai, reviewState: .pending)
+    }
+
+    func testPiecesOfAFindingOfTheSameKindAreDropped() {
+        let stamp = finding(.officialStamp, .init(x: 0.53, y: 0.2, width: 0.17, height: 0.12))
+        let ringPiece = finding(.officialStamp, .init(x: 0.565, y: 0.30, width: 0.085, height: 0.014))
+        let star = finding(.officialStamp, .init(x: 0.6, y: 0.25, width: 0.03, height: 0.02))
+        let signature = finding(.handwrittenSignature, .init(x: 0.6, y: 0.22, width: 0.05, height: 0.03))
+        let barcode = finding(.other, .init(x: 0.6, y: 0.25, width: 0.02, height: 0.02), ai: false)
+        let kept = LayeredDetectionProvider.suppressingNested([ringPiece, stamp, star, signature, barcode])
+        XCTAssertEqual(kept.map(\.id), [stamp.id, signature.id, barcode.id])
+    }
+
+    func testIdenticalFindingsKeepTheFirst() {
+        let box = NormalizedRect(x: 0.1, y: 0.1, width: 0.1, height: 0.1)
+        let first = finding(.waxSeal, box), second = finding(.waxSeal, box)
+        XCTAssertEqual(LayeredDetectionProvider.suppressingNested([first, second]).map(\.id), [first.id])
+    }
+
+    func testOverlappingFindingsOfDifferentKindsStay() {
+        let seal = finding(.waxSeal, .init(x: 0.03, y: 0.84, width: 0.11, height: 0.07))
+        let cord = finding(.bindingCord, .init(x: 0.02, y: 0.77, width: 0.07, height: 0.2))
+        XCTAssertEqual(LayeredDetectionProvider.suppressingNested([seal, cord]).count, 2)
+    }
+}

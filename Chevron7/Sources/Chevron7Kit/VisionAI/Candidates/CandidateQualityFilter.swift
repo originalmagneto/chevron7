@@ -160,6 +160,8 @@ enum CandidateQualityFilter {
     /// Returns nil when the candidate should be dropped, else the candidate.
     static func filter(_ candidate: DetectionCandidate, page: PreparedPage) -> DetectionCandidate? {
         guard appliesTo(candidate.kindHint) else { return candidate }
+        // Coloured ink is not printed text even where OCR read it as words.
+        if candidate.sources.contains(.ink) { return candidate }
         if textCoverage(of: candidate.box, textBoxes: page.exclusions.textBoxes) > maximumTextCoverage {
             return nil
         }
