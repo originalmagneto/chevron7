@@ -48,8 +48,21 @@ public struct TwoStageClassifier: Sendable {
         return try await classifier.classify(crop: crop, hint: hint)
     }
 
+    /// Whether the kNN vote decides on its own, without the model or the hint.
+    ///
+    /// An exact match decides alone, negatives included, so one rejection of the
+    /// very same crop holds on the next run. Beyond an exact match only a positive
+    /// vote may be confident: a non-exact negative vote defers to the model and
+    /// then the built-in hint. Rejections do not generalize. On the owner's bank
+    /// of 2026-12-09 (192 entries, 35 negatives, mostly large text blocks) the
+    /// negatives' feature prints sat 0.25 to 0.65 from almost any crop, so every
+    /// candidate on a fresh scan voted negative with enough support and margin and
+    /// ZaKo marked nothing on a page with a cord, a seal, stamps and signatures. A
+    /// leave-one-document-out pass over that bank found no negative within 0.35 of
+    /// a crop from another document, while positives within 0.35 were always right.
     static func isConfident(_ j: ElementJudgement, minimumSupport: Int, minimumMargin: Double) -> Bool {
-        j.isExactMatch || (j.supportCount >= minimumSupport && j.margin >= minimumMargin)
+        if j.isExactMatch { return true }
+        return j.kind != nil && j.supportCount >= minimumSupport && j.margin >= minimumMargin
     }
 
     public static func decide(primary: ElementJudgement, secondary: ElementJudgement?,

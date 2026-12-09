@@ -105,7 +105,22 @@ final class LayeredDetectionProviderTests: XCTestCase {
         XCTAssertTrue(elements.filter { $0.kind != .other }.allSatisfy { $0.detectionSource?.contains("builtInHint") == true })
     }
 
-    func testNegativeClassificationDropsCandidates() throws {
+    /// An exact rejection of the very same crop drops every candidate.
+    func testExactNegativeClassificationDropsCandidates() throws {
+        let (document, analyses) = try contract()
+        let classifier = TwoStageClassifier(
+            primary: FixedClassifier(judgement: .init(kind: nil, confidence: 1, margin: 1, decidedBy: .featurePrintKNN,
+                                                      supportCount: 1, isExactMatch: true)),
+            secondary: nil)
+        let provider = LayeredDetectionProvider(extraSources: [], classifier: classifier, renderTargetWidth: 380)
+        let doc = TestUncheckedSendable(document)
+        let elements = awaitAsync { await provider.detect(in: doc.value, pageAnalyses: analyses) }
+        XCTAssertTrue(elements.allSatisfy { $0.kind == .other }, "Len barcode passthrough smie zostať")
+    }
+
+    /// A strong negative vote that is not an exact match keeps the built-in hints
+    /// (2026-12-09: distant text-block rejections hid every element of a scan).
+    func testNonExactNegativeClassificationKeepsHints() throws {
         let (document, analyses) = try contract()
         let classifier = TwoStageClassifier(
             primary: FixedClassifier(judgement: .init(kind: nil, confidence: 0.95, margin: 0.9, decidedBy: .featurePrintKNN, supportCount: 9)),
@@ -113,7 +128,8 @@ final class LayeredDetectionProviderTests: XCTestCase {
         let provider = LayeredDetectionProvider(extraSources: [], classifier: classifier, renderTargetWidth: 380)
         let doc = TestUncheckedSendable(document)
         let elements = awaitAsync { await provider.detect(in: doc.value, pageAnalyses: analyses) }
-        XCTAssertTrue(elements.allSatisfy { $0.kind == .other }, "Len barcode passthrough smie zostať")
+        XCTAssertTrue(elements.contains { $0.kind == .officialStamp || $0.kind == .handwrittenSignature },
+                      "Vstavané nálezy musia prežiť vzdialené odmietnutia: \(elements.map(\.kind))")
     }
 
     func testIdentifierListsActiveStages() {
