@@ -46,7 +46,7 @@ Each item is pinned by a check in Task 1's script (1, 4 via font subset presence
 
 - [ ] **Step 1:** `cd website && git switch -c redesign/lawoss-family`
 - [ ] **Step 2: Write the checks** in `check-site.mjs`, reading `dist/index.html` and `dist/en/index.html`:
-  - `noEmDash`: neither file contains `-`.
+  - `noEmDash`: neither file contains `\u2014` (the em dash character).
   - `noForbiddenTerms`: visible text (tags stripped) contains none of `PAdES`, `XAdES`, `PKCS`, `MCP`, `Slovensko.Digital`, `Apple Inc`, `the Software`, `Chevron Corporation`, `Atkinson`.
   - `sectionParity`: the list of `section[id]` / `[data-section]` values is identical in both files.
   - `mediaExists`: every `src`, `srcset` entry and `poster` under `/media/`, `/shots/`, `/plates/` exists in `public/`.
@@ -193,7 +193,7 @@ Each item is pinned by a check in Task 1's script (1, 4 via font subset presence
 
 - [ ] **Step 1:** Rewrite `DESIGN.md` from the shipped site: frontmatter tokens from Task 2/3, the amber rule (one light, small roles, warm white primary), the card rule replacing "no cards", the media rule, motion rule.
 - [ ] **Step 2:** `PRODUCT.md`: replace the 2026-09-22 standing preference with "a sister product of LAWOSS, executed at the same craft level" (owner's decision of 2026-12-09), adjust the owner-named failures line, add the family positioning and the LAWOSS signing line; update the shipped version line.
-- [ ] **Step 3:** `grep -c $'-' DESIGN.md PRODUCT.md` returns 0; commit `docs(website): describe the LAWOSS family system [skip release]`.
+- [ ] **Step 3:** `grep -c $'\u2014' DESIGN.md PRODUCT.md` returns 0; commit `docs(website): describe the LAWOSS family system [skip release]`.
 
 ### Task 12: Review gate and pull requests
 
