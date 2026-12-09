@@ -1,1 +1,21 @@
-{"buildPath": "comp"}
+{
+  "buildPath": "comp",
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "mona sans",
+        "createdAt": "2026-12-09T10:12:22.652Z",
+        "reason": "owner approved design of 2026-12-09: Chevron7 site shares LAWOSS family type (spec 2026-12-09-website-lawoss-family-design.md)"
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist mono",
+        "createdAt": "2026-12-09T10:12:22.672Z",
+        "reason": "owner approved design of 2026-12-09: Chevron7 site shares LAWOSS family type (spec 2026-12-09-website-lawoss-family-design.md)"
+      }
+    ]
+  }
+}
