@@ -82,11 +82,65 @@ final class TwoStageClassifierTests: XCTestCase {
         XCTAssertNil(result)
     }
 
-    func testConfidentKNNNegativeDiscardsEvenWithHint() {
+    /// A negative vote that is not an exact match does not generalize, so it never
+    /// vetoes a hinted candidate (2026-12-09: distant text-block rejections hid
+    /// every element of a fresh scan).
+    func testNonExactKNNNegativeFallsBackToHint() {
         let result = TwoStageClassifier.decide(primary: knn(nil, conf: 0.9, margin: 0.8, support: 6),
                                                secondary: nil, hint: .officialStamp, hintConfidence: 0.9,
                                                minimumSupport: 3, minimumMargin: 0.25)
-        XCTAssertNil(result)
+        XCTAssertEqual(result?.kind, .officialStamp)
+        XCTAssertEqual(result?.decidedBy, .builtInHint)
+    }
+
+    func testNonExactKNNNegativeDefersToFoundationModel() {
+        let result = TwoStageClassifier.decide(primary: knn(nil, conf: 0.9, margin: 0.8, support: 6),
+                                               secondary: fm(.bindingCord, conf: 0.8),
+                                               hint: nil, hintConfidence: nil,
+                                               minimumSupport: 3, minimumMargin: 0.25)
+        XCTAssertEqual(result?.kind, .bindingCord)
+        XCTAssertEqual(result?.decidedBy, .foundationModel)
+    }
+
+    func testNonExactKNNNegativeIsNotConfident() {
+        XCTAssertFalse(TwoStageClassifier.isConfident(knn(nil, conf: 0.9, margin: 0.8, support: 6),
+                                                      minimumSupport: 3, minimumMargin: 0.25))
+    }
+
+    private struct FixedFeaturePrint: FeaturePrintProviding {
+        let vector: FeatureVector
+        func featureVector(for image: CGImage) async throws -> FeatureVector { vector }
+    }
+
+    /// Regression with a real kNN vote: a bank of only distant negatives (as the
+    /// owner's text-block rejections, 0.25 to 0.65 away) must not suppress a
+    /// hinted candidate, while an exact rejection of the same crop still does.
+    func testBankOfDistantNegativesDoesNotSuppressHintedCandidate() throws {
+        let image = try blankImage()
+        let query = FeatureVector(values: [0, 0])
+        let distant: [(FeatureVector, BankLabel)] = [
+            (FeatureVector(values: [0.3, 0]), .negative), (FeatureVector(values: [0, 0.35]), .negative),
+            (FeatureVector(values: [0.4, 0.1]), .negative), (FeatureVector(values: [0.25, 0.3]), .negative),
+            (FeatureVector(values: [0.5, 0.2]), .negative)
+        ]
+        let knnOnly = FeaturePrintClassifier(examples: distant, featurePrints: FixedFeaturePrint(vector: query))
+        let vote = awaitAsync { try? await knnOnly.classify(crop: image, hint: nil) }
+        XCTAssertNil(vote?.kind)
+        XCTAssertEqual(vote?.isExactMatch, false)
+        XCTAssertGreaterThanOrEqual(vote?.supportCount ?? 0, 3)
+
+        let classifier = TwoStageClassifier(primary: knnOnly, secondary: nil)
+        let result = awaitAsync { await classifier.classify(crop: image, hint: .handwrittenSignature,
+                                                            hintConfidence: 0.75) }
+        XCTAssertEqual(result?.kind, .handwrittenSignature)
+        XCTAssertEqual(result?.decidedBy, .builtInHint)
+
+        let exact = FeaturePrintClassifier(examples: distant + [(query, .negative)],
+                                           featurePrints: FixedFeaturePrint(vector: query))
+        let rejected = TwoStageClassifier(primary: exact, secondary: nil)
+        let none = awaitAsync { await rejected.classify(crop: image, hint: .handwrittenSignature,
+                                                        hintConfidence: 0.75) }
+        XCTAssertNil(none)
     }
 
     func testUnsureSecondaryFallsThroughToHint() {
