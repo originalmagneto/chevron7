@@ -214,4 +214,44 @@ final class InkCandidateSourceTests: XCTestCase {
         let stamp = finding(.officialStamp, .init(x: 0.02, y: 0.2, width: 0.1, height: 0.07))
         XCTAssertEqual(LayeredDetectionProvider.suppressingNested([cord, seal, stamp]).count, 3)
     }
+
+
+    /// A tricolour cord running under a red seal comes out as one tall box from its
+    /// upper end to its lower one, hinted as a binding cord (sample listina: the
+    /// cord was covered only in pieces beside the seal, best IoU 0.30).
+    func testATricolourCordUnderASealIsOneTallBox() throws {
+        let (pixels, _) = try page { context in
+            // Twists one colour after another down the cord, as on the sample listina.
+            for band in stride(from: 20, to: 380, by: 8) {
+                let isRed = (band / 8) % 2 == 0
+                context.setFillColor(isRed ? CGColor(red: 0.8, green: 0.1, blue: 0.1, alpha: 1)
+                                           : CGColor(red: 0.15, green: 0.2, blue: 0.75, alpha: 1))
+                context.fill(CGRect(x: 40, y: band, width: 16, height: 8))
+            }
+            context.setFillColor(CGColor(red: 0.75, green: 0.12, blue: 0.1, alpha: 1))
+            context.fillEllipse(in: CGRect(x: 20, y: 170, width: 90, height: 50))
+        }
+        let candidates = InkCandidateSource().candidates(pixels: pixels, pageIndex: 0)
+        let cords = candidates.filter { $0.kindHint == .bindingCord }.map { pixelRect($0.box, pixels) }
+        XCTAssertEqual(cords.count, 1, "\(cords)")
+        let cord = try XCTUnwrap(cords.first)
+        XCTAssertLessThanOrEqual(cord.minY, 30); XCTAssertGreaterThanOrEqual(cord.maxY, 370)
+        XCTAssertLessThanOrEqual(cord.minX, 40); XCTAssertGreaterThanOrEqual(cord.maxX, 56)
+        XCTAssertLessThan(cord.width, 60, "the 90 px seal beside the cord stays out of its box")
+    }
+
+    /// A red seal and a violet stamp that touch are no cord, nor is one colour alone.
+    func testASealBesideAStampIsNoCord() throws {
+        let (pixels, _) = try page { context in
+            context.setFillColor(CGColor(red: 0.75, green: 0.12, blue: 0.1, alpha: 1))
+            context.fillEllipse(in: CGRect(x: 100, y: 100, width: 70, height: 70))
+            context.setStrokeColor(CGColor(red: 0.42, green: 0.3, blue: 0.75, alpha: 1))
+            context.setLineWidth(3)
+            context.strokeEllipse(in: CGRect(x: 166, y: 106, width: 77, height: 77))
+            context.setFillColor(CGColor(red: 0.15, green: 0.2, blue: 0.75, alpha: 1))
+            context.fill(CGRect(x: 400, y: 20, width: 6, height: 360))
+        }
+        let candidates = InkCandidateSource().candidates(pixels: pixels, pageIndex: 0)
+        XCTAssertTrue(candidates.allSatisfy { $0.kindHint != .bindingCord }, "\(candidates.map { pixelRect($0.box, pixels) })")
+    }
 }

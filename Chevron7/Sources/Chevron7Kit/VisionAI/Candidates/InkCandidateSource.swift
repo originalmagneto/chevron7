@@ -44,6 +44,22 @@ public struct InkCandidateSource: CandidateSourcing {
     public var minimumSideRatio = 0.04
     /// A group whose pixels fill less than this share of the page is kept.
     public var maximumPageAreaRatio = 0.2
+    /// Tricolour cord runs: red and blue ink lying within `cordPairRadiusRatio` of
+    /// the page width of each other (the twists of a tricolour cord), joined along
+    /// one column across a gap of up to `cordMaximumGapRatio` of the page height
+    /// (the seal and stamp pressed over the cord), proposed when the run is at
+    /// least `cordMinimumHeightRatio` of the page height and `cordMinimumElongation`
+    /// times as tall as wide, padded sideways by `cordPaddingShare` of its width.
+    public var cordPairRadiusRatio = 0.004
+    public var cordMaximumGapRatio = 0.15
+    public var cordMinimumHeightRatio = 0.08
+    public var cordMinimumElongation = 3.0
+    public var cordMinimumPartPixels = 6
+    public var cordPaddingShare = 0.5
+    /// A cord's twists change colour at least this often down the run.
+    public var cordMinimumAlternations = 3
+    /// Rows one colour must hold in a row before a change counts.
+    public var cordMinimumAlternationRows = 2
 
     public init() {}
 
@@ -109,6 +125,18 @@ public struct InkCandidateSource: CandidateSourcing {
         }
         var result: [DetectionCandidate] = []
         var seen = Set<[Int]>()
+        for run in cordRuns(red: masks[.red]!, blue: masks[.blue]!, width: width, height: height) {
+            seen.insert([run.minX, run.minY, run.maxX, run.maxY])
+            let rect = CGRect(x: run.minX, y: run.minY,
+                              width: run.maxX - run.minX + 1, height: run.maxY - run.minY + 1)
+            // The run's shape is the hint: it orders the crop first in the model's
+            // budget and stands only when the model gives no answer. The model
+            // itself never sees it.
+            result.append(DetectionCandidate(
+                pageIndex: pageIndex,
+                box: PageCrop.normalizedRect(fromPixelRect: rect, imageWidth: width, imageHeight: height),
+                sources: [.ink], kindHint: .bindingCord, hintConfidence: 0.5))
+        }
         for box in boxes {
             let longer = max(box.maxX - box.minX + 1, box.maxY - box.minY + 1)
             guard box.pixels >= minimumPixels,
@@ -152,6 +180,99 @@ public struct InkCandidateSource: CandidateSourcing {
                 }
             }
             if Double(rest.pixels) >= remainderShare * Double(group.pixels), rest != group { result.append(rest) }
+        }
+        return result
+    }
+
+    /// The tall boxes of tricolour cords. A tricolour cord shows red and blue
+    /// twists side by side, which a seal (one colour) or a stamp beside it does not;
+    /// those twists are joined along their column across the seal and the stamp
+    /// pressed over the cord, so the cord comes out as one box from its upper hole
+    /// to its lower one (sample listina) instead of the pieces left beside them.
+    func cordRuns(red: [Bool], blue: [Bool], width: Int, height: Int) -> [GroupBox] {
+        let radius = max(1, Int((Double(width) * cordPairRadiusRatio).rounded()))
+        let nearRed = Self.dilated(red, width: width, height: height, radius: radius)
+        let nearBlue = Self.dilated(blue, width: width, height: height, radius: radius)
+        var twists = [Bool](repeating: false, count: width * height)
+        for index in 0..<(width * height) where (red[index] && nearBlue[index]) || (blue[index] && nearRed[index]) {
+            twists[index] = true
+        }
+        guard twists.contains(true) else { return [] }
+        let parts = Self.groups(mask: twists, width: width, height: height, radius: radius).boxes
+            .filter { $0.pixels >= cordMinimumPartPixels }
+        guard !parts.isEmpty else { return [] }
+        // Join parts of one column: their horizontal spans overlap by half the
+        // narrower one, and the vertical gap between them is short enough.
+        var parent = Array(parts.indices)
+        func root(_ i: Int) -> Int { var i = i; while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }; return i }
+        let maximumGap = Double(height) * cordMaximumGapRatio
+        for i in parts.indices {
+            for j in parts.indices where j > i {
+                let a = parts[i], b = parts[j]
+                let overlap = min(a.maxX, b.maxX) - max(a.minX, b.minX) + 1
+                let narrower = min(a.maxX - a.minX + 1, b.maxX - b.minX + 1)
+                let gap = max(a.minY, b.minY) - min(a.maxY, b.maxY) - 1
+                guard Double(overlap) >= 0.5 * Double(narrower), Double(gap) <= maximumGap else { continue }
+                parent[root(i)] = root(j)
+            }
+        }
+        var runs = [Int: GroupBox]()
+        for (index, part) in parts.enumerated() {
+            let key = root(index)
+            guard var run = runs[key] else { runs[key] = part; continue }
+            run.minX = min(run.minX, part.minX); run.maxX = max(run.maxX, part.maxX)
+            run.minY = min(run.minY, part.minY); run.maxY = max(run.maxY, part.maxY)
+            run.pixels += part.pixels
+            runs[key] = run
+        }
+        return runs.values.compactMap { run -> GroupBox? in
+            let runWidth = run.maxX - run.minX + 1, runHeight = run.maxY - run.minY + 1
+            guard Double(runHeight) >= cordMinimumHeightRatio * Double(height),
+                  Double(runHeight) >= cordMinimumElongation * Double(runWidth),
+                  colourAlternations(in: run, red: red, twists: twists, width: width) >= cordMinimumAlternations
+            else { return nil }
+            let pad = Int((Double(runWidth) * cordPaddingShare).rounded())
+            var padded = run
+            padded.minX = max(0, run.minX - pad); padded.maxX = min(width - 1, run.maxX + pad)
+            return padded
+        }.sorted { ($0.minX, $0.minY) < ($1.minX, $1.minY) }
+    }
+
+    /// How often the run's twist pixels change colour down its length. Rows where
+    /// one colour holds at least two thirds of the twist pixels count; the edge
+    /// where a red seal touches a violet stamp holds both colours in every row and
+    /// counts no change, while a twisted cord turns red, blue, red down its length.
+    func colourAlternations(in run: GroupBox, red: [Bool], twists: [Bool], width: Int) -> Int {
+        var changes = 0
+        var current: Bool? = nil
+        var candidate: Bool? = nil
+        var candidateRows = 0
+        for y in run.minY...run.maxY {
+            var reds = 0, total = 0
+            for x in run.minX...run.maxX where twists[y * width + x] {
+                total += 1
+                if red[y * width + x] { reds += 1 }
+            }
+            guard total > 0 else { continue }
+            let share = Double(reds) / Double(total)
+            let dominant: Bool? = share >= 2.0 / 3.0 ? true : (share <= 1.0 / 3.0 ? false : nil)
+            guard let dominant else { candidate = nil; candidateRows = 0; continue }
+            if dominant == candidate { candidateRows += 1 } else { candidate = dominant; candidateRows = 1 }
+            guard candidateRows >= cordMinimumAlternationRows, dominant != current else { continue }
+            if current != nil { changes += 1 }
+            current = dominant
+        }
+        return changes
+    }
+
+    static func dilated(_ mask: [Bool], width: Int, height: Int, radius: Int) -> [Bool] {
+        var result = mask
+        for y in 0..<height {
+            for x in 0..<width where mask[y * width + x] {
+                for ny in max(0, y - radius)...min(height - 1, y + radius) {
+                    for nx in max(0, x - radius)...min(width - 1, x + radius) { result[ny * width + nx] = true }
+                }
+            }
         }
         return result
     }
