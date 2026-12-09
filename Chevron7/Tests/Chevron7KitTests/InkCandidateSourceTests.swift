@@ -186,4 +186,32 @@ final class InkCandidateSourceTests: XCTestCase {
         let cord = finding(.bindingCord, .init(x: 0.02, y: 0.77, width: 0.07, height: 0.2))
         XCTAssertEqual(LayeredDetectionProvider.suppressingNested([seal, cord]).count, 2)
     }
+    func testOfTwoBoxesOfOneElementTheTighterStays() {
+        let loose = finding(.handwrittenSignature, .init(x: 0.70, y: 0.19, width: 0.20, height: 0.11))
+        let tight = finding(.handwrittenSignature, .init(x: 0.71, y: 0.20, width: 0.16, height: 0.08))
+        XCTAssertEqual(LayeredDetectionProvider.suppressingNested([loose, tight]).map(\.id), [tight.id])
+    }
+
+    func testASignatureReadAsTwoWordsStaysWhole() {
+        // The zápisnica's right signature: the whole box and both its words.
+        let whole = finding(.handwrittenSignature, .init(x: 0.667, y: 0.279, width: 0.205, height: 0.038))
+        let left = finding(.handwrittenSignature, .init(x: 0.667, y: 0.279, width: 0.096, height: 0.033))
+        let right = finding(.handwrittenSignature, .init(x: 0.763, y: 0.287, width: 0.109, height: 0.030))
+        XCTAssertEqual(LayeredDetectionProvider.suppressingNested([left, whole, right]).map(\.id), [whole.id])
+    }
+
+    func testABoxAroundSeveralElementsGivesWayToThem() {
+        // The sample listina's top left: one box around the seal and the small stamp.
+        let cluster = finding(.waxSeal, .init(x: 0.03, y: 0.772, width: 0.179, height: 0.204))
+        let seal = finding(.waxSeal, .init(x: 0.037, y: 0.826, width: 0.101, height: 0.117))
+        let stamp = finding(.officialStamp, .init(x: 0.101, y: 0.817, width: 0.104, height: 0.072))
+        XCTAssertEqual(LayeredDetectionProvider.suppressingNested([cluster, seal, stamp]).map(\.id), [seal.id, stamp.id])
+    }
+
+    func testACordRunningUnderSealsStays() {
+        let cord = finding(.bindingCord, .init(x: 0.016, y: 0.047, width: 0.112, height: 0.273))
+        let seal = finding(.waxSeal, .init(x: 0.02, y: 0.09, width: 0.104, height: 0.069))
+        let stamp = finding(.officialStamp, .init(x: 0.02, y: 0.2, width: 0.1, height: 0.07))
+        XCTAssertEqual(LayeredDetectionProvider.suppressingNested([cord, seal, stamp]).count, 3)
+    }
 }

@@ -32,6 +32,11 @@ public struct InkCandidateSource: CandidateSourcing {
     /// coarse group's pixels: a seal under the thin cord threaded through it, or a
     /// stamp beside a few cord twists, but not the strokes of one signature.
     public var dominantPartShare = 0.4
+    /// A single-colour core counts inside a multi-colour group when it holds this
+    /// share of the group's pixels; what is left outside the cores is proposed on
+    /// its own when it holds `remainderShare` of them.
+    public var coreShare = 0.15
+    public var remainderShare = 0.1
     /// A group needs this many coloured pixels and a longer side of at least
     /// `minimumSideRatio` of the page width; smaller specks (a single cord twist)
     /// are noise that would only take a model call.
@@ -74,6 +79,10 @@ public struct InkCandidateSource: CandidateSourcing {
         let coarse = max(1, Int((Double(width) * coarseBridgeRatio).rounded()))
         let fine = max(1, Int((Double(width) * fineBridgeRatio).rounded()))
         var boxes: [GroupBox] = []
+        // The tightest box of each single-colour element: the dominant fine part of a
+        // family group when it has one (the seal without the cord threaded under
+        // it), else the family group itself.
+        var cores: [GroupBox] = []
         // Per hue family, so a red seal does not join the violet stamp over it; then
         // all colours together, because a tricolour cord is red and blue side by side.
         for family in HueFamily.allCases {
@@ -81,15 +90,22 @@ public struct InkCandidateSource: CandidateSourcing {
             guard mask.contains(true) else { continue }
             let groups = Self.groups(mask: mask, width: width, height: height, radius: coarse)
             boxes += groups.boxes
+            var dominant = [Int: GroupBox]()
             for part in Self.groups(mask: mask, width: width, height: height, radius: fine).boxes {
-                let owner = groups.boxes[groups.labels[part.sampleIndex]]
+                let ownerIndex = groups.labels[part.sampleIndex]
+                let owner = groups.boxes[ownerIndex]
                 if part != owner, Double(part.pixels) >= dominantPartShare * Double(owner.pixels) {
                     boxes.append(part)
+                    if (dominant[ownerIndex]?.pixels ?? 0) < part.pixels { dominant[ownerIndex] = part }
                 }
             }
+            for (index, group) in groups.boxes.enumerated() { cores.append(dominant[index] ?? group) }
         }
         if anyColour.contains(true) {
-            boxes += Self.groups(mask: anyColour, width: width, height: height, radius: coarse).boxes
+            let groups = Self.groups(mask: anyColour, width: width, height: height, radius: coarse)
+            boxes += groups.boxes
+            boxes += Self.remainders(of: groups, mask: anyColour, width: width, cores: cores,
+                                     coreShare: coreShare, remainderShare: remainderShare)
         }
         var result: [DetectionCandidate] = []
         var seen = Set<[Int]>()
@@ -105,6 +121,37 @@ public struct InkCandidateSource: CandidateSourcing {
                 pageIndex: pageIndex,
                 box: PageCrop.normalizedRect(fromPixelRect: rect, imageWidth: width, imageHeight: height),
                 sources: [.ink]))
+        }
+        return result
+    }
+
+    /// For each multi-colour group that holds at least one substantial single-colour
+    /// core, the box of its pixels outside every such core. A tricolour cord runs
+    /// under a red seal and a violet stamp (sample listina): the seal and the stamp
+    /// are cores, the red and blue twists above and below them are the cord.
+    static func remainders(of groups: (boxes: [GroupBox], labels: [Int]), mask: [Bool], width: Int,
+                           cores: [GroupBox], coreShare: Double, remainderShare: Double) -> [GroupBox] {
+        var result: [GroupBox] = []
+        for (index, group) in groups.boxes.enumerated() {
+            let inside = cores.filter { core in
+                groups.labels[core.sampleIndex] == index && core != group &&
+                    Double(core.pixels) >= coreShare * Double(group.pixels)
+            }
+            guard !inside.isEmpty else { continue }
+            var rest = GroupBox(minX: .max, minY: .max, maxX: -1, maxY: -1, pixels: 0, sampleIndex: -1)
+            for y in group.minY...group.maxY {
+                for x in group.minX...group.maxX {
+                    let pixel = y * width + x
+                    guard mask[pixel], groups.labels[pixel] == index,
+                          !inside.contains(where: { x >= $0.minX && x <= $0.maxX && y >= $0.minY && y <= $0.maxY })
+                    else { continue }
+                    rest.pixels += 1
+                    if rest.sampleIndex < 0 { rest.sampleIndex = pixel }
+                    rest.minX = min(rest.minX, x); rest.maxX = max(rest.maxX, x)
+                    rest.minY = min(rest.minY, y); rest.maxY = max(rest.maxY, y)
+                }
+            }
+            if Double(rest.pixels) >= remainderShare * Double(group.pixels), rest != group { result.append(rest) }
         }
         return result
     }

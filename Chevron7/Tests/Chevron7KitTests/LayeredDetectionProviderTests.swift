@@ -167,6 +167,12 @@ final class LayeredDetectionProviderTests: XCTestCase {
         XCTAssertEqual(ordered.map(\.box.x), [hinted.box.x, twoSources.box.x, large.box.x, small.box.x])
     }
 
+    func testPrioritizedPutsInkBeforeLargerSingleSourceRegions() {
+        let contour = DetectionCandidate(pageIndex: 0, box: .init(x: 0.3, y: 0, width: 0.2, height: 0.2), sources: [.contour])
+        let paraph = DetectionCandidate(pageIndex: 0, box: .init(x: 0.04, y: 0.94, width: 0.04, height: 0.03), sources: [.ink])
+        XCTAssertEqual(LayeredDetectionProvider.prioritized([contour, paraph]).map(\.sources), [[.ink], [.contour]])
+    }
+
     func testPrioritizedTieBreaksByOriginWhenOtherwiseEqual() {
         func candidate(x: Double, y: Double) -> DetectionCandidate {
             DetectionCandidate(pageIndex: 0, box: .init(x: x, y: y, width: 0.05, height: 0.05),

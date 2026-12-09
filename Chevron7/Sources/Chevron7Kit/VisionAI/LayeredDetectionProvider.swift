@@ -303,32 +303,75 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
                           filteredCandidates: filteredCandidates)
     }
 
-    /// Share of a finding's box inside a larger finding of the same kind at which
-    /// it counts as a piece of that finding.
+    /// Share of a finding's box inside another at which it counts as lying in it.
     static let nestedOverlap = 0.7
+    /// Below this share of the larger box's area a nested finding of the same kind
+    /// is a piece of it (ring text or the star of one stamp, 0.07 to 0.14 on the
+    /// sample listina); at or above it the two are boxes of one element and the
+    /// tighter one stays.
+    static let pieceAreaShare = 0.25
+    /// A finding holding two or more findings of at least this share of its area
+    /// is a box drawn around several elements (cord, seal and stamp of the sample
+    /// listina, 0.21 to 0.47) and gives way to them.
+    static let clusterPartShare = 0.2
 
-    /// Drops AI findings that are a piece of a larger AI finding of the same kind:
-    /// the ring text and star of one stamp, or the twists of one cord, each came
-    /// back as its own finding (three extra "Úradná pečiatka" on the sample listina).
-    /// Findings of different kinds stay, as do the built-in passthrough elements.
+    /// Reduces AI findings to one box per element, as the reviewer of the sample
+    /// listina did by hand on 2026-12-09:
+    /// - pieces of a finding of the same kind are dropped (three extra "Úradná
+    ///   pečiatka" on fragments of one stamp);
+    /// - of two boxes of one element the tighter stays, unless the larger holds
+    ///   several pieces of its kind (a signature read as two words);
+    /// - a box around several elements gives way to them, unless it is a binding
+    ///   cord, which runs under the seals and stamps that fix it.
+    /// Findings of different kinds otherwise stay, as do built-in passthrough elements.
     static func suppressingNested(_ elements: [SecurityElement]) -> [SecurityElement] {
-        func area(_ e: SecurityElement) -> Double { e.boundingBox.width * e.boundingBox.height }
-        return elements.enumerated().filter { index, element in
-            guard element.detectedByAI else { return true }
-            return !elements.enumerated().contains { otherIndex, other in
-                guard otherIndex != index, other.detectedByAI, other.kind == element.kind,
-                      BuiltInVisionProvider.overlapFraction(element.boundingBox, other.boundingBox) >= nestedOverlap
-                else { return false }
-                // The larger one wins; of two equal boxes the earlier one stays.
-                let (a, b) = (area(element), area(other))
-                return b > a || (b == a && otherIndex < index)
+        func area(_ e: SecurityElement) -> Double { max(e.boundingBox.width * e.boundingBox.height, 1e-9) }
+        func lies(_ inner: SecurityElement, in outer: SecurityElement) -> Bool {
+            BuiltInVisionProvider.overlapFraction(inner.boundingBox, outer.boundingBox) >= nestedOverlap
+        }
+        let ai = elements.indices.filter { elements[$0].detectedByAI }
+        var dropped = Set<Int>()
+        // Boxes around several elements first, so their parts are judged on their own.
+        for outer in ai where elements[outer].kind != .bindingCord {
+            let parts = ai.filter { inner in
+                inner != outer && area(elements[inner]) < area(elements[outer]) &&
+                    area(elements[inner]) >= clusterPartShare * area(elements[outer]) &&
+                    lies(elements[inner], in: elements[outer])
             }
-        }.map(\.element)
+            // Pieces of one kind only are pieces of the outer element (a signature
+            // read as two words); a box around several elements holds other kinds.
+            if parts.count >= 2, parts.contains(where: { elements[$0].kind != elements[outer].kind }) {
+                dropped.insert(outer)
+            }
+        }
+        func sameKindParts(of outer: Int) -> Int {
+            ai.filter { inner in
+                inner != outer && elements[inner].kind == elements[outer].kind &&
+                    area(elements[inner]) < area(elements[outer]) && lies(elements[inner], in: elements[outer])
+            }.count
+        }
+        for inner in ai where !dropped.contains(inner) {
+            for outer in ai where outer != inner && !dropped.contains(outer) {
+                let (a, b) = (elements[inner], elements[outer])
+                guard a.kind == b.kind, lies(a, in: b), area(a) <= area(b) else { continue }
+                if area(a) == area(b) {
+                    // Two boxes of the same size: the earlier one stays.
+                    if outer < inner { dropped.insert(inner) }
+                } else if area(a) < pieceAreaShare * area(b) || sameKindParts(of: outer) >= 2 {
+                    // A small piece, or one of several pieces: the whole element stays.
+                    dropped.insert(inner)
+                } else {
+                    dropped.insert(outer)
+                }
+                if dropped.contains(inner) { break }
+            }
+        }
+        return elements.indices.filter { !dropped.contains($0) }.map { elements[$0] }
     }
 
     /// Foundation Model budget order: hinted candidates first, then the ones more
-    /// sources agreed on, then the larger regions. Candidates that tie on all
-    /// three are ordered by box origin (y then x) so the result is deterministic
+    /// sources agreed on, then coloured ink, then the larger regions. Candidates that tie on all four
+    /// are ordered by box origin (y then x) so the result is deterministic
     /// regardless of input order.
     static func prioritized(_ candidates: [DetectionCandidate]) -> [DetectionCandidate] {
         candidates.sorted { lhs, rhs in
@@ -336,6 +379,11 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
             let rhsHinted = rhs.kindHint != nil
             if lhsHinted != rhsHinted { return lhsHinted }
             if lhs.sources.count != rhs.sources.count { return lhs.sources.count > rhs.sources.count }
+            // Coloured ink before other single-signal regions: a paraph is small
+            // and lost the budget to scanner contours of the same page.
+            let lhsInk = lhs.sources.contains(.ink)
+            let rhsInk = rhs.sources.contains(.ink)
+            if lhsInk != rhsInk { return lhsInk }
             let lhsArea = lhs.box.width * lhs.box.height
             let rhsArea = rhs.box.width * rhs.box.height
             if lhsArea != rhsArea { return lhsArea > rhsArea }
