@@ -36,6 +36,7 @@ The site succeeds when a Mac user who needs to sign understands in seconds that 
 - Signs without a card reader: a QR code, an iPhone with Autogram v mobile and an NFC eID card.
 - For advocates: guaranteed conversion with layered on-device AI detection of security elements and mandatory human review.
 - Free and open source under EUPL-1.2.
+- Part of the LAWOSS family (https://lawoss.app): open tools for advocates, built together. Signing from LAWOSS goes through Chevron7, already in the LAWOSS alpha and kept in its stable release (owner's confirmation of 2026-12-09); drop the word "alfa" from the site once LAWOSS ships its stable version. The family band names LAWOSS and links to it, with no team grid, no company names, no mention of MCP and no promise of an integration LAWOSS has not shipped.
 
 ## Operating Context
 
@@ -46,7 +47,7 @@ The site succeeds when a Mac user who needs to sign understands in seconds that 
 
 ## Capabilities and Constraints
 
-Shipped (release v1.4.3 of 2026-10-07):
+Shipped (release v1.24.0 of 2026-12-08):
 
 - Signing: KEP, PAdES, ASiC-E, qualified timestamp, visible signature, batch signing with one full DSS validation, safe cancel.
 - Mobile signing through the Autogram v mobile app and the relay run by Slovensko.Digital; the server decrypts the document only in memory at signing and deletes it within 24 hours. A second mobile method, eIDENTITA through the Autogram Portal, needs a one-time setup on the portal (organization with API access enabled, public key, organization id); the document then stays in the person's portal history.
@@ -78,10 +79,10 @@ Undecided or not yet true, and must not be claimed:
 - Nothing that implies the site or app is an official state or Slovensko.Digital product.
 - The name comes from Stargate: the seventh chevron is the point of origin, where the connection comes from (Earth's is a pyramid with the sun above it). A qualified signature proves a document's origin, and Chevron7 signs locally, so the point of origin is the user's Mac. The owner wants this story in the background only (a quiet nod such as the seventh chevron locking at the moment of signing), never as the site's theme. An explicit section explaining the name was tried and rejected by the owner on 2026-09-23 as embarrassing: never explain the name on the site.
 - Internal vocabulary may appear sparingly (chevron as a locked step, the seventh chevron as the signature itself, iris as the trusted-origin gate). Never use Stargate names, the gate ring artwork, the 39 glyph designs or any MGM property.
-- Standing preference (2026-09-22): the website is Apple-style, native like the app, executed at the craft level of apple.com (macOS and Pro app pages), Things (Cultured Code) and Raycast. The owner chose this over the bolder rolled directions.
+- Standing preference (owner's decision of 2026-12-09, replacing the Apple-style preference of 2026-09-22): the website is a sister product of LAWOSS, executed at the same craft level. It shares the family's ground, type, cards, buttons and section grammar, and keeps Chevron7's own layer: the seven chevrons and the lock, amber as the one light, and real captures of the shipped app. Never a LAWOSS template with another logo.
 - New icon: original, inspired by the seventh symbol but not copying it: a lit, locked chevron with the point of origin above its apex, in the macOS 27 icon style. Never the literal pyramid-and-sun glyph.
 - App icon: the current `Chevron7/Assets/AppIcon.iconset` is an Autogram-era render whose badge still carries the letter A. The owner wants a new original Chevron7 icon designed as part of the website's visual world (later adopted by the app); see the new icon line above. The README hero and diagrams in `docs/diagrams/` predate this site and are not binding.
-- Owner-named failures: the site must not look like a state or government portal, must not read as a generic SaaS or AI landing page, and must not feel dry, papery or like a law firm.
+- Owner-named failures: the site must not look like a state or government portal, must not read as a generic SaaS or AI landing page, must not feel dry, papery or like a law firm, and must not look like LAWOSS with the logo swapped.
 - Voluntary support: Buy Me a Coffee at `buymeacoffee.com/chevron7`.
 - Text rule: no em dashes anywhere; use hyphens, colons or parentheses.
 
