@@ -549,6 +549,8 @@ extension ZakoSessionStore {
                                           deliveredFileName: deliveredTarget.lastPathComponent,
                                           mode: signedAttestation.evidenceNumberMode ?? ezzkMode,
                                           formPack: formPack, clientOutput: clientOutput)
+            record.deliveredToFallbackFolder = ConversionOutputNaming.deliveredToFallback(
+                outputDirectory: directory, fallback: settingsStore.outputDirectory, sourceURL: sourceURL)
 
             let rowID = record.id
             let held = settingsStore.statusChecker.hold(rowID)

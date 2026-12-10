@@ -705,6 +705,13 @@ struct DoneView: View {
     /// The delivered file: open the folder, save a copy, start the next conversion.
     private func deliveredActions(_ directory: URL) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            if store.evidenceStore.record(id: store.currentRecordID)?.deliveredToFallbackFolder == true {
+                Label(ConversionOutputNaming.fallbackNotice(folderName: directory.lastPathComponent),
+                      systemImage: "folder.badge.questionmark")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let renamed = ZakoSinglePDFDelivery.renamedNotice(
                 for: store.evidenceStore.record(id: store.currentRecordID)) {
                 Label(renamed, systemImage: "exclamationmark.triangle")

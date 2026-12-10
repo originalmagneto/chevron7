@@ -98,6 +98,22 @@ public enum ConversionOutputNaming {
         return outputDirectory(sourceURL: sourceURL, fallback: fallback, fileManager: fileManager)
     }
 
+    /// Whether the delivered file went to the app's own output folder because the
+    /// original's folder took no writes (an attachment opened from Mail lives in
+    /// Mail's own container), not because the advocate chose another folder.
+    public static func deliveredToFallback(outputDirectory: URL, fallback: URL, sourceURL: URL?) -> Bool {
+        func path(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
+        guard path(outputDirectory) == path(fallback) else { return false }
+        guard let sourceURL else { return true }
+        return path(sourceURL.deletingLastPathComponent()) != path(fallback)
+    }
+
+    /// Said on the done screen and in the Register for a row `deliveredToFallback`.
+    public static func fallbackNotice(folderName: String) -> String {
+        "Výstup sa uložil do priečinka „\(folderName)“, lebo do priečinka originálu sa nedá zapisovať "
+            + "(napríklad príloha otvorená z Mailu). Kópiu uložíte cez „Uložiť ako…“."
+    }
+
     public static func uniqueURL(in directory: URL,
                                  fileName: String,
                                  fileManager: FileManager = .default) -> URL {

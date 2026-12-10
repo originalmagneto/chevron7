@@ -619,21 +619,21 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     func machineFile(id: String, sourceURL: URL, targetURL: URL, attachmentURLs: [URL] = [],
                      appendClause: SigningFile.ClauseAppendFiles? = nil) -> JSONValue {
         // Java validátor vyžaduje reálny canonical path (realpath, /var → /private/var)
-        let source = EnginePaths.canonical(sourceURL).path
-        let target = EnginePaths.canonical(targetURL).path
+        let source = EnginePaths.canonicalPath(sourceURL)
+        let target = EnginePaths.canonicalPath(targetURL)
         var fields: [String: JSONValue] = [
             "id": .string(id),
             "source": .string(source),
             "target": .string(target)
         ]
         if !attachmentURLs.isEmpty {
-            fields["attachments"] = .array(attachmentURLs.map { .string(EnginePaths.canonical($0).path) })
+            fields["attachments"] = .array(attachmentURLs.map { .string(EnginePaths.canonicalPath($0)) })
         }
         if let clause = appendClause {
             fields["appendClause"] = .object([
-                "pages": .string(EnginePaths.canonical(clause.pagesURL).path),
+                "pages": .string(EnginePaths.canonicalPath(clause.pagesURL)),
                 "attachment": .object([
-                    "source": .string(EnginePaths.canonical(clause.attachmentURL).path),
+                    "source": .string(EnginePaths.canonicalPath(clause.attachmentURL)),
                     "name": .string(clause.attachmentName),
                     "mimeType": .string(clause.attachmentMimeType)
                 ])
@@ -681,12 +681,12 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
         appearance: VisibleSignatureRequest?) -> JSONValue {
         var file: [String: JSONValue] = [
             "id": .string(id),
-            "source": .string(EnginePaths.canonical(sourceURL).path),
-            "target": .string(EnginePaths.canonical(targetURL).path)
+            "source": .string(EnginePaths.canonicalPath(sourceURL)),
+            "target": .string(EnginePaths.canonicalPath(targetURL))
         ]
         if let appearance {
             file["visibleAppearance"] = .object([
-                "renderedPngPath": .string(EnginePaths.canonical(appearance.renderedPNGURL).path),
+                "renderedPngPath": .string(EnginePaths.canonicalPath(appearance.renderedPNGURL)),
                 "page": .number(Double(appearance.page)),
                 "originX": .number(appearance.originX),
                 "originY": .number(appearance.originY),

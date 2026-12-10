@@ -141,6 +141,17 @@ final class FoundationModelGateTests: XCTestCase {
         XCTAssertEqual(judge.calls, CallCountingClassifier.consecutiveTimeoutLimit,
                        "Po opakovanom vypršaní sa model v tomto behu už nepýta")
         XCTAssertEqual(counting.unsure, 6, "Každý výrez bez odpovede modelu sa započíta do hlásenia")
+        XCTAssertEqual(counting.skipped, 3, "Hlásenie odlíši výrezy, na ktoré sa model už nepýtal")
+    }
+
+    func testUnsureMessageNamesTimeoutsAndSkippedCropsApart() {
+        XCTAssertNil(DetectionPipeline.unsureModelMessage(0))
+        XCTAssertEqual(DetectionPipeline.unsureModelMessage(14, skipped: 5),
+                       "On-device model neodpovedal včas pre 9 výrezov, na ďalších 5 sa už nepýtal. "
+                       + "Tieto návrhy vychádzajú len z príkladov z kontroly a heuristík, strany skontrolujte pozorne. ")
+        XCTAssertEqual(DetectionPipeline.unsureModelMessage(2),
+                       "On-device model neodpovedal včas pre 2 výrezy. "
+                       + "Tieto návrhy vychádzajú len z príkladov z kontroly a heuristík, strany skontrolujte pozorne. ")
     }
 
     func testThrownErrorsDoNotStopTheRun() async throws {

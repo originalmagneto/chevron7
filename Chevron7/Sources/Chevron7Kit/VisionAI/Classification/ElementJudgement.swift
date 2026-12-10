@@ -25,10 +25,13 @@ public struct ElementJudgement: Sendable, Equatable {
     /// True when the bank holds an earlier review of this very crop (kNN only).
     /// That decision is final, however few examples back it.
     public var isExactMatch: Bool
+    /// Feature print distance to the nearest bank example backing the winning label
+    /// (kNN only; nil for other classifiers).
+    public var nearestDistance: Double?
 
     public init(kind: SecurityElement.Kind?, confidence: Double, margin: Double = 0,
                 descriptionSK: String = "", decidedBy: ClassifierIdentity, supportCount: Int = 0,
-                isUnsure: Bool = false, isExactMatch: Bool = false) {
+                isUnsure: Bool = false, isExactMatch: Bool = false, nearestDistance: Double? = nil) {
         self.kind = kind
         self.confidence = confidence
         self.margin = margin
@@ -37,6 +40,7 @@ public struct ElementJudgement: Sendable, Equatable {
         self.supportCount = supportCount
         self.isUnsure = isUnsure
         self.isExactMatch = isExactMatch
+        self.nearestDistance = nearestDistance
     }
 
     public static let unsure = ElementJudgement(kind: nil, confidence: 0, decidedBy: .featurePrintKNN,

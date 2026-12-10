@@ -116,6 +116,14 @@ private actor JudgementCell {
 }
 
 public struct FoundationModelClassifier: ElementClassifying {
+    /// Limit for a warm model, from 32 crops of an 8-page contract scan answered one
+    /// at a time on 2026-12-10 with a 60 s limit: median 6.4 s, 13 over the old 8 s
+    /// limit, 31 within 17 s, one at 42 s. The old 8 s limit dropped 41 % of answers
+    /// that would have come.
+    public static let defaultTimeoutSeconds = 20.0
+    /// Limit for the first crop that finds the model cold, above that slowest answer.
+    public static let defaultColdStartTimeoutSeconds = 45.0
+
     public let judge: any FoundationJudging
     public let timeoutSeconds: Double
     /// Limit for a crop that finds the model cold (`FoundationModelGate.Lease.isCold`):
@@ -124,7 +132,7 @@ public struct FoundationModelClassifier: ElementClassifying {
     /// Serializes model calls; the limit of a crop starts only once it holds the gate.
     public let gate: FoundationModelGate
 
-    public init(judge: any FoundationJudging, timeoutSeconds: Double = 8,
+    public init(judge: any FoundationJudging, timeoutSeconds: Double = FoundationModelClassifier.defaultTimeoutSeconds,
                 coldStartTimeoutSeconds: Double? = nil,
                 gate: FoundationModelGate = FoundationModelGate()) {
         self.judge = judge
@@ -133,8 +141,9 @@ public struct FoundationModelClassifier: ElementClassifying {
         self.gate = gate
     }
 
-    public static func makeIfAvailable(timeoutSeconds: Double = 8,
-                                       coldStartTimeoutSeconds: Double = 20) -> FoundationModelClassifier? {
+    public static func makeIfAvailable(timeoutSeconds: Double = defaultTimeoutSeconds,
+                                       coldStartTimeoutSeconds: Double = defaultColdStartTimeoutSeconds)
+        -> FoundationModelClassifier? {
         guard SystemLanguageModel.default.isAvailable else { return nil }
         return FoundationModelClassifier(judge: SystemFoundationJudge(), timeoutSeconds: timeoutSeconds,
                                          coldStartTimeoutSeconds: coldStartTimeoutSeconds,

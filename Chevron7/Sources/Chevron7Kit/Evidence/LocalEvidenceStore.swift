@@ -81,6 +81,9 @@ public struct EvidenceRecord: Codable, Identifiable, Sendable {
     /// The file handed to the client next to the source (the ZaKo ASiC-E, or the PDF/A on
     /// the phone route). Nil for rows written before the single client output.
     public var deliveredFileName: String?
+    /// True when the delivered file went to the app's output folder because the
+    /// original's folder took no writes (`ConversionOutputNaming.deliveredToFallback`).
+    public var deliveredToFallbackFolder: Bool?
     public var formPack: FormPackStamp?
     public var securityReview: SecurityReviewStamp?
     public var ezzkMode: AppSettings.EZZKMode?
@@ -156,6 +159,7 @@ public struct EvidenceRecord: Codable, Identifiable, Sendable {
                 securityElementCount: Int, totalPages: Int, totalSheets: Int,
                  pdfFileName: String? = nil,
                  deliveredFileName: String? = nil,
+                 deliveredToFallbackFolder: Bool? = nil,
                  formPack: FormPackStamp? = nil,
                  securityReview: SecurityReviewStamp? = nil,
                  ezzkMode: AppSettings.EZZKMode? = nil,
@@ -185,6 +189,7 @@ public struct EvidenceRecord: Codable, Identifiable, Sendable {
         self.totalSheets = totalSheets
         self.pdfFileName = pdfFileName
         self.deliveredFileName = deliveredFileName
+        self.deliveredToFallbackFolder = deliveredToFallbackFolder
         self.formPack = formPack
         self.securityReview = securityReview
         self.ezzkMode = ezzkMode
