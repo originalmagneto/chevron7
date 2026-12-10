@@ -38,9 +38,28 @@ public enum CandidateMerger {
         // Long physical binding candidates need classification, not a signature-shaped gate.
         let structuralSource = c.sources.contains(.contour) || c.sources.contains(.saliency)
         guard aspect <= (structuralSource ? 60 : maxAspect) else { return false }
+        guard !isEdgeSliver(c.box) else { return false }
         // Built-in candidates were already screened against OCR text by BuiltInVisionProvider.
         if c.sources == [.builtIn] { return true }
+        // Coloured ink is never printed text, but OCR reads a pen stroke as words:
+        // the sample listina's signature box was 82 % OCR text. Barcodes still exclude.
+        if c.sources.contains(.ink) {
+            return !exclusions.barcodeBoxes.contains { BuiltInVisionProvider.overlapFraction(c.box, $0) > exclusionOverlap }
+        }
         return !exclusions.overlapsTextOrBarcode(c.box, threshold: exclusionOverlap)
+    }
+
+    /// A box thinner than this share of the page that touches the page border.
+    public static let edgeSliverThickness = 0.01
+    static let edgeMargin = 0.01
+
+    /// Scanner shadows along the page border come out of contour detection as
+    /// slivers 4 or 5 px wide; on the sample listina they took 6 of the 12 model
+    /// calls. A cord or strip is far thicker, so only thinness at the border counts.
+    static func isEdgeSliver(_ box: NormalizedRect) -> Bool {
+        let touchesEdge = box.x < edgeMargin || box.y < edgeMargin ||
+            box.x + box.width > 1 - edgeMargin || box.y + box.height > 1 - edgeMargin
+        return touchesEdge && min(box.width, box.height) < edgeSliverThickness
     }
 
     static func union(_ a: DetectionCandidate, _ b: DetectionCandidate) -> DetectionCandidate {

@@ -64,10 +64,12 @@ public actor SystemFoundationJudge: FoundationJudging {
         physically visible in the image. Never infer an element from context, expected placement, \
         or surrounding text. A stamp is an inked impression (often round, blue or red, with text or \
         a coat of arms). A signature is handwritten cursive ink. An embossed seal is a colourless \
-        relief impression. An initial is a short handwritten mark. Binding cord is a visible physical cord or ribbon, \
-        including tricolour cord, used to bind sheets. Security tape is a visible sealing strip or \
-        attachment sticker, including printed text on that physical sticker. A wax seal is a raised \
-        blob or seal attached to paper or cord, not colourless embossing. Do not infer secure binding, \
+        relief impression pressed into the paper itself, without colour. An initial is a short \
+        handwritten mark. Binding cord is a visible physical cord or ribbon, including tricolour cord, \
+        used to bind sheets. Security tape is a visible sealing strip or attachment sticker, including \
+        printed text on that physical sticker. A wax seal is a raised blob or a round coloured seal or \
+        seal sticker (often red or green) attached to the paper or over a cord, even when its surface \
+        shows relief; it is never colourless embossing. Do not infer secure binding, \
         signature certification or authenticity; those require human inspection of the original. Printed text, logos, lines, tables \
         and photographs are not security elements. Printed or typed text, names, addresses, \
         numbers, table cells, form fields, ruled boxes and underlines are NOT security elements \

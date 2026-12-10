@@ -136,7 +136,7 @@ final class LayeredDetectionProviderTests: XCTestCase {
         let classifier = TwoStageClassifier(primary: FixedClassifier(judgement: .unsure),
                                             secondary: FixedClassifier(judgement: .unsure))
         let provider = LayeredDetectionProvider(classifier: classifier, renderTargetWidth: 380)
-        XCTAssertEqual(provider.identifier, "LayeredDetectionProvider/2 builtIn+contour+saliency kNN fm")
+        XCTAssertEqual(provider.identifier, "LayeredDetectionProvider/2 builtIn+contour+saliency+ink kNN fm")
         let noFM = LayeredDetectionProvider(extraSources: [], classifier: TwoStageClassifier(primary: FixedClassifier(judgement: .unsure), secondary: nil), renderTargetWidth: 380)
         XCTAssertEqual(noFM.identifier, "LayeredDetectionProvider/2 builtIn kNN")
     }
@@ -165,6 +165,12 @@ final class LayeredDetectionProviderTests: XCTestCase {
         let small = candidate(x: 0.6, width: 0.05, sources: [.contour])
         let ordered = LayeredDetectionProvider.prioritized([small, large, twoSources, hinted])
         XCTAssertEqual(ordered.map(\.box.x), [hinted.box.x, twoSources.box.x, large.box.x, small.box.x])
+    }
+
+    func testPrioritizedPutsInkBeforeLargerSingleSourceRegions() {
+        let contour = DetectionCandidate(pageIndex: 0, box: .init(x: 0.3, y: 0, width: 0.2, height: 0.2), sources: [.contour])
+        let paraph = DetectionCandidate(pageIndex: 0, box: .init(x: 0.04, y: 0.94, width: 0.04, height: 0.03), sources: [.ink])
+        XCTAssertEqual(LayeredDetectionProvider.prioritized([contour, paraph]).map(\.sources), [[.ink], [.contour]])
     }
 
     func testPrioritizedTieBreaksByOriginWhenOtherwiseEqual() {
