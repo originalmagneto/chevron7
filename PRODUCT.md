@@ -36,6 +36,7 @@ The site succeeds when a Mac user who needs to sign understands in seconds that 
 - Signs without a card reader: a QR code, an iPhone with Autogram v mobile and an NFC eID card.
 - For advocates: guaranteed conversion with layered on-device AI detection of security elements and mandatory human review.
 - Free and open source under EUPL-1.2.
+- Part of the LAWOSS family (https://lawoss.app): open tools for advocates, built together. Signing from LAWOSS goes through Chevron7, already in the LAWOSS alpha and kept in its stable release (owner's confirmation of 2026-12-09); drop the word "alfa" from the site once LAWOSS ships its stable version. The family band names LAWOSS and links to it, with no team grid, no company names, no mention of MCP and no promise of an integration LAWOSS has not shipped.
 
 ## Operating Context
 
@@ -46,7 +47,7 @@ The site succeeds when a Mac user who needs to sign understands in seconds that 
 
 ## Capabilities and Constraints
 
-Shipped (release v1.4.3 of 2026-10-07):
+Shipped (release v1.24.0 of 2026-12-08):
 
 - Signing: KEP, PAdES, ASiC-E, qualified timestamp, visible signature, batch signing with one full DSS validation, safe cancel.
 - Mobile signing through the Autogram v mobile app and the relay run by Slovensko.Digital; the server decrypts the document only in memory at signing and deletes it within 24 hours. A second mobile method, eIDENTITA through the Autogram Portal, needs a one-time setup on the portal (organization with API access enabled, public key, organization id); the document then stays in the person's portal history.
@@ -54,6 +55,7 @@ Shipped (release v1.4.3 of 2026-10-07):
 - Missing card driver hint: a card in the reader without its vendor driver is named and linked to the vendor's download page.
 - Safari extension for state portals: the portal decides the format; confirmation required for every request, with a card or with a phone (Autogram v mobile, or eIDENTITA for PDFs when set up). A finished portal form and several documents in one signature (one .asice) sign with a card. Signing from Safari keeps working after an automatic update.
 - Guaranteed conversion (ZaKo): 16 kinds of security elements, three-layer on-device detection (candidates, feature-print kNN plus on-device Foundation Model, human review), learning from confirmed and rejected findings, Create ML export, PDF/A-2b, clause, mandate certificate, EZZK evidence numbers.
+- Learning security element detection: each confirmed, rejected or hand-drawn finding goes to a local example bank that decides later candidates, and complete page reviews can train the advocate's own detector in the app, promoted only when it beats the current one on held-out pages. Detection and training run on the Mac's Apple silicon (Vision and Core ML with default compute units, which include the Neural Engine). Human review of every element stays mandatory.
 - EZZK: production and test environments work with the advocate's own EZZK account: the evidence number is allocated at authorization, the signed conversion record is sent to CEZZK and its processing state shows in the register. A guaranteed conversion needs a card with a mandate certificate.
 - Register: local records, status filter, search, CSV export.
 - Settings: a System Settings style sidebar with seven panes, Basic and Advanced; one-step "Pripojiť k EZZK"; EZZK modes named Skúšobný režim (lokálne), Testovacia evidencia, Ostrá evidencia.
@@ -77,11 +79,12 @@ Undecided or not yet true, and must not be claimed:
 - The hero offers only the download and the video; the source code is a quiet link in the download section, never a hero button.
 - Nothing that implies the site or app is an official state or Slovensko.Digital product.
 - The name comes from Stargate: the seventh chevron is the point of origin, where the connection comes from (Earth's is a pyramid with the sun above it). A qualified signature proves a document's origin, and Chevron7 signs locally, so the point of origin is the user's Mac. The owner wants this story in the background only (a quiet nod such as the seventh chevron locking at the moment of signing), never as the site's theme. An explicit section explaining the name was tried and rejected by the owner on 2026-09-23 as embarrassing: never explain the name on the site.
+- Chevron motif (owner's decision of 2026-12-10): the seventh-chevron nod is prominent, not hidden: seven chevrons set on a circle lock one by one as the signing happens and the seventh lights amber. The ring is an original geometric circle in the site's own materials, never the show's gate (no glyph track, no inner symbol ring, no stone or metal prop, no event horizon), and the name is still never explained.
 - Internal vocabulary may appear sparingly (chevron as a locked step, the seventh chevron as the signature itself, iris as the trusted-origin gate). Never use Stargate names, the gate ring artwork, the 39 glyph designs or any MGM property.
-- Standing preference (2026-09-22): the website is Apple-style, native like the app, executed at the craft level of apple.com (macOS and Pro app pages), Things (Cultured Code) and Raycast. The owner chose this over the bolder rolled directions.
+- Standing preference (owner's decision of 2026-12-10, replacing the LAWOSS-sister look of 2026-12-09, which the owner rejected on seeing it): the website is related to LAWOSS but never identical to it. It must feel like the website of a native Mac desktop app, with its own layout, hero and copy, rich orchestrated motion and small delights. Family ties stay in voice and detail (type, warm ink, button shape, craft level, the family band); the LAWOSS ground, painted landscape, tilted illustrated panel, card grid and section grammar are not borrowed. The owner delegated every design decision for this redesign and reviews only the finished local preview.
 - New icon: original, inspired by the seventh symbol but not copying it: a lit, locked chevron with the point of origin above its apex, in the macOS 27 icon style. Never the literal pyramid-and-sun glyph.
 - App icon: the current `Chevron7/Assets/AppIcon.iconset` is an Autogram-era render whose badge still carries the letter A. The owner wants a new original Chevron7 icon designed as part of the website's visual world (later adopted by the app); see the new icon line above. The README hero and diagrams in `docs/diagrams/` predate this site and are not binding.
-- Owner-named failures: the site must not look like a state or government portal, must not read as a generic SaaS or AI landing page, and must not feel dry, papery or like a law firm.
+- Owner-named failures: the site must not look like a state or government portal, must not read as a generic SaaS or AI landing page, must not feel dry, papery or like a law firm, and must not look like LAWOSS with the logo swapped.
 - Voluntary support: Buy Me a Coffee at `buymeacoffee.com/chevron7`.
 - Text rule: no em dashes anywhere; use hyphens, colons or parentheses.
 

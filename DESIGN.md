@@ -1,238 +1,275 @@
 ---
 name: Chevron7 website
-description: The public homepage of Chevron7 (qualified electronic signatures, native on the Mac), set in one amber light on a midnight ground.
+description: The public homepage of Chevron7 (qualified electronic signatures, native on the Mac), drawn as a midnight Mac desktop holding the app's own windows, with one white document sheet and one amber light.
 colors:
-  ink-0: "#0a0b1a"
-  line: "rgb(214 219 229 / 0.14)"
-  line-strong: "rgb(214 219 229 / 0.32)"
-  text-0: "#f5f5f7"
-  text-1: "#d6dbe5"
-  text-2: "#bec8dc"
-  text-3: "#8d97ab"
-  white-hot: "#ffffff"
-  pip-dim: "#6b7080"
-  rule-grey: "#777c94"
+  desk: "#131c3a"
+  desk-top: "#0d1530"
+  desk-low: "#16213f"
+  win: "#1e1e1e"
+  win-2: "#292929"
+  win-line: "rgb(255 255 255 / 0.1)"
+  sheet: "#fefefe"
+  sheet-ink: "#111522"
+  sheet-ink-2: "#454c61"
+  sheet-line: "#c9cedb"
+  ink: "#f1ece2"
+  ink-2: "#c2cbe2"
+  ink-3: "#9aa7cb"
+  line: "rgb(214 224 255 / 0.12)"
+  line-2: "rgb(214 224 255 / 0.22)"
   amber: "#ffb23e"
   amber-hot: "#ffd27a"
+  signed: "#4cd964"
 typography:
   display:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Atkinson Hyperlegible Next', 'Segoe UI', sans-serif"
-    fontSize: "clamp(48px, 7.3vw, 96px)"
-    fontWeight: 700
-    lineHeight: 0.98
-    letterSpacing: "-0.035em"
-  headline:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Atkinson Hyperlegible Next', 'Segoe UI', sans-serif"
-    fontSize: "clamp(38px, 4.9vw, 76px)"
-    fontWeight: 700
-    lineHeight: 1.04
-    letterSpacing: "-0.025em"
-  lead:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Atkinson Hyperlegible Next', 'Segoe UI', sans-serif"
-    fontSize: "clamp(18px, 1.5vw, 23px)"
-    fontWeight: 400
-    lineHeight: 1.45
+    fontFamily: "'Mona Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    fontSize: "clamp(30px, 4.5vw, 68px)"
+    fontWeight: 640
+    lineHeight: 1
+    letterSpacing: "-0.04em"
   title:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Atkinson Hyperlegible Next', 'Segoe UI', sans-serif"
-    fontSize: "19px"
-    fontWeight: 700
-    letterSpacing: "-0.01em"
+    fontFamily: "'Mona Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    fontSize: "clamp(30px, 3.6vw, 48px)"
+    fontWeight: 620
+    lineHeight: 1.06
+    letterSpacing: "-0.035em"
+  sub:
+    fontFamily: "'Mona Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    fontSize: "22px"
+    fontWeight: 600
+    lineHeight: 1.2
+    letterSpacing: "-0.02em"
   body:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Atkinson Hyperlegible Next', 'Segoe UI', sans-serif"
-    fontSize: "16px"
+    fontFamily: "'Mona Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    fontSize: "17px"
     fontWeight: 400
     lineHeight: 1.55
-  label:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Atkinson Hyperlegible Next', 'Segoe UI', sans-serif"
+  small:
+    fontFamily: "'Mona Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
     fontSize: "14px"
     fontWeight: 400
-    lineHeight: 1.45
+    lineHeight: 1.5
+  micro:
+    fontFamily: "'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace"
+    fontSize: "12px"
+    fontWeight: 400
+    fontFeature: "'tnum'"
 rounded:
+  win: "14px"
+  btn: "11px"
+  btn-small: "8px"
+  step: "12px"
+  band: "20px"
+  menu-item: "6px"
   pill: "999px"
-  focus: "6px"
-  track: "3px"
 spacing:
-  gutter: "clamp(20px, 6.38vw, 98px)"
-  section: "clamp(96px, 12vw, 184px)"
-  container: "1360px"
+  gutter: "clamp(18px, 4vw, 56px)"
+  section: "clamp(88px, 10vw, 136px)"
+  menubar: "44px"
+  container: "1200px"
+  measure: "34em"
 components:
-  button-primary:
-    backgroundColor: "{colors.text-0}"
-    textColor: "{colors.ink-0}"
-    rounded: "{rounded.pill}"
-    padding: "0 26px"
-    height: "52px"
-  button-primary-hover:
-    backgroundColor: "{colors.white-hot}"
-    textColor: "{colors.ink-0}"
-  button-outline:
+  button-ink:
+    backgroundColor: "{colors.sheet-ink}"
+    textColor: "#fbf8f2"
+    rounded: "{rounded.btn}"
+    padding: "0 22px"
+    height: "46px"
+  button-ink-hover:
+    backgroundColor: "#1d2440"
+  button-line:
     backgroundColor: "transparent"
-    textColor: "{colors.text-0}"
+    textColor: "{colors.sheet-ink}"
+    rounded: "{rounded.btn}"
+    padding: "0 22px"
+    height: "46px"
+  button-light:
+    backgroundColor: "linear-gradient(180deg, #fbf8f2, #dcd5c8)"
+    textColor: "{colors.sheet-ink}"
+    rounded: "{rounded.btn}"
+    padding: "0 22px"
+    height: "46px"
+  button-ghost:
+    backgroundColor: "rgb(214 224 255 / 0.05)"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.btn}"
+    padding: "0 22px"
+    height: "46px"
+  button-small:
+    rounded: "{rounded.btn-small}"
+    padding: "0 12px"
+    height: "30px"
+  window:
+    backgroundColor: "{colors.win}"
+    rounded: "{rounded.win}"
+  tag:
+    backgroundColor: "transparent"
+    textColor: "{colors.ink-2}"
     rounded: "{rounded.pill}"
-    padding: "0 26px"
-    height: "52px"
-  nav-cta:
-    backgroundColor: "{colors.text-0}"
-    textColor: "{colors.ink-0}"
-    rounded: "{rounded.pill}"
-    padding: "0 16px"
+    padding: "0 8px"
+    height: "20px"
+  menubar:
+    backgroundColor: "rgb(13 20 44 / 0.88)"
+    textColor: "{colors.ink}"
+    typography: "{typography.chrome}"
+    height: "{spacing.menubar}"
+  tab-selected:
+    backgroundColor: "rgb(214 224 255 / 0.16)"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.btn-small}"
     height: "34px"
-  nav-link:
-    textColor: "{colors.text-1}"
-  nav-link-hover:
-    textColor: "{colors.text-0}"
 ---
 
 # Design System: Chevron7 website
 
-Scope: this file describes the visual system of the public website only (the Astro site in `website/`, Slovak homepage and its English mirror). The macOS app's own SwiftUI interface (Liquid Glass, `DesignSystem.swift`) is documented in `CLAUDE.md` / `AGENTS.md`, not here.
-
 ## Overview
 
-**Creative North Star: "The Moment the Seventh Chevron Locks"**
+**Creative North Star: "Plocha" (the desktop)**
 
-The site is a dark room lit by one lamp. A near-black midnight ground carries cool white type at very large sizes, and the only warm light on the page comes from the lit seventh chevron and the glass app icon, which casts amber down onto a real app window. The product is shown as itself: real captures from the app (DEMO mode, labeled), never an illustrated interface.
+The page is a Mac desktop. A midnight blue ground with fine grain holds the app's own windows, each a real capture from Chevron7, framed only by a rounded corner, a hairline and a macOS shadow. The windows are the darkest objects on the page; the desktop is visibly lighter than they are, so every window reads as standing on it. Inside the first window one white document sheet replaces the capture's document area and carries the page's message: the visitor reads the headline as the document being signed.
 
-Density is low and the pace is Apple-product-page slow: one idea per section, big bold headlines, short leads, then a real screen. Structure comes from hairlines, short grey rules and changes of ground, not boxes. There are no cards and no feature grid of icons; text sits directly on the ground. The one tinted, rounded surface is the media stage: the panel a gallery gives each real app recording or capture (see The Media Stage Rule).
+Light is scarce. The only large light surface is the document sheet (and the light install window at the end, which is a different kind of window on purpose). Amber is not a brand fill but light: the seventh chevron, the focus ring, the selection, the hover edge of a ghost button. Green belongs only to the app's own signed state. Glass exists only where macOS has it: the menu bar and its dropped menu.
 
-Motion tells a single story. On load seven chevrons on an arc over the glass icon engage one by one, alternating sides from the outside in: each slides in, lands with a small overshoot, flashes amber and settles to white; the seventh locks at the top and keeps the amber, then the icon ignites and its light lands on the window. Scrolling lifts and flattens the window, headlines rise into place, galleries glide in, icons trace themselves, the flow diagrams send packets along their chains, and the relay's time track fills and drains. The default state is always the final, fully visible one.
+The site never pretends web-made parts are the app. Anything drawn by the website over or beside a capture (the sheet, the signed banner, the stamp, the install window) wears a small "ukážka" tag.
 
 **Key Characteristics:**
-- Midnight ground, cool white type in four quiet steps, one amber light source.
-- Seven chevron pips as the one recurring mark; the seventh is always the lit one.
-- Real app windows as the product imagery, lifted by soft drop shadows.
-- Pill buttons in a white-primary / hairline-outline pair.
-- Hairline dividers and short grey rules instead of cards; chapters change the ground (Midnight and Deep Indigo alternate).
-- Real app recordings play in horizontal galleries of large media stages, one control pill each.
-- Motion that lands on the locked state and is skipped entirely under reduced motion.
+- Midnight desktop ground (#131c3a family) with fine overlay grain, lighter than the app's near-black windows.
+- Real app captures in window frames; the frame rounds and lifts, it never restyles.
+- One white sheet per window as the only large light surface; dark ink buttons live on it.
+- Amber as light only; green only as the signed state.
+- Three faces with fixed jobs: Mona Sans for copy, the system UI face for chrome and file names, Geist Mono for times and evidence numbers.
+- Menu-bar navigation with a live clock, as a Mac menu bar.
 
 ## Colors
 
-A cold, nearly monochrome midnight palette with a single warm accent that behaves like light rather than paint.
-
-The direction contract named a ground of #070A14 to #0B1020 and a warm white of #F5F3EE; the build shipped a slightly bluer ground (ink-0) and Apple's cooler white (text-0). The shipped values are the system. The stylesheet also defines #0e1122 and a deep amber (#c77a12) that no rule uses; they are not tokens.
+A cool midnight desktop, neutral grey windows, one white sheet, warm ivory ink, and a single amber light.
 
 ### Primary
-- **Seventh-Chevron Amber** (amber): the one light source. Used only for the lit seventh pip, the keyboard focus ring, text selection, the support link hover, and as the tint of glow filters (window underglow, pip halo). It never fills a button or a section.
-- **Filament** (amber-hot): the small dot above the seventh chevron, the hottest point of the light.
+- **Seventh Chevron Amber** (`amber`): light, never fill. The seventh chevron of the ring, at its top, with its dot (a soft amber drop shadow), lit only while the sheet is signed, the 2px focus outline, text selection, `accent-color` and `caret-color`, and the hover edge and tint of ghost buttons. `amber-hot` is its brighter core where a glow needs a centre.
+
+### Secondary
+- **Signed Green** (`signed`): only where the app itself reports a valid signature: the signed banner over the hero sheet, the confirmed state in the ZaKo review. Never a decorative or success colour for web parts.
 
 ### Neutral
-- **Deep Indigo** (ink-2, #151839): the lifted chapter ground (privacy and download chapters) and the media stage.
-- **Night Floor** (#07081a): the footer ground, one step below Midnight.
-- **Midnight** (ink-0): page ground, `theme-color`, nav glass base, and the halo ring that cuts stage dots out of their rule. The hero's faint radial lift is a one-off gradient on this ground, not a separate token.
-- **Signal White** (text-0): headlines, titles, primary pill fill, emphasized inline text.
-- **Mist** (text-1): nav links, the privacy statement, the active language.
-- **Haze** (text-2): section leads, sublines, secondary links.
-- **Dusk Grey** (text-3): body copy under titles, notes, spec line, captions, footer.
-- **Pure White** (white-hot): hover state of the white pill only.
-- **Unlit Chevron** (pip-dim): stroke of the six unlit pips and the Zarucena konverzia stage dots.
-- **Rule Grey** (rule-grey): the short 40px bar above column titles.
-- **Hairline** (line) and **Strong Hairline** (line-strong): dividers, footer rule, outline pill border, stage rule.
+- **Midnight Desk** (`desk`, `desk-top`, `desk-low`): the page ground, darkest under the menu bar (`desk-top`) and settling into an even midnight lower down (`desk-low`), under a fixed fractal-noise grain at 0.22 opacity in overlay blend.
+- **Window Grey** (`win`, `win-2`): the app window fill, sampled from the captures; also the fill of in-window panels such as the "stays on the Mac" steps. `win-line` is the window's inner hairline.
+- **Document White** (`sheet`) with **Sheet Ink** (`sheet-ink`, `sheet-ink-2`) and **Sheet Rule** (`sheet-line`): everything printed on the document sheet, including its buttons and signature line.
+- **Ivory Ink** (`ink`): headings and primary text on the desktop. **Blue Mist** (`ink-2`) for leads and body, **Dusk** (`ink-3`) for fine print, counts and the inactive language link. All three are tinted toward the desktop blue.
+- **Desk Hairlines** (`line`, `line-2`): separators, tab-strip outline, ghost button border, footer top edge.
 
 ### Named Rules
-**The One Light Rule.** Amber is light, not a brand fill. It appears only where the seventh chevron or its glow lands, plus focus and selection. A second accent hue, or amber on a button or background, breaks the world.
+**The Darkest Object Rule.** A window is always darker than the desktop it stands on. Never lighten a window fill to the ground's value or darken the ground below `desk-top`.
 
-**The Quiet Steps Rule.** Hierarchy among text is carried by the four white steps (text-0 to text-3), never by color.
+**The One Light Rule.** Amber marks light (the seventh chevron, focus, selection, a hover edge). It never fills a button, a card or a heading.
+
+**The Signed Green Rule.** Green appears only as the app's own signed state.
 
 ## Typography
 
-**Display Font:** the Apple system grotesque (SF Pro Display / SF Pro Text via `-apple-system`), with self-hosted Atkinson Hyperlegible Next (400, 500, 700) as the fallback for non-Apple platforms, then Segoe UI.
-**Body Font:** the same stack.
+**Display and Body Font:** Mona Sans (variable 200 to 900, self-hosted, with ui-sans-serif and -apple-system fallbacks)
+**Chrome Font:** the system UI face (-apple-system, SF Pro Text)
+**Mono Font:** Geist Mono (variable, self-hosted)
 
-**Character:** one grotesque family at all sizes, bold and tightly tracked at display sizes, plain at reading sizes. The contrast comes from size and weight, not from a second family.
+**Character:** Mona Sans carries everything the page says, set tight and heavy at display sizes; the system face appears only where macOS itself would speak (menu bar, tab strip, window titles, file names, the signed banner), which keeps the desktop believable; Geist Mono with tabular figures appears only for times, counts and evidence numbers.
 
 ### Hierarchy
-- **Display** (700, up to 96px, 0.98, -0.035em): the one statement per page ("Dokumenty ostávajú na vašom Macu."). The hero headline is its own comp-measured instance (700, 4.883cqw on 5.208cqw, -0.02em, about 75px at 1536 wide).
-- **Headline** (700, clamp(38px, 4.9vw, 76px), 1.04, -0.025em): section titles, max about 16ch, balanced wrap. Sub-headlines step down through clamp(36px, 3.9vw, 60px), clamp(30px, 3.2vw, 48px) and clamp(28px, 2.8vw, 40px).
-- **Lead** (400, clamp(18px, 1.5vw, 23px), 1.45, Haze): one short paragraph under a headline, max about 40ch.
-- **Title** (700, 19px, -0.01em; larger steps at clamp(21px, 1.8vw, 26px) and clamp(22px, 1.9vw, 28px)): feature, step and stage titles.
-- **Body** (400, 15 to 17px, 1.5 to 1.6, Dusk Grey): copy under titles, max 34 to 52ch.
-- **Label** (400, 13 to 14px, 1.4 to 1.55, Dusk Grey): notes, captions, spec line, footer credits.
-
-Weights in use: 400, 500 (brand wordmark), 600 (buttons, privacy statement, small headings), 700 (all headings).
+The page uses six sizes and no others. The signed bar drawn inside the hero capture is the one exception: it scales with the capture.
+- **Display** (640, clamp(30px, 4.5vw, 68px), line-height 1, -0.04em): the h1 printed on the hero's document sheet, max 13.5ch, balanced.
+- **Title** (620, clamp(30px, 3.6vw, 48px), -0.035em): the one h2 of each section, max 24ch, balanced.
+- **Sub** (600, 22px): h3 titles inside a section, panel titles, the LAWOSS row.
+- **Body** (400, 17px, 1.55): leads and running copy, in `ink-2`, held to the one measure of 34em.
+- **Small** (14px): fine notes in `ink-3`, captions under the hero, table heads, chrome, buttons' secondary text.
+- **Micro** (12px): tags, the stamp's time in Geist Mono with tabular figures, the signature line's label.
 
 ### Named Rules
-**The Size Not Style Rule.** Emphasis is size, weight and white step. Tracking tightens with size, from -0.01em at 19px titles to -0.035em at display; body, leads and labels stay at normal tracking and in sentence case.
+**The Three Voices Rule.** Copy is Mona Sans, chrome is the system face, numbers that are evidence are Geist Mono. A face never takes another's job: no system face for a headline, no mono for prose.
 
 ## Layout
 
-Two layout regimes share one gutter (clamp(20px, 6.38vw, 98px)).
+Sections stack down one continuous desktop, each padded `section` at the top and `gutter` at the sides, with content in a 1200px container. Every section has one h2, and every h2 starts on the same left edge. Text is held to one measure, 34em.
 
-The first viewport (nav, hero, the three "Kartou / Mobilom / V Safari" columns) is measured from the approved comp: absolutely placed elements in container-query units against a 1536-wide stage (aspect ratio 1536 / 852). Below a 760px container it becomes a single column in the same order: headline, subline, pills, spec line, icon, window, pips.
+The hero is the exception. Below the fixed 44px menu bar the ring of seven stands centred on the desktop with the glowing app icon in its centre; under it one frontal window, never wider than one screen can hold together with the ring. The document sheet is positioned exactly over the capture's document area by percentages, so it scales with the capture. Below 1100px the sheet stacks below the window's title bar instead of covering the capture. The hero offers one action, the download.
 
-Everything after the hero is fluid: each section has top padding clamp(96px, 12vw, 184px) and no bottom padding, content sits in a 1360px centered container, and splits use asymmetric fractional grids (8 : 3.4, 6 : 5, 5 : 7, 7 : 5) that collapse to one column between 900 and 1000px. Some sections center their heading block; most align left. Screens, not text blocks, take the wider column.
+Content uses two layouts and no third:
+- **Split:** the h2 and its lead on top, then twelve columns at 900px and up: text in columns 1 to 5, one window in columns 6 to 12, both top-aligned. One column below 900px, text first.
+- **Stage:** the h2 and its lead, then one object across the container: the privacy ledger, or the pair of portal panels (the rendered form wide enough to read, the PDF request beside it at about half its width).
+
+A capture that cannot be read at the split's 690px is replaced by a crop of the same capture that can, with a sidecar naming its source. On phones a whole window that would be unreadable is shown enlarged and cut to the part that carries the point (`win__pan`).
+
+**Pinned sequences.** The three ways to sign and the three steps of the learning loop are sequences of three panels. In a window at least 900px wide and tall enough, with motion allowed, the block holds its place while the reader scrolls, its panels pass sideways one by one, resting on each, and the page moves on after the last; the three-segment switch above shows the place and jumps to a panel. When the block does not fit with its heading, it is held with the heading above the window's top. On phones, in short windows, under reduced motion and without JavaScript the panels stack and are fully readable. Nothing scrolls sideways at any width.
 
 ## Elevation & Depth
 
-No box shadows are used for elevation and nothing is raised. Depth is light: raster light plates (the icon's amber glow, a glow and a screen-blended rim under the hero window), soft drop-shadow filters on real app captures, a faint radial lift in the hero ground, and the nav's glass, which fades in over the first 140px of scroll.
+Depth is the macOS window model and nothing else. Windows carry a layered shadow plus a 1px black outline and an inner top highlight; everything on the desktop that is not a window is flat. Every window is an active window: none is dimmed or set back.
 
 ### Shadow Vocabulary
-- **Capture lift** (`filter: drop-shadow(0 28px 44px rgb(0 0 0 / 0.5)) drop-shadow(0 4px 10px rgb(0 0 0 / 0.35))`): every real app screenshot below the hero.
-- **Hero window** (`filter: drop-shadow(0 2.4cqw 3.2cqw rgb(0 0 0 / 0.55)) drop-shadow(0 1.6cqw 4cqw rgb(255 178 62 / 0.12))`): the tilted window under the icon; the amber term is the light landing.
-- **Pip halo** (`filter: drop-shadow(0 0.1cqw 0.45cqw rgb(255 178 62 / 0.75))`): the lit seventh chevron only.
-- **Nav glass** (`background: rgb(10 11 26 / 0.72); backdrop-filter: saturate(1.6) blur(18px)`, 1px bottom hairline at 0.08 alpha): the fixed header once scrolled.
+- **Active window** (`0 0 0 1px rgb(0 0 0 / 0.55), 0 2px 6px rgb(4 8 24 / 0.35), 0 28px 48px -12px rgb(4 8 24 / 0.55), 0 70px 120px -30px rgb(4 8 24 / 0.7)`): every window and the install window.
+- **Window edge** (`inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.16)`): drawn over the capture as an overlay, never into it.
+- **Menu bar** (`inset 0 -1px 0 rgb(214 224 255 / 0.12), 0 10px 30px -18px rgb(4 8 24 / 0.9)` over `blur(22px) saturate(1.6)`): the only glass.
 
 ### Named Rules
-**The Media Stage Rule.** A gallery tile is a Deep Indigo stage (radius 28px, 20px on phones, a faint white lift at the top, 1px hairline ring) whose top is exactly one real app recording or capture, whole window, edge to edge, and whose bottom is a free band of 76px (56px on phones). The band carries the gallery's control pill (progress dots plus pause, Midnight glass). Nothing else may sit in a tinted or rounded box: text, lists and buttons stay on the ground.
-
-**The Light Not Lift Rule.** Only real app captures and the lit chevron cast anything. Text and layout blocks stay flat on the ground.
+**The Window-Only Shadow Rule.** Only windows, menus and the buttons that sit on them cast shadows. Copy, tags and section blocks on the desktop stay flat.
 
 ## Shapes
 
-Square by default. The only rounded forms are the full pill (999px) for every button and control pill, the 28px media stage (20px on phones), the 12px icon tile, the 6px radius of the focus ring, the 3px track, and circular dots and arrow buttons. Lines are 1px hairlines; the short column rule is a 40 by 3px bar (2px on phones). The chevron itself (an open "^" with round caps and joins, stroke 2.6 on a 20 by 16 box) is the signature silhouette.
+Corners follow macOS: windows 14px (the hero window scales clamp(10px, 1.1vw, 16px)), buttons 11px, small buttons and tabs 8px, in-window step cards 12px, the on-device band 16px, menu items 6px. Tags are full pills with a 1px currentColor border. The seven chevrons are open strokes (2.4 width, round caps and joins), never filled. Outside steps (what leaves the Mac) are drawn with a dashed 1px border; inside steps are solid window panels.
 
 ## Components
 
 ### Buttons
-Confident and quiet: a white pill leads, a hairline pill follows.
-- **Shape:** full pill (999px).
-- **Primary:** Signal White fill, Midnight text, weight 600, 52px tall with 26px side padding (48px on phones, comp-scaled in the hero).
-- **Hover / Focus:** primary brightens to Pure White; outline gains a 0.6 alpha border and a 0.06 alpha fill; 200ms on the shared ease-out; active scales to 0.98; focus is the global 2px amber ring at 3px offset.
-- **Outline:** transparent with a 1px Strong Hairline border and Signal White text; the GitHub variant carries the GitHub mark at 18 to 20px.
+- **Shape:** gently rounded (11px), 46px tall, 22px side padding, 16px Mona Sans at 560.
+- **Ink (on the sheet):** `sheet-ink` fill with ivory text, inner top highlight and a soft dark drop; hover lifts 1px to #1d2440 with a deeper drop.
+- **Line (on the sheet):** transparent with a `sheet-line` border; hover darkens the border to `sheet-ink`.
+- **Light (on the desktop):** warm white gradient (#fbf8f2 to #dcd5c8) with dark ink, inner highlight and a long dark drop; hover lifts 1px. The primary action on the desktop (menu-bar "Stiahnuť", the download button at 54px).
+- **Ghost (on the desktop):** faint blue tint with a `line-2` border; hover turns the border and tint amber.
+- **All:** press scales to 0.97; easing `cubic-bezier(0.22, 1, 0.36, 1)` over 0.25s.
 
-### Navigation
-- A 2px white bar slides under the link of the section in view.
-- Fixed, transparent over the hero, turning to Midnight glass as the page scrolls. Brand is the icon plus the wordmark at weight 500. Links in Mist, brightening to Signal White (160ms). Language switch in Dusk Grey with the current language in Mist. A small white pill CTA sits at the right. On phones the links hide and only brand, language and the CTA remain. A skip link appears as a white pill on focus.
+### Tags ("ukážka")
+- **Style:** 20px pill, 1px currentColor border, 12px Mona Sans at 500. Floating variant sits top right of a window on a dark translucent fill; sheet variant uses `sheet-ink-2`.
+- **Use:** on every part the website draws itself. It is a disclosure, not a label.
 
-### Chevron dial (signature)
-Seven chevrons (the open "^", pointing outward) on an arc over the hero icon, at 0 and plus or minus 25, 50 and 75 degrees from the top. They engage in the order 75, -75, 50, -50, 25, -25, 0 at 420ms intervals: slide in 46px, overshoot 5px, flash amber, settle. Six settle to Mist; the seventh keeps Amber with a Filament dot and a glow. No ring, no glyphs, no other gate imagery. A one-line caption under the window fades in once the seventh locks.
+### Windows
+- **Style:** `win` fill, 14px corners, active window shadow, edge overlay; holds a real capture at full width. Overlays drawn by the site (QR code, cover over a capture's banner) are positioned by percentage over the capture.
 
-### Flow diagram
-Three real signing routes (card, phone, Safari) behind a segmented switch whose white thumb slides between them. Five steps each: a 72px Deep Indigo circle with a 30px line icon, a bold 17px label and a 15px Dusk Grey line. Hairline connectors draw in, icons trace themselves, and a white packet crosses the chain three times, pinging each node as it arrives; hover replays it. Vertical on phones.
+### Navigation (menu bar)
+- **Style:** fixed 44px bar of dark glass, system face at 14px: app icon and bold name, section links as menu items (6px radius, hover tint), SK/EN switch, a live clock in tabular figures, and the light download button.
+- **Mobile:** links collapse into a details menu that drops as a menu-bar menu does (12px radius, dark glass, 1px ring).
 
-### Way diagram
-The three signing paths under the hero (Kartou, Mobilom, V Safari), drawn in the flow diagram's language on a 330 by 150 grid: three 52-unit Deep Indigo nodes with traced 24px line icons, 2px connectors that stop 5 units short of each node (never through an icon), Haze labels under the nodes and a Signal White label and ring on the last one, the signed document. In view it plays once: nodes arrive, connectors draw, a white packet crosses each connector, the signed document traces itself and rings. Hover replays it. No box around it; the drawing sits on the ground at the measure of the body text.
+### Three-segment switch
+- **Style:** a segmented strip on a dark inset (11px outer, 3px padding), at most 420px wide, three equal segments on one row down to 360px, in the system face; the selected segment takes a light tint and inner highlight.
+- **Use:** always three segments. In the conversion steps it switches panels with a 200ms fade; in a pinned sequence it shows the current panel and jumps to one. Without JavaScript it is hidden and every panel is shown in order with its own heading.
 
-### Conversion figure
-Beside the guaranteed conversion intro: a hairline Mac with a paper original inside (text lines, the cord with its seal, a signature, a stamp), a soft white scan that passes down the page, corner brackets that close around each security element as the scan reaches it, and outside the Mac a dim cloud whose dashed line stops at a cross. It carries the on-device AI promise visually; the promise itself is a ruled title on the ground next to it, never a tinted box. Plays once in view, replays on hover, stands finished without motion. Monochrome: amber stays with the seventh chevron.
+### Ring of seven
+Seven open chevrons on a circle, apex outward, the seventh at the top with a dot above it. Our own geometry: no track, no inner ring, no symbols, and it never turns. In the hero the looping app icon sits in its centre, screen-blended onto the desktop. Six chevrons lock clockwise as the page arrives; the seventh, the icon's light and the signed bar wait until the stamp lands, and they follow the stamp when it is dragged off the line and returned. Without JavaScript or with reduced motion the complete signed state is shown: the icon's poster and the seventh lit. The ring appears exactly twice: in the hero and, small and closed, above the download title. It is decorative and hidden from assistive technology.
 
-### Real capture (Shot)
-A responsive app screenshot (1x and 2x WebP) with the capture lift, no frame, no border, no device mockup around it.
+### Ledger
+The privacy section is one table: what it is about, what stays on the Mac, what goes out. A dark inset panel with hairline rows; the "goes out" column stands behind a dashed edge. Under 900px each row becomes a card with the two labels above their values.
 
-### Ruled column title
-A title preceded by the 40 by 3px Rule Grey bar, with a Haze sub-line and Dusk Grey body. Used for the three signing paths.
+### On-device band
+In the advocate section, a tinted band with a line drawing (a paper original inside a Mac with its cord and seal, signature and stamp bracketed, and a dashed line toward a cloud stopped by a cross) beside the promise that the scan goes to no server and no cloud.
 
-### Media gallery
-A horizontal, snapping row of media stages (76% of the viewport up to 1040px, 86% on phones) with the next stage peeking at the right. The current stage plays: a recording runs to its end, a still capture holds for 6 to 7 seconds, then the gallery advances. On phones a still may use a phone crop of the same capture (for example the document stacked over its findings panel). Non-current stages sit at half opacity. The control pill rides in the current stage's bottom band: dots that stretch and fill white with progress, and a round pause/play button. Circular arrow buttons sit at the right, level with the captions. Captions sit under the stage: a bold Signal White lead-in sentence followed by Dusk Grey body in one 17px paragraph; numbers live in the sentence, never in chips. Nothing moves when the gallery is off screen, paused or under reduced motion.
+### Document sheet and stamp (signature)
+The hero sheet is white with `sheet-ink` type, the h1, lead, one ink button, and a signature line at bottom right. The draggable stamp rests on that line: a 1.5px stamp-blue (#2443a3) outline at 9px radius, tilted -2deg, bold "Podpísané" with the time in Geist Mono; held, it straightens and lifts; released away from the line, it returns home over 0.45s. On landing, the green signed banner appears over the window.
 
-### Stage line
-Five stages as plain columns (Signal White title, Dusk Grey body) with no rule or dots; the order carries the sequence. Becomes two columns, then one, on narrow screens.
-
-### Time track
-A 3px rounded track (text-1 at 0.12 alpha) whose soft white fill empties from the left as it scrolls into view, with small labels below. Shows the relay copy's life on the phone path.
+### Install window
+A light grey window (#e9ebf2 to #d8dbe6) in the system face showing the drag of the app icon onto the Applications folder, with an arrow between them; the icon can be dragged, or activated from the keyboard, to start the download, and a visible line under the window says so. Its lightness marks it as a different kind of window (Finder, not Chevron7).
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep amber for the lit seventh chevron, its glow, focus and selection (The One Light Rule).
-- **Do** show the product through real app captures from DEMO mode, lifted with the capture drop shadow.
-- **Do** pair a white pill with a hairline pill for calls to action, white first.
-- **Do** separate content with 1px hairlines and the short 40 by 3px grey rule.
-- **Do** make the final, locked state the default and add motion only under the `.motion` class, so reduced motion shows the finished page.
-- **Do** use the four white steps for hierarchy: Signal White titles, Haze leads, Dusk Grey body.
+- **Do** put the product in real captures inside window frames, and draw web-made parts over them only where marked "ukážka".
+- **Do** keep every window darker than the desktop and give it the active window shadow.
+- **Do** use amber only as light: the seventh chevron, focus (2px outline, 3px offset), selection, a ghost button's hover edge.
+- **Do** set window chrome, menu items and file names in the system UI face, and times and evidence numbers in Geist Mono with tabular figures.
+- **Do** use only the split and the stage layouts, six type sizes and the one 34em measure.
+- **Do** keep headings present from the first frame: a reveal only settles a whole section once (opacity 0.6 to 1, 12px lift, 0.4s), it never hides text.
 
 ### Don't:
-- **Don't** add a second accent color or fill buttons and backgrounds with amber. The one exception is Buy Me a Coffee's own yellow button in the download chapter, shown unchanged as a third-party mark.
-- **Don't** put text, lists or buttons in cards, tinted panels or bordered boxes; the ground carries them. The media stage exists only to hold a real recording or capture.
-- **Don't** replace real captures with illustrated or invented app interfaces.
-- **Don't** use more or fewer than seven chevrons, or light any chevron other than the seventh.
+- **Don't** split the hero into copy left and product right, put a headline over a window, scatter floating crop cards, or build a numbered feature grid.
+- **Don't** add glass anywhere but the menu bar and its menu.
+- **Don't** use green for anything but the app's signed state, or amber as a fill.
+- **Don't** add a second large light surface on the desktop beyond the document sheet and the install window.
+- **Don't** restyle or recolour the inside of a capture; the frame rounds and lifts it only. A crop must come from a real capture and carry a sidecar naming it.
+- **Don't** dim a window, add a second tag to one object, or add a fourth segment to a switch.
+- **Don't** give the ring a track, symbols or rotation, and never explain the name.
+- **Don't** use em dashes in any copy.
