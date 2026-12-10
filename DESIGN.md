@@ -21,46 +21,37 @@ colors:
   amber-hot: "#ffd27a"
   signed: "#4cd964"
 typography:
-  sheet-display:
+  display:
     fontFamily: "'Mona Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    fontSize: "clamp(30px, 4.9vw, 80px)"
+    fontSize: "clamp(30px, 4.5vw, 68px)"
     fontWeight: 640
     lineHeight: 1
     letterSpacing: "-0.04em"
-  headline:
-    fontFamily: "'Mona Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    fontSize: "clamp(34px, 5vw, 66px)"
-    fontWeight: 620
-    lineHeight: 1.03
-    letterSpacing: "-0.038em"
   title:
     fontFamily: "'Mona Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    fontSize: "clamp(22px, 2.3vw, 30px)"
-    fontWeight: 600
-    lineHeight: 1.15
-    letterSpacing: "-0.025em"
-  lead:
+    fontSize: "clamp(30px, 3.6vw, 48px)"
+    fontWeight: 620
+    lineHeight: 1.06
+    letterSpacing: "-0.035em"
+  sub:
     fontFamily: "'Mona Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    fontSize: "clamp(17px, 1.45vw, 20px)"
-    fontWeight: 400
-    lineHeight: 1.5
+    fontSize: "22px"
+    fontWeight: 600
+    lineHeight: 1.2
+    letterSpacing: "-0.02em"
   body:
     fontFamily: "'Mona Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
     fontSize: "17px"
     fontWeight: 400
     lineHeight: 1.55
-  fine:
+  small:
     fontFamily: "'Mona Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.5
-  chrome:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
-    fontSize: "14px"
-    fontWeight: 500
-  evidence:
+  micro:
     fontFamily: "'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace"
-    fontSize: "13px"
+    fontSize: "12px"
     fontWeight: 400
     fontFeature: "'tnum'"
 rounded:
@@ -73,9 +64,10 @@ rounded:
   pill: "999px"
 spacing:
   gutter: "clamp(18px, 4vw, 56px)"
-  section: "clamp(104px, 13vw, 184px)"
+  section: "clamp(88px, 10vw, 136px)"
   menubar: "44px"
-  container: "1280px"
+  container: "1200px"
+  measure: "34em"
 components:
   button-ink:
     backgroundColor: "{colors.sheet-ink}"
@@ -153,10 +145,10 @@ The site never pretends web-made parts are the app. Anything drawn by the websit
 A cool midnight desktop, neutral grey windows, one white sheet, warm ivory ink, and a single amber light.
 
 ### Primary
-- **Seventh Chevron Amber** (`amber`): light, never fill. The last of the seven chevrons above the hero window (with a soft amber drop shadow), the 2px focus outline, text selection, `accent-color` and `caret-color`, and the hover edge and tint of ghost buttons. `amber-hot` is its brighter core where a glow needs a centre.
+- **Seventh Chevron Amber** (`amber`): light, never fill. The seventh chevron of the ring, at its top, with its dot (a soft amber drop shadow), lit only while the sheet is signed, the 2px focus outline, text selection, `accent-color` and `caret-color`, and the hover edge and tint of ghost buttons. `amber-hot` is its brighter core where a glow needs a centre.
 
 ### Secondary
-- **Signed Green** (`signed`): only where the app itself reports a valid signature: the signed banner over the hero sheet, the checkmark on the file icon, the confirmed state in the ZaKo review. Never a decorative or success colour for web parts.
+- **Signed Green** (`signed`): only where the app itself reports a valid signature: the signed banner over the hero sheet, the confirmed state in the ZaKo review. Never a decorative or success colour for web parts.
 
 ### Neutral
 - **Midnight Desk** (`desk`, `desk-top`, `desk-low`): the page ground, darkest under the menu bar (`desk-top`) and settling into an even midnight lower down (`desk-low`), under a fixed fractal-noise grain at 0.22 opacity in overlay blend.
@@ -181,31 +173,37 @@ A cool midnight desktop, neutral grey windows, one white sheet, warm ivory ink, 
 **Character:** Mona Sans carries everything the page says, set tight and heavy at display sizes; the system face appears only where macOS itself would speak (menu bar, tab strip, window titles, file names, the signed banner), which keeps the desktop believable; Geist Mono with tabular figures appears only for times, counts and evidence numbers.
 
 ### Hierarchy
-- **Sheet Display** (640, clamp(30px, 4.9vw, 80px), line-height 1, -0.04em): the h1 printed on the hero's document sheet, max 13.5ch, balanced.
-- **Headline** (620, clamp(34px, 5vw, 66px), 1.03, -0.038em): section titles on the desktop, max 17ch (22ch for the wide variant), balanced.
-- **Title** (600, clamp(22px, 2.3vw, 30px), 1.15, -0.025em): sub-titles within a section.
-- **Lead** (400, clamp(17px, 1.45vw, 20px), 1.5): the paragraph under a section title, max 38em, in `ink-2`.
-- **Body** (400, 17px, 1.55): running copy, max 36em, in `ink-2`.
-- **Fine** (400, 14px, 1.5): notes and requirements, max 62em, in `ink-3`.
-- **Chrome** (500, 13 to 14px): menu bar, tabs, window labels, file names.
-- **Evidence** (Geist Mono, 11 to 13px, tabular figures): the stamp's time, step numbers, counters.
+The page uses six sizes and no others. The signed bar drawn inside the hero capture is the one exception: it scales with the capture.
+- **Display** (640, clamp(30px, 4.5vw, 68px), line-height 1, -0.04em): the h1 printed on the hero's document sheet, max 13.5ch, balanced.
+- **Title** (620, clamp(30px, 3.6vw, 48px), -0.035em): the one h2 of each section, max 24ch, balanced.
+- **Sub** (600, 22px): h3 titles inside a section, panel titles, the LAWOSS row.
+- **Body** (400, 17px, 1.55): leads and running copy, in `ink-2`, held to the one measure of 34em.
+- **Small** (14px): fine notes in `ink-3`, captions under the hero, table heads, chrome, buttons' secondary text.
+- **Micro** (12px): tags, the stamp's time in Geist Mono with tabular figures, the signature line's label.
 
 ### Named Rules
 **The Three Voices Rule.** Copy is Mona Sans, chrome is the system face, numbers that are evidence are Geist Mono. A face never takes another's job: no system face for a headline, no mono for prose.
 
 ## Layout
 
-Sections stack down one continuous desktop, each padded `section` at the top and `gutter` at the sides, with content in a 1280px container. The hero is the exception: below the fixed 44px menu bar, a desktop row (a file icon at left, seven chevrons centred) sits over one frontal window at min(92vw, 1440px); the document sheet is positioned exactly over the capture's document area by percentages, so it scales with the capture. Below 1100px the hero's sheet stacks below the window instead of covering it.
+Sections stack down one continuous desktop, each padded `section` at the top and `gutter` at the sides, with content in a 1200px container. Every section has one h2, and every h2 starts on the same left edge. Text is held to one measure, 34em.
 
-Content sections pair copy with a window at 900px and up: a two-column grid of `0.8fr` copy and `1.2fr` window, gap clamp(36px, 6vw, 96px), copy vertically centred. A window may hang off the right edge of the screen (128% width with the section clipping horizontally), as windows do. Under 900px everything is one column, copy first. The download section is centred: title, the install window at up to 620px, then the action. Nothing scrolls sideways on phones (sections clip on x).
+The hero is the exception. Below the fixed 44px menu bar the ring of seven stands centred on the desktop with the glowing app icon in its centre; under it one frontal window, never wider than one screen can hold together with the ring. The document sheet is positioned exactly over the capture's document area by percentages, so it scales with the capture. Below 1100px the sheet stacks below the window's title bar instead of covering the capture. The hero offers one action, the download.
+
+Content uses two layouts and no third:
+- **Split:** the h2 and its lead on top, then twelve columns at 900px and up: text in columns 1 to 5, one window in columns 6 to 12, both top-aligned. One column below 900px, text first.
+- **Stage:** the h2 and its lead, then one object across the container: the privacy ledger, or the pair of portal panels (the rendered form wide enough to read, the PDF request beside it at about half its width).
+
+A capture that cannot be read at the split's 690px is replaced by a crop of the same capture that can, with a sidecar naming its source. On phones a whole window that would be unreadable is shown enlarged and cut to the part that carries the point (`win__pan`).
+
+**Pinned sequences.** The three ways to sign and the three steps of the learning loop are sequences of three panels. In a window at least 900px wide and tall enough, with motion allowed, the block holds its place while the reader scrolls, its panels pass sideways one by one, resting on each, and the page moves on after the last; the three-segment switch above shows the place and jumps to a panel. When the block does not fit with its heading, it is held with the heading above the window's top. On phones, in short windows, under reduced motion and without JavaScript the panels stack and are fully readable. Nothing scrolls sideways at any width.
 
 ## Elevation & Depth
 
-Depth is the macOS window model and nothing else. Windows carry a layered shadow plus a 1px black outline and an inner top highlight; everything on the desktop that is not a window is flat. Windows not in view sit back like inactive windows: a smaller shadow and slightly lower saturation and brightness, eased over 0.7s.
+Depth is the macOS window model and nothing else. Windows carry a layered shadow plus a 1px black outline and an inner top highlight; everything on the desktop that is not a window is flat. Every window is an active window: none is dimmed or set back.
 
 ### Shadow Vocabulary
 - **Active window** (`0 0 0 1px rgb(0 0 0 / 0.55), 0 2px 6px rgb(4 8 24 / 0.35), 0 28px 48px -12px rgb(4 8 24 / 0.55), 0 70px 120px -30px rgb(4 8 24 / 0.7)`): every window and the install window.
-- **Idle window** (`0 0 0 1px rgb(0 0 0 / 0.5), 0 14px 30px -10px rgb(4 8 24 / 0.5)`): a window out of focus, with `saturate(0.75) brightness(0.86)`.
 - **Window edge** (`inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.16)`): drawn over the capture as an overlay, never into it.
 - **Menu bar** (`inset 0 -1px 0 rgb(214 224 255 / 0.12), 0 10px 30px -18px rgb(4 8 24 / 0.9)` over `blur(22px) saturate(1.6)`): the only glass.
 
@@ -214,7 +212,7 @@ Depth is the macOS window model and nothing else. Windows carry a layered shadow
 
 ## Shapes
 
-Corners follow macOS: windows 14px (the hero window scales clamp(10px, 1.1vw, 16px)), buttons 11px, small buttons and tabs 8px, in-window step cards 12px, the "Mac" band in the privacy route 20px, menu items 6px. Tags are full pills with a 1px currentColor border. The seven chevrons are open strokes (2.4 width, round caps and joins), never filled. Outside steps (what leaves the Mac) are drawn with a dashed 1px border; inside steps are solid window panels.
+Corners follow macOS: windows 14px (the hero window scales clamp(10px, 1.1vw, 16px)), buttons 11px, small buttons and tabs 8px, in-window step cards 12px, the on-device band 16px, menu items 6px. Tags are full pills with a 1px currentColor border. The seven chevrons are open strokes (2.4 width, round caps and joins), never filled. Outside steps (what leaves the Mac) are drawn with a dashed 1px border; inside steps are solid window panels.
 
 ## Components
 
@@ -227,7 +225,7 @@ Corners follow macOS: windows 14px (the hero window scales clamp(10px, 1.1vw, 16
 - **All:** press scales to 0.97; easing `cubic-bezier(0.22, 1, 0.36, 1)` over 0.25s.
 
 ### Tags ("ukážka")
-- **Style:** 20px pill, 1px currentColor border, 11.5px Mona Sans at 500. Floating variant sits top right of a window on a dark translucent fill; sheet variant uses `sheet-ink-2`.
+- **Style:** 20px pill, 1px currentColor border, 12px Mona Sans at 500. Floating variant sits top right of a window on a dark translucent fill; sheet variant uses `sheet-ink-2`.
 - **Use:** on every part the website draws itself. It is a disclosure, not a label.
 
 ### Windows
@@ -237,14 +235,24 @@ Corners follow macOS: windows 14px (the hero window scales clamp(10px, 1.1vw, 16
 - **Style:** fixed 44px bar of dark glass, system face at 14px: app icon and bold name, section links as menu items (6px radius, hover tint), SK/EN switch, a live clock in tabular figures, and the light download button.
 - **Mobile:** links collapse into a details menu that drops as a menu-bar menu does (12px radius, dark glass, 1px ring).
 
-### Tabs
-- **Style:** a segmented strip on a dark inset (11px outer, 3px padding), 34px tabs in the system face; the selected tab takes a light tint and inner highlight. Without JavaScript every panel is shown in order.
+### Three-segment switch
+- **Style:** a segmented strip on a dark inset (11px outer, 3px padding), at most 420px wide, three equal segments on one row down to 360px, in the system face; the selected segment takes a light tint and inner highlight.
+- **Use:** always three segments. In the conversion steps it switches panels with a 200ms fade; in a pinned sequence it shows the current panel and jumps to one. Without JavaScript it is hidden and every panel is shown in order with its own heading.
+
+### Ring of seven
+Seven open chevrons on a circle, apex outward, the seventh at the top with a dot above it. Our own geometry: no track, no inner ring, no symbols, and it never turns. In the hero the looping app icon sits in its centre, screen-blended onto the desktop. Six chevrons lock clockwise as the page arrives; the seventh, the icon's light and the signed bar wait until the stamp lands, and they follow the stamp when it is dragged off the line and returned. Without JavaScript or with reduced motion the complete signed state is shown: the icon's poster and the seventh lit. The ring appears exactly twice: in the hero and, small and closed, above the download title. It is decorative and hidden from assistive technology.
+
+### Ledger
+The privacy section is one table: what it is about, what stays on the Mac, what goes out. A dark inset panel with hairline rows; the "goes out" column stands behind a dashed edge. Under 900px each row becomes a card with the two labels above their values.
+
+### On-device band
+In the advocate section, a tinted band with a line drawing (a paper original inside a Mac with its cord and seal, signature and stamp bracketed, and a dashed line toward a cloud stopped by a cross) beside the promise that the scan goes to no server and no cloud.
 
 ### Document sheet and stamp (signature)
-The hero sheet is white with `sheet-ink` type, the h1, lead, the ink and line buttons, and a signature line at bottom right. The draggable stamp rests on that line: a 1.5px stamp-blue (#2443a3) outline at 9px radius, tilted -2deg, bold "Podpísané" with the time in Geist Mono; held, it straightens and lifts; released away from the line, it returns home over 0.45s. On landing, the green signed banner appears over the window.
+The hero sheet is white with `sheet-ink` type, the h1, lead, one ink button, and a signature line at bottom right. The draggable stamp rests on that line: a 1.5px stamp-blue (#2443a3) outline at 9px radius, tilted -2deg, bold "Podpísané" with the time in Geist Mono; held, it straightens and lifts; released away from the line, it returns home over 0.45s. On landing, the green signed banner appears over the window.
 
 ### Install window
-A light grey window (#e9ebf2 to #d8dbe6) in the system face showing the drag of the app icon onto the Applications folder, with an animated dashed arrow. Its lightness marks it as a different kind of window (Finder, not Chevron7).
+A light grey window (#e9ebf2 to #d8dbe6) in the system face showing the drag of the app icon onto the Applications folder, with an arrow between them; the icon can be dragged, or activated from the keyboard, to start the download, and a visible line under the window says so. Its lightness marks it as a different kind of window (Finder, not Chevron7).
 
 ## Do's and Don'ts
 
@@ -253,13 +261,15 @@ A light grey window (#e9ebf2 to #d8dbe6) in the system face showing the drag of 
 - **Do** keep every window darker than the desktop and give it the active window shadow.
 - **Do** use amber only as light: the seventh chevron, focus (2px outline, 3px offset), selection, a ghost button's hover edge.
 - **Do** set window chrome, menu items and file names in the system UI face, and times and evidence numbers in Geist Mono with tabular figures.
-- **Do** pair copy and window as 0.8fr and 1.2fr at 900px and up, one column below.
-- **Do** keep headings present from the first frame: a reveal only settles them (opacity 0.4 to 1, 14px lift), it never hides them.
+- **Do** use only the split and the stage layouts, six type sizes and the one 34em measure.
+- **Do** keep headings present from the first frame: a reveal only settles a whole section once (opacity 0.6 to 1, 12px lift, 0.4s), it never hides text.
 
 ### Don't:
 - **Don't** split the hero into copy left and product right, put a headline over a window, scatter floating crop cards, or build a numbered feature grid.
 - **Don't** add glass anywhere but the menu bar and its menu.
 - **Don't** use green for anything but the app's signed state, or amber as a fill.
 - **Don't** add a second large light surface on the desktop beyond the document sheet and the install window.
-- **Don't** restyle, recolour or crop the inside of a capture; the frame rounds and lifts it only.
+- **Don't** restyle or recolour the inside of a capture; the frame rounds and lifts it only. A crop must come from a real capture and carry a sidecar naming it.
+- **Don't** dim a window, add a second tag to one object, or add a fourth segment to a switch.
+- **Don't** give the ring a track, symbols or rotation, and never explain the name.
 - **Don't** use em dashes in any copy.
