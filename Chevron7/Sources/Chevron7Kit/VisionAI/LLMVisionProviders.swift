@@ -361,7 +361,8 @@ public extension DetectionPipeline {
         if let layered = builtin as? LayeredDetectionProvider {
             let run = await layered.detectWithStats(in: document, pageAnalyses: pageAnalyses)
             builtinElements = run.elements
-            sourceFailureMessage = Self.combine(Self.unsureModelMessage(run.stats.foundationModelUnsure),
+            sourceFailureMessage = Self.combine(Self.unsureModelMessage(run.stats.foundationModelUnsure,
+                                                                        skipped: run.stats.foundationModelSkipped),
                                                 Self.sourceFailureMessage(run.stats.sourceFailures))
         } else {
             builtinElements = await builtin.detect(in: document, pageAnalyses: pageAnalyses)
@@ -402,11 +403,32 @@ public extension DetectionPipeline {
         return "Niektoré zdroje kandidátov zlyhali (\(names.joined(separator: ", "))). "
     }
 
-    /// Tells the user that the on-device model did not answer for some crops, so
-    /// those findings rest on the heuristics alone.
-    static func unsureModelMessage(_ count: Int) -> String? {
+    /// Tells the user that the on-device model gave no answer for some crops, so
+    /// those suggestions rest on earlier reviews and the heuristics alone. Crops the
+    /// run no longer sent to the model are named apart from real timeouts.
+    static func unsureModelMessage(_ count: Int, skipped: Int = 0) -> String? {
         guard count > 0 else { return nil }
-        return "On-device model neodpovedal pre \(count) výrezov; použil sa odhad heuristík. "
+        let skipped = min(max(skipped, 0), count)
+        let unanswered = count - skipped
+        var parts: [String] = []
+        if unanswered > 0 {
+            parts.append("On-device model neodpovedal včas pre \(unanswered) \(cropsWord(unanswered))")
+        }
+        if skipped > 0 {
+            parts.append(unanswered > 0
+                ? "na ďalších \(skipped) sa už nepýtal"
+                : "On-device model sa na \(skipped) \(cropsWord(skipped)) už nepýtal")
+        }
+        return parts.joined(separator: ", ")
+            + ". Tieto návrhy vychádzajú len z príkladov z kontroly a heuristík, strany skontrolujte pozorne. "
+    }
+
+    private static func cropsWord(_ count: Int) -> String {
+        switch count {
+        case 1: return "výrez"
+        case 2...4: return "výrezy"
+        default: return "výrezov"
+        }
     }
 
     static func combine(_ sourceFailure: String?, _ llmFailure: String?) -> String? {

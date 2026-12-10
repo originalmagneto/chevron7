@@ -787,6 +787,9 @@ struct RecordDetailView: View {
             if let output = UXLabels.clientOutputLabel(record.clientOutput) {
                 row("Výstup pre klienta", output)
             }
+            if record.deliveredToFallbackFolder == true {
+                row("Uložené do", ConversionOutputNaming.fallbackNotice(folderName: "Output"))
+            }
             if let renamed = ZakoSinglePDFDelivery.renamedNotice(for: record) {
                 GridRow {
                     Text("Uložený súbor").foregroundStyle(.secondary)

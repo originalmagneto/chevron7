@@ -192,6 +192,19 @@ final class InkCandidateSourceTests: XCTestCase {
         XCTAssertEqual(LayeredDetectionProvider.suppressingNested([loose, tight]).map(\.id), [tight.id])
     }
 
+    /// Half a signature inside the whole one merges into it (2026-12-10: the
+    /// contract's signatures were offered as pieces).
+    func testALargePieceMergesIntoTheWholeElement() {
+        let whole = finding(.handwrittenSignature, .init(x: 0.60, y: 0.30, width: 0.20, height: 0.06))
+        var piece = finding(.handwrittenSignature, .init(x: 0.60, y: 0.30, width: 0.08, height: 0.065))
+        piece.confidence = 0.95
+        let kept = LayeredDetectionProvider.suppressingNested([piece, whole])
+        XCTAssertEqual(kept.map(\.id), [whole.id])
+        XCTAssertEqual(kept[0].boundingBox.height, 0.065, accuracy: 1e-9)
+        XCTAssertEqual(kept[0].boundingBox.width, 0.20, accuracy: 1e-9)
+        XCTAssertEqual(kept[0].confidence, 0.95, accuracy: 1e-9)
+    }
+
     func testASignatureReadAsTwoWordsStaysWhole() {
         // The zápisnica's right signature: the whole box and both its words.
         let whole = finding(.handwrittenSignature, .init(x: 0.667, y: 0.279, width: 0.205, height: 0.038))

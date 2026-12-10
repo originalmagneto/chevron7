@@ -773,7 +773,7 @@ struct AnalysisCanvasView: View {
         let pageIndex = store.previewPageIndex
         let isReviewed = store.reviewedNonEmptyPages.contains(pageIndex)
         let isEmptyPage = store.analysis.pageAnalyses.first(where: { $0.pageIndex == pageIndex })?.isEmpty != false
-        let rejected = store.securityElements.filter { $0.reviewState == .rejected }.count
+        let counts = PageReviewCounts(elements: store.securityElements, pageIndex: pageIndex)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("Kontrola strany", systemImage: "checkmark.shield")
@@ -781,9 +781,14 @@ struct AnalysisCanvasView: View {
                 Spacer()
                 pageNavBar
             }
-            Text("\(store.confirmedSecurityElements.count) potvrdené · \(store.pendingSecurityElementCount) čaká · \(rejected) odmietnuté")
+            Text(counts.pageLine)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+            if let documentLine = counts.documentLine {
+                Text(documentLine)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
             Button {
                 if isReviewed { store.unmarkPageReviewed(pageIndex) } else { store.markPageReviewedAndAdvance(pageIndex) }
             } label: {
@@ -1373,5 +1378,40 @@ enum SlovakCount {
         default: word = many
         }
         return "\(n) \(word)"
+    }
+}
+
+/// The counts of the "Kontrola strany" card: the page's own findings, with the
+/// whole document's only when other pages hold findings too. The card used to
+/// show the document's totals ("0 potvrdené · 9 čaká") above a page whose list
+/// read "Žiadne prvky" (2026-12-10).
+struct PageReviewCounts: Equatable {
+    var confirmed = 0, pending = 0, rejected = 0
+    var documentConfirmed = 0, documentPending = 0, documentRejected = 0
+
+    init(elements: [SecurityElement], pageIndex: Int) {
+        for element in elements {
+            let onPage = element.pageIndex == pageIndex
+            switch element.reviewState {
+            case .confirmed:
+                documentConfirmed += 1
+                if onPage { confirmed += 1 }
+            case .pending:
+                documentPending += 1
+                if onPage { pending += 1 }
+            case .rejected:
+                documentRejected += 1
+                if onPage { rejected += 1 }
+            }
+        }
+    }
+
+    var pageLine: String {
+        "Na strane: \(confirmed) potvrdené · \(pending) čaká · \(rejected) odmietnuté"
+    }
+
+    var documentLine: String? {
+        guard (documentConfirmed, documentPending, documentRejected) != (confirmed, pending, rejected) else { return nil }
+        return "Celý dokument: \(documentConfirmed) potvrdené · \(documentPending) čaká · \(documentRejected) odmietnuté"
     }
 }

@@ -68,7 +68,8 @@ public struct FeaturePrintClassifier: ElementClassifying {
         if let label = exact.first?.label, exact.allSatisfy({ $0.label == label }) {
             let kind: SecurityElement.Kind? = { if case .kind(let k) = label { return k } else { return nil } }()
             return ElementJudgement(kind: kind, confidence: 1, margin: 1, descriptionSK: "",
-                                    decidedBy: .featurePrintKNN, supportCount: exact.count, isExactMatch: true)
+                                    decidedBy: .featurePrintKNN, supportCount: exact.count, isExactMatch: true,
+                                    nearestDistance: exact.first?.distance)
         }
         let nearest = byDistance.prefix(k)
         var weights: [BankLabel: Double] = [:]
@@ -87,6 +88,7 @@ public struct FeaturePrintClassifier: ElementClassifying {
         let kind: SecurityElement.Kind? = { if case .kind(let k) = winner.key { return k } else { return nil } }()
         return ElementJudgement(kind: kind, confidence: confidence, margin: margin,
                                 descriptionSK: "", decidedBy: .featurePrintKNN,
-                                supportCount: counts[winner.key] ?? 0)
+                                supportCount: counts[winner.key] ?? 0,
+                                nearestDistance: nearest.first(where: { $0.label == winner.key })?.distance)
     }
 }

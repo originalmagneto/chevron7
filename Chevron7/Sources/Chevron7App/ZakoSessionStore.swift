@@ -581,6 +581,11 @@ final class ZakoSessionStore {
             return engine.analyze(document: doc.value)
         }.value ?? .empty()
         guard analysisRecordID == currentRecordID, !Task.isCancelled else { return }
+        // The page counts are known before detection: show them while it runs
+        // instead of "0 strán · 0 neprázdne · 0 listov" (2026-12-10).
+        analysis.totalPages = baseAnalysis.totalPages
+        analysis.nonEmptyPages = baseAnalysis.nonEmptyPages
+        analysis.estimatedSheetsDuplex = baseAnalysis.estimatedSheetsDuplex
 
         analysisProgressText = "Detegujem bezpečnostné prvky…"
         let selectedSettings = settings
@@ -1974,6 +1979,8 @@ final class ZakoSessionStore {
                 totalSheets: attestation.numberOfSheets,
                 pdfFileName: pdfFileName,
                 deliveredFileName: deliveredTarget.lastPathComponent,
+                deliveredToFallbackFolder: ConversionOutputNaming.deliveredToFallback(
+                    outputDirectory: directory, fallback: settingsStore.outputDirectory, sourceURL: sourceURL),
                 formPack: FormPackStamp(pack: selectedFormPack),
                 securityReview: securityReviewSnapshot,
                 ezzkMode: attestation.evidenceNumberMode ?? settingsStore.ezzkAccountController.mode,

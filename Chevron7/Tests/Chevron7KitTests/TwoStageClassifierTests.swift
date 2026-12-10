@@ -113,14 +113,14 @@ final class TwoStageClassifierTests: XCTestCase {
     }
 
     /// Regression with a real kNN vote: a bank of only distant negatives (as the
-    /// owner's text-block rejections, 0.25 to 0.65 away) must not suppress a
-    /// hinted candidate, while an exact rejection of the same crop still does.
+    /// owner's text-block rejections, beyond `negativeVetoDistance`) must not
+    /// suppress a hinted candidate, while an exact rejection of the same crop still does.
     func testBankOfDistantNegativesDoesNotSuppressHintedCandidate() throws {
         let image = try blankImage()
         let query = FeatureVector(values: [0, 0])
         let distant: [(FeatureVector, BankLabel)] = [
-            (FeatureVector(values: [0.3, 0]), .negative), (FeatureVector(values: [0, 0.35]), .negative),
-            (FeatureVector(values: [0.4, 0.1]), .negative), (FeatureVector(values: [0.25, 0.3]), .negative),
+            (FeatureVector(values: [0.4, 0]), .negative), (FeatureVector(values: [0, 0.45]), .negative),
+            (FeatureVector(values: [0.4, 0.2]), .negative), (FeatureVector(values: [0.35, 0.3]), .negative),
             (FeatureVector(values: [0.5, 0.2]), .negative)
         ]
         let knnOnly = FeaturePrintClassifier(examples: distant, featurePrints: FixedFeaturePrint(vector: query))
@@ -141,6 +141,51 @@ final class TwoStageClassifierTests: XCTestCase {
         let none = awaitAsync { await rejected.classify(crop: image, hint: .handwrittenSignature,
                                                         hintConfidence: 0.75) }
         XCTAssertNil(none)
+    }
+
+    private func knn(_ kind: SecurityElement.Kind?, support: Int, nearest: Double) -> ElementJudgement {
+        ElementJudgement(kind: kind, confidence: 0.9, margin: 0.8, decidedBy: .featurePrintKNN,
+                         supportCount: support, nearestDistance: nearest)
+    }
+
+    /// A rejection this close to another document's crop is the same thing again
+    /// (2026-12-10: the bank's logo, rejected on every page of the other copy,
+    /// came back as a binding cord on page 4).
+    func testCloseKNNNegativeVetoesHintAndModel() {
+        let close = knn(nil, support: 5, nearest: 0.30)
+        XCTAssertTrue(TwoStageClassifier.isConfident(close, minimumSupport: 3, minimumMargin: 0.25))
+        XCTAssertNil(TwoStageClassifier.decide(primary: close, secondary: fm(.bindingCord, conf: 1),
+                                               hint: .handwrittenSignature, hintConfidence: 0.92,
+                                               minimumSupport: 3, minimumMargin: 0.25))
+        XCTAssertFalse(TwoStageClassifier.isConfident(knn(nil, support: 5, nearest: 0.40),
+                                                      minimumSupport: 3, minimumMargin: 0.25))
+    }
+
+    /// A positive vote whose nearest example is far away no longer decides alone
+    /// (2026-12-10: pieces of signatures at 0.54 to 0.96 were marked as signatures).
+    func testDistantKNNPositiveDefersToModel() {
+        let distant = knn(.handwrittenSignature, support: 3, nearest: 0.7)
+        XCTAssertFalse(TwoStageClassifier.isConfident(distant, minimumSupport: 3, minimumMargin: 0.25))
+        XCTAssertTrue(TwoStageClassifier.isConfident(knn(.handwrittenSignature, support: 3, nearest: 0.45),
+                                                     minimumSupport: 3, minimumMargin: 0.25))
+        XCTAssertNil(TwoStageClassifier.decide(primary: distant, secondary: fm(nil, conf: 0.8),
+                                               hint: nil, hintConfidence: nil,
+                                               minimumSupport: 3, minimumMargin: 0.25))
+    }
+
+    /// When the model gives no answer and no hint exists, a well supported positive
+    /// vote stays as a suggestion instead of vanishing.
+    func testUnsureModelKeepsSupportedKNNSuggestion() {
+        let distant = knn(.handwrittenSignature, support: 3, nearest: 0.7)
+        let result = TwoStageClassifier.decide(primary: distant, secondary: fm(nil, conf: 0, isUnsure: true),
+                                               hint: nil, hintConfidence: nil,
+                                               minimumSupport: 3, minimumMargin: 0.25)
+        XCTAssertEqual(result?.kind, .handwrittenSignature)
+        XCTAssertEqual(result?.decidedBy, .featurePrintKNN)
+        XCTAssertNil(TwoStageClassifier.decide(primary: knn(.handwrittenSignature, support: 2, nearest: 0.7),
+                                               secondary: fm(nil, conf: 0, isUnsure: true),
+                                               hint: nil, hintConfidence: nil,
+                                               minimumSupport: 3, minimumMargin: 0.25))
     }
 
     func testUnsureSecondaryFallsThroughToHint() {

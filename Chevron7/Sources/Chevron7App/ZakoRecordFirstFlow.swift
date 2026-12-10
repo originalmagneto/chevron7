@@ -472,6 +472,8 @@ extension ZakoSessionStore {
         if var row = evidenceStore.record(id: pending.recordID) {
             row.pdfFileName = pending.containerDocumentName
             row.deliveredFileName = deliveredTarget.lastPathComponent
+            row.deliveredToFallbackFolder = ConversionOutputNaming.deliveredToFallback(
+                outputDirectory: pending.directory, fallback: settingsStore.outputDirectory, sourceURL: sourceURL)
             row.updatedAt = Date()
             evidenceStore.upsert(row)
             submissionStatus = row.status

@@ -28,6 +28,9 @@ public struct DetectionRunStats: Sendable, Equatable {
     /// Calls where the on-device model timed out or threw, so its answer carried
     /// no information and the built-in hint decided instead.
     public var foundationModelUnsure: Int
+    /// Of `foundationModelUnsure`, crops never sent to the model because it had
+    /// already timed out `CallCountingClassifier.consecutiveTimeoutLimit` times in a row.
+    public var foundationModelSkipped: Int
     /// Candidates dropped by `CandidateQualityFilter` before classification.
     public var filteredCandidates: Int
     /// Wall-clock seconds spent waiting for the on-device model.
@@ -35,7 +38,8 @@ public struct DetectionRunStats: Sendable, Equatable {
 
     public init(foundationModelCalls: Int = 0, pagesProcessed: Int = 0, sourceFailures: [String] = [],
                 foundationModelUnsure: Int = 0, filteredCandidates: Int = 0,
-                foundationModelSeconds: Double = 0) {
+                foundationModelSeconds: Double = 0, foundationModelSkipped: Int = 0) {
+        self.foundationModelSkipped = foundationModelSkipped
         self.foundationModelCalls = foundationModelCalls
         self.pagesProcessed = pagesProcessed
         self.sourceFailures = sourceFailures
@@ -57,6 +61,7 @@ final class CallCountingClassifier: ElementClassifying, @unchecked Sendable {
     let wrapped: any ElementClassifying
     private let calls = OSAllocatedUnfairLock(initialState: 0)
     private let unsureCalls = OSAllocatedUnfairLock(initialState: 0)
+    private let skippedCalls = OSAllocatedUnfairLock(initialState: 0)
     private let consecutiveTimeouts = OSAllocatedUnfairLock(initialState: 0)
     private let elapsed = OSAllocatedUnfairLock(initialState: 0.0)
 
@@ -66,6 +71,8 @@ final class CallCountingClassifier: ElementClassifying, @unchecked Sendable {
     /// Crops the model gave no usable answer for: unsure results, thrown errors,
     /// and crops skipped after the run stopped asking the model.
     var unsure: Int { unsureCalls.withLock { $0 } }
+    /// Of `unsure`, crops not sent to the model after the run stopped asking it.
+    var skipped: Int { skippedCalls.withLock { $0 } }
     /// Wall-clock seconds spent inside the wrapped classifier, including time a
     /// crop waited for the model while another page's crop held it.
     var seconds: Double { elapsed.withLock { $0 } }
@@ -78,6 +85,7 @@ final class CallCountingClassifier: ElementClassifying, @unchecked Sendable {
                   textCoverage: Double?) async throws -> ElementJudgement {
         if consecutiveTimeouts.withLock({ $0 >= Self.consecutiveTimeoutLimit }) {
             unsureCalls.withLock { $0 += 1 }
+            skippedCalls.withLock { $0 += 1 }
             return ElementJudgement(kind: nil, confidence: 0, decidedBy: .foundationModel, isUnsure: true)
         }
         calls.withLock { $0 += 1 }
@@ -249,7 +257,8 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
                                       sourceFailures: sourceFailures,
                                       foundationModelUnsure: counting?.unsure ?? 0,
                                       filteredCandidates: filteredCandidates,
-                                      foundationModelSeconds: counting?.seconds ?? 0)
+                                      foundationModelSeconds: counting?.seconds ?? 0,
+                                      foundationModelSkipped: counting?.skipped ?? 0)
         return (elements, stats)
     }
 
@@ -310,6 +319,12 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
     /// sample listina); at or above it the two are boxes of one element and the
     /// tighter one stays.
     static let pieceAreaShare = 0.25
+    /// At or above this share of the larger box's area a nested finding of the
+    /// same kind is a tighter box of the same element and stays (the 2026-12-09
+    /// signature, 0.58). Between `pieceAreaShare` and this share it is a large
+    /// piece (half a signature, 2026-12-10): the larger box stays, grown to hold
+    /// both, so the reviewer never gets the piece instead of the whole element.
+    static let tightBoxShare = 0.5
     /// A finding holding two or more findings of at least this share of its area
     /// is a box drawn around several elements (cord, seal and stamp of the sample
     /// listina, 0.21 to 0.47) and gives way to them.
@@ -319,12 +334,15 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
     /// listina did by hand on 2026-12-09:
     /// - pieces of a finding of the same kind are dropped (three extra "Úradná
     ///   pečiatka" on fragments of one stamp);
-    /// - of two boxes of one element the tighter stays, unless the larger holds
-    ///   several pieces of its kind (a signature read as two words);
+    /// - of two boxes of one element the tighter stays when it fills at least
+    ///   `tightBoxShare` of the larger, unless the larger holds several pieces of
+    ///   its kind (a signature read as two words); a smaller piece merges into the
+    ///   larger box (2026-12-10);
     /// - a box around several elements gives way to them, unless it is a binding
     ///   cord, which runs under the seals and stamps that fix it.
     /// Findings of different kinds otherwise stay, as do built-in passthrough elements.
-    static func suppressingNested(_ elements: [SecurityElement]) -> [SecurityElement] {
+    static func suppressingNested(_ input: [SecurityElement]) -> [SecurityElement] {
+        var elements = input
         func area(_ e: SecurityElement) -> Double { max(e.boundingBox.width * e.boundingBox.height, 1e-9) }
         func lies(_ inner: SecurityElement, in outer: SecurityElement) -> Bool {
             BuiltInVisionProvider.overlapFraction(inner.boundingBox, outer.boundingBox) >= nestedOverlap
@@ -360,6 +378,11 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
                 } else if area(a) < pieceAreaShare * area(b) || sameKindParts(of: outer) >= 2 {
                     // A small piece, or one of several pieces: the whole element stays.
                     dropped.insert(inner)
+                } else if area(a) < tightBoxShare * area(b) {
+                    // A large piece: merge it into the whole element's box.
+                    elements[outer].boundingBox = Self.union(a.boundingBox, b.boundingBox)
+                    elements[outer].confidence = max(a.confidence, b.confidence)
+                    dropped.insert(inner)
                 } else {
                     dropped.insert(outer)
                 }
@@ -367,6 +390,12 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
             }
         }
         return elements.indices.filter { !dropped.contains($0) }.map { elements[$0] }
+    }
+
+    static func union(_ a: NormalizedRect, _ b: NormalizedRect) -> NormalizedRect {
+        let minX = min(a.x, b.x), minY = min(a.y, b.y)
+        let maxX = max(a.x + a.width, b.x + b.width), maxY = max(a.y + a.height, b.y + b.height)
+        return NormalizedRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
     /// Foundation Model budget order: hinted candidates first, then the ones more
