@@ -66,8 +66,26 @@ import java.util.zip.ZipInputStream;
  * One validation against the trusted lists feeds all of it.
  */
 public final class ConversionEvidenceService {
-    /// Named in the E→E evidence register; ConversionEvidenceServiceTest ties it to the DSS jar.
-    static final String DSS_VERSION = "6.5.1";
+    /// Named in the E→E evidence register. Read from the version Maven stamps into the
+    /// dss-validation jar on the classpath, so a bump of `dss.version` needs no edit here.
+    static final String DSS_VERSION = readDssVersion();
+    private static final String DSS_POM_PROPERTIES =
+            "/META-INF/maven/eu.europa.ec.joinup.sd-dss/dss-validation/pom.properties";
+    /// Recorded when the classpath carries no DSS pom.properties, so evidence never fails over it.
+    static final String DSS_VERSION_UNKNOWN = "unknown";
+
+    private static String readDssVersion() {
+        try (var stream = SignedDocumentValidator.class.getResourceAsStream(DSS_POM_PROPERTIES)) {
+            if (stream == null)
+                return DSS_VERSION_UNKNOWN;
+            var properties = new java.util.Properties();
+            properties.load(stream);
+            var version = properties.getProperty("version");
+            return version == null || version.isBlank() ? DSS_VERSION_UNKNOWN : version.trim();
+        } catch (java.io.IOException e) {
+            return DSS_VERSION_UNKNOWN;
+        }
+    }
     /// Matched by local name: DSS 6.4 and 6.5.1 write ETSI TS 119 102-2 v1.4.1, other versions differ.
     static final String ANY_NAMESPACE = "*";
     private static final String MANDATE_POLICY_PREFIX = "1.3.158.36061701.1.1.";

@@ -1,0 +1,27 @@
+# Keeps the signing engine's EU DSS (esig/dss) current. DSS arrives as plain Maven
+# artifacts from Maven Central, pinned by <dss.version> in engine/pom.xml, so a bump
+# is a version change plus whatever the DSS migration guide asks for.
+#
+# Only DSS is watched: the other Maven dependencies of the engine are bumped by hand
+# together with upstream Autogram, and automatic PRs for them would be noise.
+# Review a DSS PR with engine/docs/dss-upgrade-checklist.md.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /engine
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Bratislava
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+    commit-message:
+      prefix: "chore(engine)"
+    allow:
+      - dependency-name: "eu.europa.ec.joinup.sd-dss:*"
+    groups:
+      dss:
+        patterns:
+          - "eu.europa.ec.joinup.sd-dss:*"
