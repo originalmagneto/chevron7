@@ -75,7 +75,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 lastResolveErrorLock.withLock { $0 = reason ?? "Karta nie je dostupná: vložte ju do čítačky." }
                 return []
             }
-            // eID má chránenú autentizačnú cestu — BOK si vypýta eID klient vo vlastnom okne.
+            // eID má chránenú autentizačnú cestu - BOK si vypýta eID klient vo vlastnom okne.
             // Komerčné karty (I.CA SecureStore a pod.) vyžadujú programovo zadaný PIN.
             guard let enginePIN = Self.enginePIN(entered: pin, driverID: driverID) else {
                 lastResolveErrorLock.withLock { $0 = "Pre túto kartu zadajte PIN." }
@@ -95,11 +95,11 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             let message = error.localizedDescription
             let friendly: String
             if message.contains("PIN_INVALID") {
-                friendly = "PIN má neplatný formát pre túto kartu — skontrolujte jeho dĺžku a počet číslic."
+                friendly = "PIN má neplatný formát pre túto kartu - skontrolujte jeho dĺžku a počet číslic."
             } else if message.contains("PIN_INCORRECT") {
-                friendly = "Nesprávny PIN — overte ho a skúste znova."
+                friendly = "Nesprávny PIN - overte ho a skúste znova."
             } else if message.contains("PIN_LOCKED") {
-                friendly = "PIN karty je zablokovaný — odomknite ju PUK kódom cez nástroj výrobcu karty."
+                friendly = "PIN karty je zablokovaný - odomknite ju PUK kódom cez nástroj výrobcu karty."
             } else if message.contains("TOKEN_NOT_PRESENT") {
                 friendly = "V čítačke nie je karta: vložte ju, počkajte na kontrolku čítačky a skúste znova."
             } else if message.contains("TOKEN_NOT_RECOGNIZED") {

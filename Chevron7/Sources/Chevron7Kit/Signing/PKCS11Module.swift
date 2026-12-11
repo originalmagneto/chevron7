@@ -16,10 +16,10 @@ public enum PKCS11Error: LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .moduleNotFound: return "PKCS#11 modul eID nebol nájdený — nainštaluj eID middleware."
+        case .moduleNotFound: return "PKCS#11 modul eID nebol nájdený - nainštaluj eID middleware."
         case .initializeFailed(let rv): return "Inicializácia PKCS#11 zlyhala (0x\(String(rv, radix: 16)))."
         case .sessionFailed(let rv): return "Nepodarilo sa otvoriť session ku karte (0x\(String(rv, radix: 16)))."
-        case .loginFailed(let rv): return "Prihlásenie na kartu zlyhalo (0x\(String(rv, radix: 16))) — skontroluj PIN."
+        case .loginFailed(let rv): return "Prihlásenie na kartu zlyhalo (0x\(String(rv, radix: 16))) - skontroluj PIN."
         case .signFailed(let rv): return "Podpisovanie na karte zlyhalo (0x\(String(rv, radix: 16)))."
         case .attributeFailed(let rv): return "Čítanie objektu z karty zlyhalo (0x\(String(rv, radix: 16)))."
         case .unsupportedMechanism: return "Karta nepodporuje požadovaný podpisový mechanizmus."
