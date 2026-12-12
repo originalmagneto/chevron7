@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
+import CryptoKit
 import Foundation
 import PDFKit
 import SwiftUI
@@ -13,7 +14,7 @@ final class SigningSessionStore {
 
     var step: Step = .intake
     var sourceURL: URL?
-    var sourceBookmark: Data?
+    private var reviewedDigest: SHA256.Digest?
     var document: PDFDocument? {
         didSet { documentGeneration &+= 1 }
     }
@@ -185,6 +186,7 @@ final class SigningSessionStore {
         var plannedOutputURL: URL?
         var inputSignatureState: InputSignatureInspectionResult.State?
         var inputSignatureDetail: String?
+        var reviewedDigest: SHA256.Digest?
 
         init(
             id: UUID,
@@ -319,42 +321,83 @@ final class SigningSessionStore {
         self.mobileSigning = MobileSigningCoordinator(settingsStore: settingsStore)
     }
 
-    func loadDocument(at url: URL) async {
-        await addDocuments(at: [url], selectLast: true)
+    /// Use the order of this selection, even for files already in the queue.
+    func openDocuments(_ urls: [URL]) async {
+        guard !urls.isEmpty else { return }
+        guard canOpenDocuments else {
+            lastError = "Najprv dokončite alebo zrušte prebiehajúci podpis či dávku."
+            return
+        }
+        let ids = await addDocuments(at: urls, selectLast: false)
+        if ids.count == 1, let id = ids.first {
+            await selectQueueItem(id)
+        } else {
+            await prepareBatch(ids: ids)
+        }
     }
 
-    func addDocuments(at urls: [URL], selectLast: Bool = true) async {
+    var isLoadingDrop = false
+
+    var canOpenDocuments: Bool {
+        !isLoadingDrop && !isSigning && !isResolvingCertificate && !isAskingForSigningPIN
+            && batchPhase != .preflighting && batchPhase != .ready && batchPhase != .signing
+    }
+
+    func loadDocument(at url: URL) async {
+        await openDocuments([url])
+    }
+
+    @discardableResult
+    func addDocuments(at urls: [URL], selectLast: Bool = true) async -> [UUID] {
         lastError = nil
-        var lastID: UUID?
-        for url in urls {
-            let standardized = url.standardizedFileURL
-            if let existing = queue.first(where: { $0.url.standardizedFileURL == standardized }) {
-                lastID = existing.id
-                continue
+        var seen = Set<URL>()
+        let ids: [UUID] = urls.compactMap { url in
+            let key = url.standardizedFileURL
+            guard seen.insert(key).inserted else { return nil }
+            if let existing = queue.first(where: { $0.url.standardizedFileURL == key }) {
+                return existing.id
             }
             let item = SigningQueueItem(url: url)
             queue.append(item)
             recentDocumentStore.record(url: url)
-            lastID = item.id
+            return item.id
         }
-        if selectLast, let lastID {
-            await selectQueueItem(lastID)
-        }
+        if selectLast, let lastID = ids.last { await selectQueueItem(lastID) }
+        return ids
     }
 
     /// A signed output can take a further signature: it joins the queue as its own
     /// document, and its signatures decide the format (`sourceSignatureKind`).
     var canAddFurtherSignature: Bool {
-        !isSigning && batchPhase != .preflighting && batchPhase != .ready && batchPhase != .signing
+        canOpenDocuments
     }
 
     func addFurtherSignature(to url: URL) async {
         guard canAddFurtherSignature else { return }
-        await addDocuments(at: [url], selectLast: true)
+        await loadDocument(at: url)
+    }
+
+    func failImport(_ message: String) {
+        guard canOpenDocuments else { return }
+        batchItems = []
+        batchPhase = .idle
+        reset()
+        step = .intake
+        lastError = message
     }
 
     func selectQueueItem(_ id: UUID) async {
-        guard let item = queue.first(where: { $0.id == id }) else { return }
+        guard canOpenDocuments, let item = queue.first(where: { $0.id == id }) else { return }
+        batchItems = []
+        batchPhase = .idle
+        let secured = item.url.startAccessingSecurityScopedResource()
+        defer { if secured { item.url.stopAccessingSecurityScopedResource() } }
+        guard let bytes = try? Data(contentsOf: item.url),
+              let document = previewDocument(for: item.url, data: bytes), document.pageCount > 0 else {
+            failImport("Súbor „\(item.displayName)“ sa nepodarilo otvoriť.")
+            return
+        }
+        reviewedDigest = SHA256.hash(data: bytes)
         selectedQueueID = id
         // The previous document's validation must not land while this one is being opened:
         // its own inspection (which issues the next token) comes after analysis and card refresh.
@@ -363,26 +406,15 @@ final class SigningSessionStore {
         signedOutputURL = item.signedOutputURL
         signedPreviewDocument = item.signedOutputURL.flatMap { previewDocument(for: $0) }
         resultTrees.reset()
-        let secured = item.url.startAccessingSecurityScopedResource()
-        defer { if secured { item.url.stopAccessingSecurityScopedResource() } }
-        guard let document = previewDocument(for: item.url) else {
-            lastError = "Súbor sa nepodarilo otvoriť ako PDF."
-            return
-        }
         self.document = document
         self.sourceURL = item.url
-        sourceSignatureKind = ExistingSignatureGuard.classify(
-            fileName: item.url.lastPathComponent,
-            data: (try? Data(contentsOf: item.url)) ?? Data())
+        sourceSignatureKind = ExistingSignatureGuard.classify(fileName: item.url.lastPathComponent, data: bytes)
         switch sourceSignatureKind {
         case .asicContainer: outputFormat = .attachedASIC
         // A further PAdES signature sits next to the existing one in the same PDF.
         case .signedPDF: outputFormat = .embeddedPAdES
         case .unsignedPDF: break
         }
-        self.sourceBookmark = try? item.url.bookmarkData(options: .withSecurityScope,
-                                                         includingResourceValuesForKeys: nil,
-                                                         relativeTo: nil)
         if item.status == .signed, item.signedOutputURL != nil {
             step = .done
             if let signed = item.signedOutputURL {
@@ -393,17 +425,20 @@ final class SigningSessionStore {
         step = .prepare
         isAnalyzing = true
         let doc = UncheckedSendable(document)
-        analysis = await Task.detached(priority: .userInitiated) {
+        let generation = documentGeneration
+        let currentAnalysis = await Task.detached(priority: .userInitiated) {
             let engine = PDFAnalysisEngine()
             return engine.analyze(document: doc.value)
         }.value ?? .empty()
+        guard generation == documentGeneration else { return }
+        analysis = currentAnalysis
         signaturePage = max(analysis.totalPages - 1, 0)
         isAnalyzing = false
         await refreshIdentities()
         await inspectExistingSignatures()
     }
     func removeQueueItem(_ id: UUID) {
-        guard batchPhase != .preflighting, batchPhase != .ready, batchPhase != .signing else { return }
+        guard canOpenDocuments else { return }
         queue.removeAll { $0.id == id }
         if selectedQueueID == id {
             selectedQueueID = nil
@@ -518,8 +553,12 @@ final class SigningSessionStore {
 
     var externalSigningIsBusy: @MainActor () -> Bool = { false }
 
+    private var canSignCurrentDocument: Bool {
+        canOpenDocuments && batchItems.isEmpty && document != nil && !externalSigningIsBusy()
+    }
+
     var canSign: Bool {
-        document != nil && selectedIdentityID != nil && !isSigning && !externalSigningIsBusy()
+        canSignCurrentDocument && selectedIdentityID != nil
     }
 
     /// Mobile signing always uses the qualified certificate on the eID, which is known only
@@ -619,7 +658,7 @@ final class SigningSessionStore {
     }
 
     var canSignViaMobile: Bool {
-        document != nil && !isSigning && isMobileSigningAvailable
+        canSignCurrentDocument && isMobileSigningAvailable
             && sourceSignatureKind != .asicContainer
             // The phone path can only bake a stamp into the PDF, which a signed PDF refuses.
             && !(preservesSourceBytes && includeVisibleSignature)
@@ -664,7 +703,7 @@ final class SigningSessionStore {
 
     func sign(viaMobile: Bool = false, mobileMethod: MobileSigningMethod = .autogramMobile) async {
         guard !externalSigningIsBusy() else { lastError = "Chevron7 už spracúva inú požiadavku na podpis."; return }
-        guard let document else { return }
+        guard canSignCurrentDocument, let document, let inputURL = sourceURL else { return }
         // Ask for the PIN instead of failing with "Certifikát nie je dostupný".
         if !viaMobile, signingNeedsPIN {
             lastError = nil
@@ -696,16 +735,9 @@ final class SigningSessionStore {
                         certificateLoadError ?? "Pred vizuálnym podpisom sa nepodarilo načítať certifikát.")
                 }
             }
-            // Pôvodné bajty súboru (ako v originálnom Autograme): PDFKit rewrite až keď je nutný.
-            var pdfData: Data
-            if let sourceURL, let original = try? Data(contentsOf: sourceURL), !original.isEmpty {
-                pdfData = original
-            } else {
-                let doc = UncheckedSendable(document)
-                pdfData = try await Task.detached(priority: .userInitiated) {
-                    doc.value.dataRepresentation()
-                }.get() ?? Data()
-            }
+            let secured = inputURL.startAccessingSecurityScopedResource()
+            defer { if secured { inputURL.stopAccessingSecurityScopedResource() } }
+            var pdfData = try Self.reviewedBytes(at: inputURL, matching: reviewedDigest)
             let originalPdfData = pdfData
             pdfaPrepared = false
             pdfaAfterSign = false
@@ -898,24 +930,13 @@ final class SigningSessionStore {
                 timestampQualificationByAuthority[authorityURL] = verdict
             }
             statusText = "Ukladám…"
-            let (directory, stem) = resolveOutputLocation()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            if outputFormat == .embeddedPAdES {
-                try signed.pdfData.write(to: directory.appendingPathComponent("\(stem).pdf"),
-                                         options: [.atomic])
+            let saved = try saveOutput(signed, for: inputURL, format: outputFormat)
+            // Demo can also return a companion container for a PDF.
+            if outputFormat == .embeddedPAdES, signed.asicData != nil {
+                _ = try saveOutput(signed, for: inputURL, format: .attachedASIC)
             }
-            if let asic = signed.asicData {
-                try asic.write(to: directory.appendingPathComponent("\(stem).asice"),
-                               options: [.atomic])
-            }
-            outputDirectory = directory
-            if outputFormat == .embeddedPAdES {
-                signedOutputURL = directory.appendingPathComponent("\(stem).pdf")
-            } else if signed.asicData != nil {
-                signedOutputURL = directory.appendingPathComponent("\(stem).asice")
-            } else {
-                signedOutputURL = directory.appendingPathComponent("\(stem).pdf")
-            }
+            outputDirectory = saved.deletingLastPathComponent()
+            signedOutputURL = saved
             signedDocumentStore?.record(
                 displayName: signedOutputURL?.lastPathComponent ?? pdfName,
                 origin: .app,
@@ -966,23 +987,9 @@ final class SigningSessionStore {
         queue.filter { $0.status == .ready || $0.status == .failed }
     }
 
-    func signAllUnsigned() async {
-        let ids = unsignedQueueItems.map(\.id)
-        for id in ids {
-            await selectQueueItem(id)
-            if let index = queue.firstIndex(where: { $0.id == id }) {
-                queue[index].status = .signing
-            }
-            await sign()
-            if queue.first(where: { $0.id == id })?.status != .signed {
-                break
-            }
-        }
-    }
-
     func prepareBatch(ids: [UUID]) async {
         guard !externalSigningIsBusy() else { return }
-        guard batchPhase != .preflighting, batchPhase != .signing else { return }
+        guard !isLoadingDrop, !isSigning, batchPhase != .preflighting, batchPhase != .signing else { return }
         invalidateBatchWork()
         let generation = batchGeneration
         batchPhase = .preflighting
@@ -1034,20 +1041,22 @@ final class SigningSessionStore {
         var blockingErrors: [String] = inputErrors
         guard batchGeneration == generation else { return }
         var documents: [UUID: PDFDocument] = [:]
-        for item in selectedItems {
+        for index in batchItems.indices {
+            let item = batchItems[index]
             let secured = item.url.startAccessingSecurityScopedResource()
             defer { if secured { item.url.stopAccessingSecurityScopedResource() } }
-            guard item.url.isFileURL,
-                  FileManager.default.isReadableFile(atPath: item.url.path),
-                  let document = PDFDocument(url: item.url),
-                  document.pageCount > 0 else {
-                let message = "Dokument \(item.displayName) sa nepodarilo načítať ako PDF."
-                if let batchIndex = batchItems.firstIndex(where: { $0.id == item.id }) {
-                    batchItems[batchIndex].state = .failed
-                    batchItems[batchIndex].errorMessage = message
-                }
+            if ExistingSignatureGuard.hasContainerExtension(item.url.lastPathComponent) {
+                batchItems[index].state = .failed
+                batchItems[index].errorMessage = Self.containerInBatchMessage
                 continue
             }
+            guard item.url.isFileURL, let data = try? Data(contentsOf: item.url),
+                  let document = PDFDocument(data: data), document.pageCount > 0 else {
+                batchItems[index].state = .failed
+                batchItems[index].errorMessage = "Dokument \(item.displayName) sa nepodarilo načítať ako PDF."
+                continue
+            }
+            batchItems[index].reviewedDigest = SHA256.hash(data: data)
             documents[item.id] = document
         }
 
@@ -1200,16 +1209,6 @@ final class SigningSessionStore {
             }
         }
 
-        for item in selectedItems where documents[item.id] != nil {
-            // A batch signs PDFs; a container's own signatures would be lost when its
-            // PDF is extracted and signed again, so it is signed on its own instead.
-            guard ExistingSignatureGuard.hasContainerExtension(item.url.lastPathComponent),
-                  let batchIndex = batchItems.firstIndex(where: { $0.id == item.id }) else {
-                continue
-            }
-            batchItems[batchIndex].state = .failed
-            batchItems[batchIndex].errorMessage = Self.containerInBatchMessage
-        }
         if let planningError = planBatchOutputs(for: snapshot) {
             blockingErrors.append(planningError)
         }
@@ -1280,7 +1279,7 @@ final class SigningSessionStore {
             do {
                 let planned = try outputService.previewUniqueSibling(
                     for: firstURL,
-                    in: outputLocation(for: firstURL).directory,
+                    in: outputDirectory(for: firstURL),
                     stem: containerStem,
                     stemSuffix: "",
                     outputExtension: "asice")
@@ -1298,7 +1297,7 @@ final class SigningSessionStore {
             do {
                 let planned = try outputService.previewUniqueSibling(
                     for: url,
-                    in: outputLocation(for: url).directory,
+                    in: outputDirectory(for: url),
                     stemSuffix: "_podpisane",
                     outputExtension: outputExtension,
                     occupiedURLs: plannedURLs)
@@ -1453,6 +1452,13 @@ final class SigningSessionStore {
         batchItems = previousItems.map { preparedByID[$0.id] ?? $0 }
         batchCompletedCount = batchItems.filter { $0.state == .signed }.count
         batchFailedCount = batchItems.filter { $0.state == .failed }.count
+        // Retry only the bytes the user already approved. A replacement needs new consent.
+        if previousItems.contains(where: { old in
+            old.state == .failed && preparedByID[old.id]?.reviewedDigest != old.reviewedDigest
+        }) {
+            lastError = "Obsah dávky sa zmenil. Pred podpisom znova skontrolujte dokumenty."
+            return
+        }
         await startBatch()
     }
 
@@ -1478,8 +1484,8 @@ final class SigningSessionStore {
             var usedNames = Set<String>()
             for item in selectedItems {
                 try checkBatchGeneration(generation)
-                let document = try loadBatchPDF(item.url)
-                var pdfData = try batchPDFData(for: item.url, document: document)
+                let (original, document) = try Self.reviewedPDF(item)
+                var pdfData = original
                 // A signed PDF goes in untouched: the stamp and PDF/A rewrite would drop its signature.
                 let keepsBytes = ExistingSignatureGuard.pdfContainsSignature(pdfData)
                 if snapshot.includeVisibleSignature, !keepsBytes {
@@ -1542,34 +1548,17 @@ final class SigningSessionStore {
                     signsExtraFilesAsDataObjects: true,
                     includeContentTimestamp: snapshot.includeContentTimestamp))
             }
-            guard let asicData = signed.asicData else {
-                throw SigningError.signingFailed("Podpisový provider nevytvoril ASiC-E kontajner.")
-            }
-            let directory = outputLocation(for: firstItem.url).directory
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let reservation = try outputService.reserveUniqueSibling(
-                for: firstItem.url,
-                in: directory,
-                stem: snapshot.containerStem,
-                stemSuffix: snapshot.containerStem == nil ? "_podpisane" : "",
-                outputExtension: "asice")
-            do {
-                try checkBatchGeneration(generation)
-                try asicData.write(to: reservation.temporaryURL, options: [.atomic])
-                try outputService.finalize(reservation)
-            } catch {
-                outputService.discard(reservation)
-                throw error
-            }
-
+            try checkBatchGeneration(generation)
+            let saved = try saveOutput(signed, for: firstItem.url, format: .attachedASIC,
+                                       stem: snapshot.containerStem)
             for index in batchItems.indices where batchItems[index].state == .pending {
                 batchItems[index].state = .signed
-                batchItems[index].outputURL = reservation.finalURL
-                batchItems[index].plannedOutputURL = reservation.finalURL
+                batchItems[index].outputURL = saved
+                batchItems[index].plannedOutputURL = saved
                 batchItems[index].errorMessage = nil
                 if let queueIndex = queue.firstIndex(where: { $0.id == batchItems[index].id }) {
                     queue[queueIndex].status = .signed
-                    queue[queueIndex].signedOutputURL = reservation.finalURL
+                    queue[queueIndex].signedOutputURL = saved
                     queue[queueIndex].errorMessage = nil
                 }
             }
@@ -1597,29 +1586,24 @@ final class SigningSessionStore {
         }
     }
 
-    private func loadBatchPDF(_ url: URL) throws -> PDFDocument {
-        if url.pathExtension.lowercased() == "asice",
-           let data = try? Data(contentsOf: url),
-           let pdfData = ASiCEContainerVerifier.extractPDFData(data),
-           let document = PDFDocument(data: pdfData) {
-            return document
-        }
-        guard let document = PDFDocument(url: url) else {
-            throw SigningError.signingFailed("Súbor \(url.lastPathComponent) sa nepodarilo otvoriť ako PDF.")
-        }
-        return document
-    }
-
-    private func batchPDFData(for url: URL, document: PDFDocument) throws -> Data {
-        if url.pathExtension.lowercased() != "asice",
-           let data = try? Data(contentsOf: url),
-           !data.isEmpty {
-            return data
-        }
-        guard let data = document.dataRepresentation(), !data.isEmpty else {
-            throw SigningError.signingFailed("PDF dokument \(url.lastPathComponent) neobsahuje žiadne dáta.")
+    /// The bytes sent for signing must match the preview or batch review, including
+    /// any existing signatures. Never substitute a PDFKit rewrite for a missing file.
+    private static func reviewedBytes(at url: URL, matching digest: SHA256.Digest?) throws -> Data {
+        guard let digest, let data = try? Data(contentsOf: url), SHA256.hash(data: data) == digest else {
+            throw SigningError.signingFailed(
+                "Súbor „\(url.lastPathComponent)“ sa zmenil alebo už nie je dostupný. Otvorte ho znova a skontrolujte.")
         }
         return data
+    }
+
+    private static func reviewedPDF(_ item: BatchItem) throws -> (Data, PDFDocument) {
+        let secured = item.url.startAccessingSecurityScopedResource()
+        defer { if secured { item.url.stopAccessingSecurityScopedResource() } }
+        let data = try reviewedBytes(at: item.url, matching: item.reviewedDigest)
+        guard let document = PDFDocument(data: data) else {
+            throw SigningError.signingFailed("Súbor „\(item.displayName)“ sa nepodarilo otvoriť ako PDF.")
+        }
+        return (data, document)
     }
 
     private struct BatchCancellationError: Error {}
@@ -1640,24 +1624,8 @@ final class SigningSessionStore {
         generation: UUID
     ) async throws -> BatchSigningOutput {
         try checkBatchGeneration(generation)
-        let secured = item.url.startAccessingSecurityScopedResource()
-        defer { if secured { item.url.stopAccessingSecurityScopedResource() } }
-        guard let document = PDFDocument(url: item.url) else {
-            throw SigningError.signingFailed("Súbor sa nepodarilo otvoriť ako PDF.")
-        }
-        var pdfData: Data
-        if let original = try? Data(contentsOf: item.url), !original.isEmpty {
-            pdfData = original
-        } else {
-            let doc = UncheckedSendable(document)
-            pdfData = try await Task.detached(priority: .userInitiated) {
-                doc.value.dataRepresentation()
-            }.get() ?? Data()
-        }
-        guard !pdfData.isEmpty else {
-            throw SigningError.signingFailed("PDF dokument neobsahuje žiadne dáta.")
-        }
-        let originalPDFData = pdfData
+        let (originalPDFData, document) = try Self.reviewedPDF(item)
+        var pdfData = originalPDFData
         // A signed PDF goes in untouched: the stamp and PDF/A rewrite would drop its signature.
         let rewritesPDF = !ExistingSignatureGuard.pdfContainsSignature(pdfData)
         var didPreparePDFA = false
@@ -1828,39 +1796,11 @@ final class SigningSessionStore {
         }
 
         try checkBatchGeneration(generation)
-        let directory = outputLocation(for: item.url).directory
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try checkBatchGeneration(generation)
-        let outputData: Data
-        let outputExtension: String
-        if snapshot.outputFormat == .embeddedPAdES {
-            outputData = signed.pdfData
-            outputExtension = "pdf"
-        } else if let asic = signed.asicData {
-            outputData = asic
-            outputExtension = "asice"
-        } else {
-            outputData = signed.pdfData
-            outputExtension = "pdf"
-        }
-        let reservation = try outputService.reserveUniqueSibling(
-            for: item.url,
-            in: directory,
-            stemSuffix: "_podpisane",
-            outputExtension: outputExtension)
-        do {
-            try checkBatchGeneration(generation)
-            try outputData.write(to: reservation.temporaryURL, options: [.atomic])
-            try checkBatchGeneration(generation)
-            try outputService.finalize(reservation)
-        } catch {
-            outputService.discard(reservation)
-            throw error
-        }
+        let saved = try saveOutput(signed, for: item.url, format: snapshot.outputFormat)
         return BatchSigningOutput(
             result: signed,
-            outputURL: reservation.finalURL,
-            outputDirectory: directory,
+            outputURL: saved,
+            outputDirectory: saved.deletingLastPathComponent(),
             pdfaPrepared: didPreparePDFA && !didFallbackToOriginal,
             pdfaAfterSign: PDFAValidator().validate(signed.pdfData).isValid
                 || (signed.asicData != nil && didPreparePDFA && !didFallbackToOriginal))
@@ -1906,9 +1846,9 @@ final class SigningSessionStore {
         }
         return nil
     }
-    private func previewDocument(for url: URL) -> PDFDocument? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        if url.pathExtension.lowercased() != "asice" {
+    private func previewDocument(for url: URL, data bytes: Data? = nil) -> PDFDocument? {
+        guard let data = bytes ?? (try? Data(contentsOf: url)) else { return nil }
+        if !ExistingSignatureGuard.hasContainerExtension(url.lastPathComponent) {
             return PDFDocument(data: data)
         }
         guard let pdfData = ASiCEContainerVerifier.extractPDFData(data) else {
@@ -1944,13 +1884,44 @@ final class SigningSessionStore {
         }.value ?? data
     }
 
-    private func outputLocation(for url: URL) -> (directory: URL, stem: String) {
-        let directory = FileManager.default.isWritableFile(
-            atPath: url.deletingLastPathComponent().path)
-            ? url.deletingLastPathComponent() : settingsStore.outputDirectory
-        return (directory, "\(url.deletingPathExtension().lastPathComponent)_podpisane")
+    private func outputDirectory(for url: URL) -> URL {
+        let directory = url.deletingLastPathComponent()
+        guard !DroppedFileURL.isStagedCopy(url), FileManager.default.isWritableFile(atPath: directory.path)
+        else { return settingsStore.outputDirectory }
+        return directory
     }
 
+    /// The caller checks cancellation after the last await. Reservation, write and
+    /// exclusive publication stay synchronous so no other session can take over.
+    private func saveOutput(_ signed: SignedConversionResult, for source: URL,
+                            format: SigningOutputFormat, stem: String? = nil) throws -> URL {
+        let data: Data
+        let ext: String
+        switch format {
+        case .embeddedPAdES:
+            data = signed.pdfData
+            ext = "pdf"
+        case .attachedASIC:
+            guard let container = signed.asicData else {
+                throw SigningError.signingFailed("Podpisová služba nevytvorila kontajner ASiC-E.")
+            }
+            data = container
+            ext = "asice"
+        }
+        let directory = outputDirectory(for: source)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let reservation = try outputService.reserveUniqueSibling(
+            for: source, in: directory, stem: stem, stemSuffix: stem == nil ? "_podpisane" : "",
+            outputExtension: ext)
+        do {
+            try data.write(to: reservation.temporaryURL, options: [.atomic])
+            try outputService.finalize(reservation)
+            return reservation.finalURL
+        } catch {
+            outputService.discard(reservation)
+            throw error
+        }
+    }
 
     var stampDisplayName: String {
         displayName()
@@ -1980,7 +1951,7 @@ final class SigningSessionStore {
         selectedQueueID = nil
         step = queue.isEmpty ? .intake : .prepare
         sourceURL = nil
-        sourceBookmark = nil
+        reviewedDigest = nil
         document = nil
         analysis = .empty()
         result = nil
@@ -2000,32 +1971,5 @@ final class SigningSessionStore {
         selectedIdentityID = identity
         batchContainerName = ""
         batchContainerDefaultName = ""
-    }
-
-    func resolveOutputLocation() -> (directory: URL, stem: String) {
-        let fallback = settingsStore.outputDirectory
-        let originalName = sourceURL?.deletingPathExtension().lastPathComponent ?? "dokument"
-        let stem = "\(originalName)_podpisane"
-        if let scoped = resolvedSourceURL() {
-            let directory = scoped.deletingLastPathComponent()
-            if FileManager.default.isWritableFile(atPath: directory.path) {
-                return (directory, stem)
-            }
-        }
-        return (fallback, stem)
-    }
-
-    private func resolvedSourceURL() -> URL? {
-        if let bookmark = sourceBookmark {
-            var stale = false
-            if let url = try? URL(resolvingBookmarkData: bookmark,
-                                  options: [.withSecurityScope],
-                                  relativeTo: nil,
-                                  bookmarkDataIsStale: &stale) {
-                _ = url.startAccessingSecurityScopedResource()
-                return url
-            }
-        }
-        return sourceURL
     }
 }

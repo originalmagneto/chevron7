@@ -10,15 +10,17 @@ Podrobný popis toho, čo Chevron7 robí a ako. Stiahnutie, požiadavky a inšta
 
 ## Podpisovanie
 
-1. Otvorte PDF cez `⌘O`, potiahnutím do okna, dvojklikom alebo cez **Otvoriť v** vo Finderi, alebo ho podpíšte rýchlou akciou vo Finderi. Podpísaný súbor sa uloží vedľa pôvodného pod jeho menom s príponou `_podpisane`. Do vlastného priečinka aplikácie sa uloží len vtedy, keď pôvodný priečinok nie je zapisovateľný alebo keď dokument prišiel bez súboru (napríklad obrázok potiahnutý z inej aplikácie).
-2. Pri viacerých dokumentoch kliknite vo fronte podpisovania na **Podpísať všetky** (pozri [Dávkové podpisovanie](#dávkové-podpisovanie)).
+1. Otvorte PDF cez `⌘O`, potiahnutím do okna, dvojklikom alebo cez **Otvoriť v** vo Finderi. Vo Finderi môžete použiť aj samostatnú rýchlu akciu. Pri podpise v okne aplikácie sa výsledok uloží vedľa pôvodného súboru s príponou `_podpisane`. Ak tam už taký súbor je, nový dostane číslo, napríklad `zmluva_podpisane (2).pdf`. Ak do priečinka nemožno zapisovať alebo ak z inej aplikácie potiahnete obrázok či dokument bez pôvodnej cesty, výsledok nájdete vo výstupnom priečinku aplikácie.
+2. Ak vyberiete alebo potiahnete do okna viac PDF naraz, otvorí sa [kontrola dávky](#dávkové-podpisovanie). Ak ste ich pridávali po jednom, použite vo fronte **Podpísať všetky**. Kontajner ASiC-E otvorte samostatne.
 3. Vyberte formát, certifikát a voliteľne vizuálny podpis a kvalifikovanú časovú pečiatku.
 4. Podpíšte cez **Podpísať KEP** (karta v čítačke) alebo **Podpísať mobilom** (občiansky preukaz s NFC cez iPhone).
 5. Skontrolujte výsledok. Obrazovka po podpise ukáže podpisy dokumentu a ich overenie.
 
 ### Podpísané dokumenty a ich overenie
 
-Podpísané PDF aj kontajner `.asice` otvoríte z Findera dvojklikom, cez **Otvoriť v** alebo potiahnutím na ikonu v Docku. Chevron7 sa v ponuke **Otvoriť v** ponúka aj vtedy, keď kontajnery `.asice` má na Macu na starosti iná aplikácia. Dokument sa otvorí na obrazovke podpisovania so stromom podpisov: pri každom podpise je podpisujúci, druh podpisu (KEP, kvalifikovaná pečať, nekvalifikovaný) a výsledok overenia, a to aj pri podpisoch vnorených v dokumentoch vnútri kontajnera. Najprv sa ukáže rýchle čítanie, overenie voči európskym zoznamom dôveryhodných služieb dobehne na pozadí. **Overiť znova** overenie zopakuje, **Overiť aj na slovensko.sk** otvorí štátnu overovaciu službu v prehliadači. Overenie v aplikácii je informatívne.
+Ak sa súbor po otvorení alebo kontrole dávky zmenil, Chevron7 ho nepodpíše. Otvorte ho znova a skontrolujte jeho obsah.
+
+Podpísané PDF aj kontajner `.asice` alebo `.sce` otvoríte z Findera dvojklikom, cez **Otvoriť v** alebo potiahnutím na ikonu v Docku. Chevron7 sa v ponuke **Otvoriť v** ponúka aj vtedy, keď kontajnery `.asice` má na Macu na starosti iná aplikácia. Dokument sa otvorí na obrazovke podpisovania so stromom podpisov: pri každom podpise je podpisujúci, druh podpisu (KEP, kvalifikovaná pečať, nekvalifikovaný) a výsledok overenia, a to aj pri podpisoch vnorených v dokumentoch vnútri kontajnera. Najprv sa ukáže rýchle čítanie, overenie voči európskym zoznamom dôveryhodných služieb dobehne na pozadí. **Overiť znova** overenie zopakuje, **Overiť aj na slovensko.sk** otvorí štátnu overovaciu službu v prehliadači. Overenie v aplikácii je informatívne.
 
 K už podpísanému dokumentu pridáte ďalší podpis tlačidlom **Pridať ďalší podpis**. Podpísané PDF ani kontajner sa pritom nemenia: PDF sa nekonvertuje do PDF/A ani sa doň nevpaľuje pečiatka a kontajner sa rozšíri o nový podpis, aby pôvodné podpisy ostali platné. Kontajner rozšíri iba podpis kartou, nie mobilom.
 

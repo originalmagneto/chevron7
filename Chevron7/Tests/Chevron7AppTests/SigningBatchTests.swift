@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
+import UniformTypeIdentifiers
 import PDFKit
 import XCTest
 import Chevron7TestSupport
@@ -10,6 +11,192 @@ import Chevron7Kit
 
 @MainActor
 final class SigningBatchTests: XCTestCase {
+    func testLoadingADropHoldsTheSelectionAcrossCommands() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let urls = [makePDF(named: "first.pdf"), makePDF(named: "second.pdf")]
+        await store.addDocuments(at: urls)
+        let first = try XCTUnwrap(store.queue.first?.id)
+        store.isLoadingDrop = true
+        XCTAssertFalse(store.canOpenDocuments)
+        XCTAssertFalse(store.canSign)
+        XCTAssertFalse(store.canSignViaMobile)
+        await store.selectQueueItem(first)
+        await store.openDocuments([urls[0]])
+        await store.sign()
+        XCTAssertEqual(store.sourceURL, urls[1])
+        let requests = await provider.recordedRequests()
+        XCTAssertTrue(requests.isEmpty)
+        store.isLoadingDrop = false
+        await store.openDocuments([urls[0]])
+        XCTAssertEqual(store.sourceURL, urls[0])
+    }
+
+    func testUnreadableSelectionCannotSignThePreviousPreview() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let first = makePDF(named: "first.pdf")
+        await store.loadDocument(at: first)
+        XCTAssertNotNil(store.document)
+        let broken = first.deletingLastPathComponent().appendingPathComponent("broken.pdf")
+        try Data("invalid".utf8).write(to: broken)
+
+        await store.loadDocument(at: broken)
+        XCTAssertNotNil(store.lastError)
+        XCTAssertNil(store.document)
+        XCTAssertNil(store.sourceURL)
+        XCTAssertNil(store.selectedQueueID)
+        XCTAssertFalse(store.canSign)
+        XCTAssertFalse(store.canSignViaMobile)
+        await store.sign()
+        let requests = await provider.recordedRequests()
+        XCTAssertTrue(requests.isEmpty)
+        XCTAssertEqual(store.queue.first?.status, .ready)
+        await store.loadDocument(at: first)
+        XCTAssertEqual(store.sourceURL, first)
+        XCTAssertNil(store.lastError)
+    }
+
+    func testSCEOpensAndSignsTheOriginalContainer() async throws {
+        let provider = RecordingSigningProvider(addsSignatureToExistingContainer: true)
+        let store = makeStore(provider: provider)
+        let file = try makeContainer(named: "zmluva.SCE")
+        await store.loadDocument(at: file)
+        XCTAssertEqual(store.sourceSignatureKind, .asicContainer)
+        XCTAssertNotNil(store.document)
+        await store.sign()
+        let requests = await provider.recordedRequests()
+        XCTAssertEqual(requests.first?.filename, file.lastPathComponent)
+        XCTAssertEqual(requests.first?.pdfData, try Data(contentsOf: file))
+    }
+
+    func testReplacingAnOpenPDFRequiresReviewBeforeSigning() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let url = makePDF(named: "first.pdf")
+        await store.loadDocument(at: url)
+        let replacement = try Data(contentsOf: makePDF(named: "other.pdf", pageCount: 2))
+        try replacement.write(to: url, options: .atomic)
+        await store.sign()
+        let requests = await provider.recordedRequests()
+        XCTAssertTrue(requests.isEmpty)
+        XCTAssertNotNil(store.lastError)
+        await store.loadDocument(at: url)
+        XCTAssertEqual(store.document?.pageCount, 2)
+        await store.sign()
+        let retried = await provider.recordedRequests()
+        XCTAssertEqual(retried.count, 1)
+        XCTAssertEqual(retried.first?.pdfData, replacement)
+    }
+
+    func testReplacingOneInputBlocksTheCombinedContainer() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let urls = [makePDF(named: "a.pdf"), makePDF(named: "b.pdf")]
+        store.outputFormat = .attachedASIC
+        store.batchASiCPackaging = .combined
+        await store.addDocuments(at: urls, selectLast: false)
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        XCTAssertTrue(store.batchCanStart)
+        try Data(contentsOf: makePDF(named: "c.pdf", pageCount: 2)).write(to: urls[1], options: .atomic)
+        await store.startBatch()
+        let requests = await provider.recordedRequests()
+        XCTAssertTrue(requests.isEmpty)
+        XCTAssertEqual(store.batchFailedCount, 2)
+        await store.retryFailedBatchItems()
+        XCTAssertEqual(store.batchPhase, .ready)
+        let retries = await provider.signCount()
+        XCTAssertEqual(retries, 0)
+    }
+
+    func testDropReviewsOnlyThisSelectionInItsOwnOrder() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let urls = ["C.pdf", "A.pdf", "B.pdf"].map { makePDF(named: $0) }
+        await store.addDocuments(at: [urls[2], makePDF(named: "other.pdf")], selectLast: false)
+        let sources = (urls + [urls[0]]).map { url in
+            let source = NSItemProvider()
+            source.registerFileRepresentation(forTypeIdentifier: UTType.pdf.identifier,
+                                              fileOptions: .openInPlace, visibility: .all) { done in
+                done(url, true, nil)
+                return nil
+            }
+            return source
+        }
+        let loaded = await withCheckedContinuation { continuation in
+            DroppedFileURL.loadSelection(sources) { continuation.resume(returning: $0) }
+        }
+        await store.openDocuments(try XCTUnwrap(loaded))
+        XCTAssertEqual(store.batchItems.map(\.url.standardizedFileURL), urls.map(\.standardizedFileURL))
+        XCTAssertTrue(store.batchCanStart)
+        let count = await provider.signCount()
+        XCTAssertEqual(count, 0)
+        await store.openDocuments([makePDF(named: "late.pdf")])
+        XCTAssertEqual(store.queue.count, 4)
+        XCTAssertEqual(store.batchPhase, .ready)
+        store.cancelBatch()
+        await store.openDocuments([urls[0]])
+        XCTAssertTrue(store.batchItems.isEmpty)
+        XCTAssertEqual(store.step, .prepare)
+    }
+
+    func testPromisedDropSavesOutsideTheTemporaryCopy() async throws {
+        let pdf = makePDF(named: "receipt.pdf")
+        let source = NSItemProvider()
+        source.registerFileRepresentation(forTypeIdentifier: UTType.pdf.identifier,
+                                          fileOptions: [], visibility: .all) { done in
+            done(pdf, false, nil)
+            return nil
+        }
+        let loaded = await withCheckedContinuation { continuation in
+            DroppedFileURL.loadSelection([source]) { continuation.resume(returning: $0) }
+        }
+        let copy = try XCTUnwrap(loaded?.first)
+        XCTAssertNotEqual(copy, pdf)
+        let store = makeStore(provider: RecordingSigningProvider())
+        await store.loadDocument(at: copy)
+        store.outputFormat = .embeddedPAdES
+        await store.sign()
+
+        let result = try XCTUnwrap(store.signedOutputURL, store.lastError ?? "")
+        XCTAssertEqual(result.deletingLastPathComponent().resolvingSymlinksInPath().path,
+                       store.settingsStore.outputDirectory.resolvingSymlinksInPath().path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: result.path))
+    }
+
+    func testFailedDropDoesNotReturnAPartialSelection() async {
+        let pdf = NSItemProvider(contentsOf: makePDF(named: "good.pdf"))
+        guard let pdf else { return XCTFail("No PDF provider") }
+        let urls = await withCheckedContinuation { continuation in
+            DroppedFileURL.loadSelection([pdf, NSItemProvider()]) { continuation.resume(returning: $0) }
+        }
+        XCTAssertNil(urls)
+    }
+
+    func testReplacingAnInputInASeparateBatchStopsBeforeTheProvider() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let files = [makePDF(named: "a.pdf"), makePDF(named: "b.pdf")]
+        await store.openDocuments(files)
+        XCTAssertTrue(store.batchCanStart)
+        try Data(contentsOf: makePDF(named: "other.pdf", pageCount: 2)).write(to: files[0], options: .atomic)
+        let started = Task { await store.startBatch() }
+        let deadline = ContinuousClock.now + .seconds(30)
+        while store.batchErrorDecisionRequest == nil && store.batchPhase != .completed && ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        guard store.batchErrorDecisionRequest != nil else {
+            store.cancelBatch()
+            await started.value
+            return XCTFail("No batch failure decision")
+        }
+        store.decideBatchFailure(.stopBatch)
+        await started.value
+        XCTAssertEqual(store.batchItems.map(\.state), [.failed, .skipped])
+        let count = await provider.signCount()
+        XCTAssertEqual(count, 0)
+    }
+
     func testOutputFormatPresentationLabelsMapToExistingFormats() {
         let pades = SigningOutputFormatPresentation.allCases.first { $0.label == "PAdES" }
         let asice = SigningOutputFormatPresentation.allCases.first { $0.label == "ASiC-E / XAdES" }
@@ -182,6 +369,41 @@ final class SigningBatchTests: XCTestCase {
 
 
  
+    func testMissingRequestedContainerDoesNotReportSuccessOrWriteThePDF() async {
+        let store = makeStore(provider: RecordingSigningProvider(returnsContainer: false))
+        let file = makePDF(named: "contract.pdf")
+        await store.loadDocument(at: file)
+        store.outputFormat = .attachedASIC
+
+        await store.sign()
+
+        XCTAssertNotNil(store.lastError)
+        XCTAssertNil(store.signedOutputURL)
+        XCTAssertEqual(store.queue.first?.status, .failed)
+        let directory = file.deletingLastPathComponent()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["contract.pdf"])
+    }
+
+    func testSingleSignaturePreservesEarlierOutputsAndReportsTheActualFile() async throws {
+        for ext in ["pdf", "asice"] {
+            let store = makeStore(provider: RecordingSigningProvider())
+            let source = makePDF(named: "contract.pdf")
+            let existing = source.deletingLastPathComponent().appendingPathComponent("contract_podpisane.\(ext)")
+            let original = Data("previous output".utf8)
+            try original.write(to: existing)
+            await store.loadDocument(at: source)
+            store.outputFormat = ext == "pdf" ? .embeddedPAdES : .attachedASIC
+
+            await store.sign()
+
+            XCTAssertEqual(try Data(contentsOf: existing), original)
+            let saved = try XCTUnwrap(store.signedOutputURL, store.lastError ?? "")
+            XCTAssertEqual(saved.lastPathComponent, "contract_podpisane (2).\(ext)")
+            XCTAssertEqual(store.queue.first?.signedOutputURL, saved)
+            XCTAssertFalse(try Data(contentsOf: saved).isEmpty)
+        }
+    }
+
     func testBatchOutputCollisionUsesDeterministicSiblingWithoutReplacingExisting() async {
         let provider = RecordingSigningProvider()
         let store = makeStore(provider: provider)
@@ -1561,6 +1783,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
     private let delayedNames: Set<String>
     private let availableDelayNanoseconds: UInt64
     private let identityAvailable: Bool
+    private let returnsContainer: Bool
     nonisolated let addsSignatureToExistingContainer: Bool
     nonisolated let alwaysAddsQualifiedTimestamp: Bool
     nonisolated let addsContentTimestamp: Bool
@@ -1575,6 +1798,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
         delayedNames: Set<String> = [],
         identityRequiresPIN: Bool = false,
         identityAvailable: Bool = true,
+        returnsContainer: Bool = true,
         availableDelayNanoseconds: UInt64 = 0,
         availableIdentity: SigningIdentityInfo? = nil,
         resolvedIdentities: [SigningIdentityInfo]? = nil,
@@ -1596,6 +1820,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
         self.failOnceNames = failOnceNames
         self.delayedNames = delayedNames
         self.identityAvailable = identityAvailable
+        self.returnsContainer = returnsContainer
         self.availableDelayNanoseconds = availableDelayNanoseconds
     }
 
@@ -1645,7 +1870,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
         }
         return SignedConversionResult(
             pdfData: request.pdfData,
-            asicData: request.outputFormat == .attachedASIC
+            asicData: returnsContainer && request.outputFormat == .attachedASIC
                 ? Data([0x50, 0x4B, 0x03, 0x04]) : nil,
             signedAt: Date(),
             signatureLabel: "Test signature",

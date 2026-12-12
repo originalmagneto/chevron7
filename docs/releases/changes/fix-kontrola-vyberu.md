@@ -1,0 +1,1 @@
+- **Viac PDF môžete potiahnuť do okna naraz.** Pred podpisom uvidíte vybrané dokumenty v dávke. Ak sa nový súbor nedá otvoriť, nezostane aktívny predošlý náhľad. Ak sa obsah súboru po kontrole zmení, Chevron7 ho nepodpíše a vyzve vás na novú kontrolu.

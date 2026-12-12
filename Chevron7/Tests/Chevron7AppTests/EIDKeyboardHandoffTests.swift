@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
-import PDFKit
 import XCTest
 @testable import Chevron7App
 import Chevron7Kit
@@ -98,7 +97,7 @@ final class EIDKeyboardHandoffTests: XCTestCase {
         let log = EventLog()
         let store = makeSigningStore(log: log, identity: Self.eid)
         store.signingPIN = "123456"
-        store.document = try XCTUnwrap(PDFDocument(data: TestPDFBuilderApp.typicalContractPDF()))
+        try await openContract(in: store)
 
         await store.sign()
 
@@ -110,7 +109,7 @@ final class EIDKeyboardHandoffTests: XCTestCase {
         let log = EventLog()
         let store = makeSigningStore(log: log, identity: Self.pinCard)
         store.signingPIN = "123456"
-        store.document = try XCTUnwrap(PDFDocument(data: TestPDFBuilderApp.typicalContractPDF()))
+        try await openContract(in: store)
 
         await store.sign()
 
@@ -148,7 +147,7 @@ final class EIDKeyboardHandoffTests: XCTestCase {
     func testSigningWithAnEIDAndNoPINGoesStraightToTheCard() async throws {
         let log = EventLog()
         let store = makeSigningStore(log: log, identity: Self.eid)
-        store.document = try XCTUnwrap(PDFDocument(data: TestPDFBuilderApp.typicalContractPDF()))
+        try await openContract(in: store)
 
         await store.sign()
 
@@ -209,6 +208,13 @@ final class EIDKeyboardHandoffTests: XCTestCase {
     private static let pinCard = SigningIdentityInfo(
         id: "engine-cert:ica", label: "Ján Tester", issuerSummary: "I.CA Qualified 2 CA",
         isQualified: true, hasPrivateKey: true, requiresPIN: true, usesProtectedAuthenticationPath: false)
+
+    private func openContract(in store: SigningSessionStore) async throws {
+        let url = makeTemporaryDirectory("eid-handoff").appendingPathComponent("contract.pdf")
+        try TestPDFBuilderApp.typicalContractPDF().write(to: url)
+        await store.loadDocument(at: url)
+        XCTAssertEqual(store.sourceURL, url)
+    }
 
     private func makeSigningStore(log: EventLog, identity: SigningIdentityInfo) -> SigningSessionStore {
         let settings = makeSettingsStore()

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
+import Chevron7Kit
+import UniformTypeIdentifiers
 
 /// Resolves the file a drop came from.
 ///
@@ -12,6 +14,69 @@ import Foundation
 /// signed output then went to a temporary directory under a generated name.
 /// Asking for the document's own type in place returns the original file.
 enum DroppedFileURL {
+    /// Start every load before the drop handler returns. A slow provider must
+    /// neither reorder the selection nor cause a partial batch.
+    @MainActor
+    static func loadSelection(_ providers: [NSItemProvider],
+                              completion: @escaping @MainActor ([URL]?) -> Void) {
+        guard !providers.isEmpty else { return completion(nil) }
+        let count = providers.count
+        let (results, pending) = AsyncStream<(Int, URL?)>.makeStream()
+        for (index, provider) in providers.enumerated() {
+            loadDocument(from: provider) { url in
+                pending.yield((index, url))
+            }
+        }
+        Task { @MainActor in
+            var urls = [URL?](repeating: nil, count: count)
+            for await (index, url) in results.prefix(count) {
+                urls[index] = url
+            }
+            let loaded = urls.compactMap { $0 }
+            completion(loaded.count == count ? loaded : nil)
+        }
+    }
+
+    // A provider without an original file gives us a temporary source. Only
+    // these copies should use the app's Output folder even when writable.
+    private static let stagingDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("Chevron7-Signing", isDirectory: true)
+
+    static func isStagedCopy(_ url: URL) -> Bool {
+        url.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL
+            == stagingDirectory.standardizedFileURL
+    }
+
+    static var supportedTypes: [UTType] { ContainerFileTypes.documents + ImageToPDFConverter.supportedTypes }
+
+    @MainActor
+    private static func loadDocument(from provider: NSItemProvider,
+                                     completion: @escaping @Sendable (URL?) -> Void) {
+        guard let type = supportedTypes.first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) })
+        else { return completion(nil) }
+        let name = pdfName(suggested: provider.suggestedName)
+        let isImage = type.conforms(to: .image)
+        let loadBytes: @MainActor @Sendable () -> Void = {
+            provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+                guard let data, !data.isEmpty else { return completion(nil) }
+                let bytes = isImage ? ImageToPDFConverter.pdf(fromImageData: data) : data
+                let filename = isImage || type == .pdf
+                    ? name : (name as NSString).deletingPathExtension + ".asice"
+                guard let bytes, let url = temporaryFile(named: filename, in: stagingDirectory) else { return completion(nil) }
+                do {
+                    try bytes.write(to: url)
+                    completion(url)
+                } catch {
+                    completion(nil)
+                }
+            }
+        }
+        if isImage { return loadBytes() }
+        load(from: provider, typeIdentifier: type.identifier, temporaryDirectory: stagingDirectory) { url in
+            if let url { completion(url) } else { Task { @MainActor in loadBytes() } }
+        }
+    }
+
     /// Calls `completion` with the original file when the source opens it in place,
     /// with a copy under the document's own name when the source hands over a file
     /// that disappears once the callback returns (a file promise, another app's

@@ -9,6 +9,7 @@ import AppKit
 
 struct SigningFlowView: View {
     @Bindable var store: SigningSessionStore
+    let openFiles: () -> Void
     @State private var isTargeted = false
 
     var body: some View {
@@ -16,13 +17,31 @@ struct SigningFlowView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaPadding(.top)
             .background(Color(nsColor: .windowBackgroundColor))
-        .overlay {
-            if isTargeted { targetedOverlay }
-        }
-        .onDrop(of: ContainerFileTypes.documents + [.jpeg, .png, .tiff], isTargeted: $isTargeted) { providers in
-            handleDrop(providers)
-        }
-        .task { await store.refreshIdentities() }
+            .disabled(store.isLoadingDrop)
+            .overlay {
+                if isTargeted { targetedOverlay }
+                if store.isLoadingDrop {
+                    ProgressView("Načítavam dokumenty…")
+                        .padding()
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+            .onDrop(of: DroppedFileURL.supportedTypes, isTargeted: $isTargeted) { providers in
+                guard !providers.isEmpty, store.canOpenDocuments else { return false }
+                store.isLoadingDrop = true
+                DroppedFileURL.loadSelection(providers) { urls in
+                    Task { @MainActor in
+                        store.isLoadingDrop = false
+                        guard let urls else {
+                            store.failImport("Nepodarilo sa načítať všetky súbory. Vyberte ich znova.")
+                            return
+                        }
+                        await store.openDocuments(urls)
+                    }
+                }
+                return true
+            }
+            .task { await store.refreshIdentities() }
     }
 
     private var targetedOverlay: some View {
@@ -40,7 +59,7 @@ struct SigningFlowView: View {
         } else {
             switch store.step {
             case .intake:
-                SigningIntakeView(store: store)
+                SigningIntakeView(store: store, openFiles: openFiles)
             case .prepare:
                 SigningPrepareView(store: store)
             case .done:
@@ -48,78 +67,12 @@ struct SigningFlowView: View {
             }
         }
     }
-
-    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        let pdfProvider = providers.first { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }
-        let asiceTypes = ContainerFileTypes.asice
-        let asiceProvider = providers.first { provider in
-            asiceTypes.contains { provider.hasItemConformingToTypeIdentifier($0.identifier) }
-        }
-        let asiceType = asiceTypes.first { asiceProvider?.hasItemConformingToTypeIdentifier($0.identifier) == true }
-            ?? asiceTypes[0]
-        let imageTypes = [UTType.jpeg, .png, .tiff, .heic]
-        let imageProvider = imageTypes.compactMap { type in
-            providers.first { $0.hasItemConformingToTypeIdentifier(type.identifier) } != nil ? type : nil
-        }.first
-        let isPDF = pdfProvider != nil || asiceProvider != nil
-        let typeIdentifier = pdfProvider != nil
-            ? UTType.pdf.identifier
-            : (asiceProvider != nil ? asiceType.identifier : (imageProvider?.identifier ?? UTType.png.identifier))
-        let provider = (pdfProvider ?? asiceProvider ?? providers.first)!
-        let store = self.store
-
-        // A dropped file keeps its own folder and its own name, so the signed
-        // output lands beside the original instead of in a temporary directory
-        // under a generated name (`DroppedFileURL`). Only a drop that carries no
-        // file falls back to bytes, and that output stays beside the temporary file.
-        guard isPDF else {
-            importDroppedBytes(from: provider, typeIdentifier: typeIdentifier, isPDF: isPDF) { url in
-                Task { @MainActor in await store.loadDocument(at: url) }
-            }
-            return true
-        }
-
-        DroppedFileURL.load(from: provider, typeIdentifier: typeIdentifier) { sourceURL in
-            guard let sourceURL else {
-                importDroppedBytes(from: provider, typeIdentifier: typeIdentifier, isPDF: isPDF) { url in
-                    Task { @MainActor in await store.loadDocument(at: url) }
-                }
-                return
-            }
-            Task { @MainActor in
-                await store.loadDocument(at: sourceURL)
-            }
-        }
-        return true
-    }
-}
-
-/// Writes a drop that carries no file to a temporary PDF, converting an image
-/// when needed. Nonisolated so the fallback can also run from the item
-/// provider's own callback.
-private func importDroppedBytes(from provider: NSItemProvider,
-                                typeIdentifier: String,
-                                isPDF: Bool,
-                                completion: @escaping @Sendable (URL) -> Void) {
-    provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, _ in
-        guard let data else { return }
-        guard let tempURL = DroppedFileURL.temporaryFile(
-            named: DroppedFileURL.pdfName(suggested: provider.suggestedName)) else { return }
-
-        if isPDF || data.starts(with: Data("%PDF".utf8)) {
-            try? data.write(to: tempURL)
-        } else if let converted = ImageToPDFConverter.pdf(fromImageData: data) {
-            try? converted.write(to: tempURL)
-        } else {
-            return
-        }
-        completion(tempURL)
-    }
 }
 
 // MARK: - Step 1: Intake View
 struct SigningIntakeView: View {
     let store: SigningSessionStore
+    let openFiles: () -> Void
 
     private var isDemoProvider: Bool {
         store.signingProvider is DemoSigningProvider
@@ -132,38 +85,27 @@ struct SigningIntakeView: View {
             DropzoneArtwork(icon: "signature", tint: .accentColor)
 
             VStack(spacing: 8) {
-                Text("Potiahnite dokument sem")
+                Text("Potiahnite sem dokumenty")
                     .font(.title2.weight(.bold))
 
-                Text("Podporované formáty: PDF, JPEG, PNG, TIFF. Chevron7 dokument podpíše kvalifikovaným elektronickým podpisom (KEP) s voliteľnou časovou pečiatkou.")
+                Text("Viac PDF otvoríte ako dávku. Kontajner ASiC-E otvorte samostatne.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: 480)
+                    .frame(maxWidth: 380)
             }
 
-            HStack(spacing: 12) {
-                Button {
-                    openPanel()
-                } label: {
-                    Label("Vybrať súbor…", systemImage: "folder")
-                        .font(.body.weight(.medium))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                }
-                .keyboardShortcut("o", modifiers: .command)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+            Button(action: openFiles) {
+                Label("Vybrať súbory…", systemImage: "folder")
             }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
 
-            HStack(spacing: 16) {
-                Label("PAdES / ASiC-E", systemImage: "doc.richtext")
-                Label("Časová pečiatka QTS", systemImage: "clock.badge.checkmark")
-                Label("Vizuálna pečiatka", systemImage: "seal")
-            }
-            .font(.caption)
-            .foregroundStyle(.tertiary)
-            .padding(.top, 4)
+            Text("Presunúť sem môžete aj obrázok vo formáte JPEG, PNG, TIFF alebo HEIC.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 380)
 
             if isDemoProvider {
                 HStack(spacing: 6) {
@@ -188,32 +130,6 @@ struct SigningIntakeView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func openPanel() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = ContainerFileTypes.documents
-        panel.allowsMultipleSelection = true
-        panel.message = "Vyberte PDF dokumenty na podpísanie."
-        panel.begin { response in
-            guard response == .OK else { return }
-            Task { @MainActor in
-                let urls = panel.urls
-                if urls.count == 1 {
-                    await store.addDocuments(at: urls, selectLast: true)
-                } else {
-                    await store.addDocuments(at: urls, selectLast: false)
-                    let selectedURLs = Set(urls.map(\.standardizedFileURL))
-                    let ids = store.queue
-                        .filter {
-                            selectedURLs.contains($0.url.standardizedFileURL)
-                                && ($0.status == .ready || $0.status == .failed)
-                        }
-                        .map(\.id)
-                    await store.prepareBatch(ids: ids)
-                }
-            }
-        }
     }
 }
 

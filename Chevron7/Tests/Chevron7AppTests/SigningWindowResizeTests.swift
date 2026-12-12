@@ -188,7 +188,7 @@ final class SigningWindowResizeTests: XCTestCase {
                 List { Text("Podpisovanie") }
                     .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
             } detail: {
-                SigningFlowView(store: store)
+                SigningFlowView(store: store, openFiles: {})
                     .navigationTitle("Podpisovanie")
                     .navigationSubtitle("nastavenie podpisu · demo")
             }

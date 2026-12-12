@@ -1,0 +1,1 @@
+- **Pri opakovanom podpise zostane predošlý výsledok zachovaný.** Ak v priečinku už je napríklad `zmluva_podpisane.pdf`, Chevron7 pri podpise v okne aplikácie uloží nový súbor ako `zmluva_podpisane (2).pdf`. Platí to aj pre kontajnery ASiC-E. Pri presúvaní z inej aplikácie bez pôvodnej cesty sa výsledok uloží do výstupného priečinka Chevron7.

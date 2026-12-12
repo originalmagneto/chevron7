@@ -29,6 +29,21 @@ final class UIClaritySnapshotTests: XCTestCase {
         return outputDirectory
     }
 
+    func testRenderSigningIntake() async throws {
+        let output = try requireOutput()
+        let settings = makeSettingsStore()
+        let store = SigningSessionStore(
+            signingProvider: DemoSigningProvider(), settingsStore: settings,
+            recentDocumentStore: RecentDocumentStore(settingsStore: settings, defaults: MemoryUserDefaults()))
+        for size in [NSSize(width: 510, height: 600), NSSize(width: 960, height: 740),
+                     NSSize(width: 1500, height: 1000)] {
+            for scheme in Scheme.allCases {
+                render(SigningFlowView(store: store, openFiles: {}), named: "intake-\(Int(size.width))",
+                       scheme: scheme, to: output, size: size)
+            }
+        }
+    }
+
     // MARK: 1. E→E authorize step
 
     func testRenderAuthorizeStep() async throws {
