@@ -49,71 +49,90 @@ struct SigningFlowView: View {
         }
     }
 
+    /// Every dropped file opens: one as before, several PDFs as a batch ready for review
+    /// (`SigningSessionStore.openDocuments`). A dropped file keeps its own folder and its
+    /// own name, so the signed output lands beside the original instead of in a temporary
+    /// directory under a generated name (`DroppedFileURL`). Only a drop that carries no
+    /// file falls back to bytes, and that output stays beside the temporary file.
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        let pdfProvider = providers.first { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }
-        let asiceTypes = ContainerFileTypes.asice
-        let asiceProvider = providers.first { provider in
-            asiceTypes.contains { provider.hasItemConformingToTypeIdentifier($0.identifier) }
-        }
-        let asiceType = asiceTypes.first { asiceProvider?.hasItemConformingToTypeIdentifier($0.identifier) == true }
-            ?? asiceTypes[0]
-        let imageTypes = [UTType.jpeg, .png, .tiff, .heic]
-        let imageProvider = imageTypes.compactMap { type in
-            providers.first { $0.hasItemConformingToTypeIdentifier(type.identifier) } != nil ? type : nil
-        }.first
-        let isPDF = pdfProvider != nil || asiceProvider != nil
-        let typeIdentifier = pdfProvider != nil
-            ? UTType.pdf.identifier
-            : (asiceProvider != nil ? asiceType.identifier : (imageProvider?.identifier ?? UTType.png.identifier))
-        let provider = (pdfProvider ?? asiceProvider ?? providers.first)!
+        let drops = providers.compactMap(DroppedDocument.init(provider:))
+        guard !drops.isEmpty else { return false }
         let store = self.store
-
-        // A dropped file keeps its own folder and its own name, so the signed
-        // output lands beside the original instead of in a temporary directory
-        // under a generated name (`DroppedFileURL`). Only a drop that carries no
-        // file falls back to bytes, and that output stays beside the temporary file.
-        guard isPDF else {
-            importDroppedBytes(from: provider, typeIdentifier: typeIdentifier, isPDF: isPDF) { url in
-                Task { @MainActor in await store.loadDocument(at: url) }
+        Task { @MainActor in
+            var urls: [URL] = []
+            for drop in drops {
+                if let url = await drop.resolve() { urls.append(url) }
             }
-            return true
-        }
-
-        DroppedFileURL.load(from: provider, typeIdentifier: typeIdentifier) { sourceURL in
-            guard let sourceURL else {
-                importDroppedBytes(from: provider, typeIdentifier: typeIdentifier, isPDF: isPDF) { url in
-                    Task { @MainActor in await store.loadDocument(at: url) }
-                }
-                return
-            }
-            Task { @MainActor in
-                await store.loadDocument(at: sourceURL)
-            }
+            guard !urls.isEmpty else { return }
+            await store.openDocuments(at: urls)
         }
         return true
     }
 }
 
+/// One dropped item: a PDF or a container opened in place, or an image converted to a
+/// temporary PDF.
+struct DroppedDocument: @unchecked Sendable {
+    static let imageTypes: [UTType] = [.jpeg, .png, .tiff, .heic]
+
+    let provider: NSItemProvider
+    let typeIdentifier: String
+    let isFile: Bool
+
+    init?(provider: NSItemProvider) {
+        let fileType = ([UTType.pdf] + ContainerFileTypes.asice)
+            .first { provider.hasItemConformingToTypeIdentifier($0.identifier) }
+        let imageType = Self.imageTypes
+            .first { provider.hasItemConformingToTypeIdentifier($0.identifier) }
+        guard let type = fileType ?? imageType else { return nil }
+        self.provider = provider
+        self.typeIdentifier = type.identifier
+        self.isFile = fileType != nil
+    }
+
+    func resolve() async -> URL? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<URL?, Never>) in
+            guard isFile else {
+                importDroppedBytes(from: provider, typeIdentifier: typeIdentifier, isPDF: false) {
+                    continuation.resume(returning: $0)
+                }
+                return
+            }
+            DroppedFileURL.load(from: provider, typeIdentifier: typeIdentifier) { [self] sourceURL in
+                if let sourceURL {
+                    continuation.resume(returning: sourceURL)
+                    return
+                }
+                importDroppedBytes(from: provider, typeIdentifier: typeIdentifier, isPDF: true) {
+                    continuation.resume(returning: $0)
+                }
+            }
+        }
+    }
+}
+
 /// Writes a drop that carries no file to a temporary PDF, converting an image
-/// when needed. Nonisolated so the fallback can also run from the item
+/// when needed, and calls `completion` once: with the file, or nil when the drop
+/// carried nothing usable. Nonisolated so the fallback can also run from the item
 /// provider's own callback.
 private func importDroppedBytes(from provider: NSItemProvider,
                                 typeIdentifier: String,
                                 isPDF: Bool,
-                                completion: @escaping @Sendable (URL) -> Void) {
+                                completion: @escaping @Sendable (URL?) -> Void) {
     provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, _ in
-        guard let data else { return }
-        guard let tempURL = DroppedFileURL.temporaryFile(
-            named: DroppedFileURL.pdfName(suggested: provider.suggestedName)) else { return }
-
-        if isPDF || data.starts(with: Data("%PDF".utf8)) {
-            try? data.write(to: tempURL)
-        } else if let converted = ImageToPDFConverter.pdf(fromImageData: data) {
-            try? converted.write(to: tempURL)
-        } else {
+        guard let data,
+              let tempURL = DroppedFileURL.temporaryFile(
+                  named: DroppedFileURL.pdfName(suggested: provider.suggestedName)) else {
+            completion(nil)
             return
         }
-        completion(tempURL)
+        if isPDF || data.starts(with: Data("%PDF".utf8)) {
+            completion((try? data.write(to: tempURL)) != nil ? tempURL : nil)
+        } else if let converted = ImageToPDFConverter.pdf(fromImageData: data) {
+            completion((try? converted.write(to: tempURL)) != nil ? tempURL : nil)
+        } else {
+            completion(nil)
+        }
     }
 }
 
@@ -198,20 +217,7 @@ struct SigningIntakeView: View {
         panel.begin { response in
             guard response == .OK else { return }
             Task { @MainActor in
-                let urls = panel.urls
-                if urls.count == 1 {
-                    await store.addDocuments(at: urls, selectLast: true)
-                } else {
-                    await store.addDocuments(at: urls, selectLast: false)
-                    let selectedURLs = Set(urls.map(\.standardizedFileURL))
-                    let ids = store.queue
-                        .filter {
-                            selectedURLs.contains($0.url.standardizedFileURL)
-                                && ($0.status == .ready || $0.status == .failed)
-                        }
-                        .map(\.id)
-                    await store.prepareBatch(ids: ids)
-                }
+                await store.openDocuments(at: panel.urls)
             }
         }
     }
@@ -397,7 +403,7 @@ struct SigningPrepareView: View {
             store.visualSignatureLayout = layout ?? .detailed
         }
         .onChange(of: store.bakedVisualStampIsBlocked, initial: true) { _, blocked in
-            if blocked { store.includeVisibleSignature = false }
+            if blocked { store.applySourceConstraint { store.includeVisibleSignature = false } }
         }
         .onChange(of: store.includeVisibleSignature) { _, enabled in
             guard let visualState else { return }
@@ -651,7 +657,7 @@ struct SigningPrepareView: View {
                         IdentityRow(
                             identity: identity,
                             isSelected: store.selectedIdentityID == identity.id,
-                            onSelect: { store.selectedIdentityID = identity.id }
+                            onSelect: { store.chooseIdentity(identity.id) }
                         )
                     }
 
@@ -1478,7 +1484,7 @@ struct SigningBatchView: View {
     }
 
     private var visualStampSummary: String {
-        let enabled = store.batchSettingsSnapshot?.includeVisibleSignature ?? store.includeVisibleSignature
+        let enabled = store.batchSettingsSnapshot?.includeVisibleSignature ?? store.batchTakesVisibleSignature
         return enabled
             ? "Zapnutá, na mieste zvolenom v náhľade dokumentu"
             : "Vypnutá (nastavuje sa v náhľade dokumentu)"

@@ -90,6 +90,62 @@ public struct AppSettings: Codable, Sendable {
     }
 
     /// How a batch signed as ASiC-E is packaged.
+    /// What the signing window remembers between documents and launches. A format the
+    /// source forces (PAdES for a signed PDF, ASiC-E for a container) is never stored, and
+    /// neither is a PIN.
+    public struct SigningPreferences: Codable, Equatable, Sendable {
+        /// Stored by its own stable name, not by `SigningOutputFormat`'s Slovak label.
+        public enum Format: String, Codable, Sendable {
+            case pades
+            case asice
+
+            public init(_ format: SigningOutputFormat) {
+                self = format == .embeddedPAdES ? .pades : .asice
+            }
+
+            public var outputFormat: SigningOutputFormat {
+                self == .pades ? .embeddedPAdES : .attachedASIC
+            }
+        }
+
+        public var format: Format
+        public var qualifiedTimestamp: Bool
+        public var visibleSignature: Bool
+        public var convertToPDFA: Bool
+        /// The certificate last picked by hand, preferred whenever its card is read again.
+        public var certificateID: String?
+
+        public init(format: Format = .asice,
+                    qualifiedTimestamp: Bool = true,
+                    visibleSignature: Bool = false,
+                    convertToPDFA: Bool = false,
+                    certificateID: String? = nil) {
+            self.format = format
+            self.qualifiedTimestamp = qualifiedTimestamp
+            self.visibleSignature = visibleSignature
+            self.convertToPDFA = convertToPDFA
+            self.certificateID = certificateID
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case format, qualifiedTimestamp, visibleSignature, convertToPDFA, certificateID
+        }
+
+        /// Every field falls back on its own, so an unknown value never resets the rest.
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            let defaults = SigningPreferences()
+            format = (try? container.decodeIfPresent(Format.self, forKey: .format)) ?? defaults.format
+            qualifiedTimestamp = (try? container.decodeIfPresent(Bool.self, forKey: .qualifiedTimestamp))
+                ?? defaults.qualifiedTimestamp
+            visibleSignature = (try? container.decodeIfPresent(Bool.self, forKey: .visibleSignature))
+                ?? defaults.visibleSignature
+            convertToPDFA = (try? container.decodeIfPresent(Bool.self, forKey: .convertToPDFA))
+                ?? defaults.convertToPDFA
+            certificateID = (try? container.decodeIfPresent(String.self, forKey: .certificateID)) ?? nil
+        }
+    }
+
     public enum BatchASiCPackaging: String, Codable, CaseIterable, Sendable {
         /// Every PDF in its own `<name>_podpisane.asice`.
         case perDocument
@@ -151,6 +207,8 @@ public struct AppSettings: Codable, Sendable {
     public var webSigningRetentionDays: Int
     /// The last packaging chosen for an ASiC-E batch.
     public var batchASiCPackaging: BatchASiCPackaging
+    /// The signing window's last choices, which every unsigned PDF it opens starts from.
+    public var signingPreferences: SigningPreferences = SigningPreferences()
     /// Runs ZaKo in the order and with the record form of 1. 1. 2027 before that date, in Demo
     /// and Testovacia evidencia only (`ZakoRegime.resolve`); production ignores it.
     public var zakoRecordFirstPreview: Bool
@@ -191,6 +249,7 @@ public struct AppSettings: Codable, Sendable {
         case agpBaseURL, agpUserID
         case webSigningSavesLocally, webSigningOutputPath, webSigningRetentionDays
         case batchASiCPackaging
+        case signingPreferences
         case zakoRecordFirstPreview
         case zakoClientOutput
         case qualifiedValidationServices
@@ -320,6 +379,8 @@ public struct AppSettings: Codable, Sendable {
         self.webSigningRetentionDays = try container.decodeIfPresent(Int.self, forKey: .webSigningRetentionDays) ?? 0
         self.batchASiCPackaging = (try? container.decodeIfPresent(
             BatchASiCPackaging.self, forKey: .batchASiCPackaging)) ?? .perDocument
+        self.signingPreferences = (try? container.decodeIfPresent(
+            SigningPreferences.self, forKey: .signingPreferences)) ?? SigningPreferences()
         self.zakoRecordFirstPreview = try container.decodeIfPresent(Bool.self, forKey: .zakoRecordFirstPreview) ?? false
         self.zakoClientOutput = (try? container.decodeIfPresent(ZakoClientOutput.self, forKey: .zakoClientOutput)) ?? .asicContainer
         self.qualifiedValidationServices = (try? container.decodeIfPresent(
@@ -359,6 +420,7 @@ public struct AppSettings: Codable, Sendable {
         try container.encode(webSigningOutputPath, forKey: .webSigningOutputPath)
         try container.encode(webSigningRetentionDays, forKey: .webSigningRetentionDays)
         try container.encode(batchASiCPackaging, forKey: .batchASiCPackaging)
+        try container.encode(signingPreferences, forKey: .signingPreferences)
         try container.encode(zakoRecordFirstPreview, forKey: .zakoRecordFirstPreview)
         try container.encode(zakoClientOutput, forKey: .zakoClientOutput)
         try container.encode(qualifiedValidationServices, forKey: .qualifiedValidationServices)
