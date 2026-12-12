@@ -236,11 +236,7 @@ struct RootView: View {
 
     private var signingStore: SigningSessionStore { model.signingStore }
 
-    private var batchIsActive: Bool {
-        signingStore.batchPhase == .preflighting
-            || signingStore.batchPhase == .ready
-            || signingStore.batchPhase == .signing
-    }
+    private var batchIsActive: Bool { signingStore.batchIsActive }
     private var zakoStore: ZakoSessionStore { model.zakoStore }
 
     var body: some View {
@@ -700,11 +696,7 @@ struct RootView: View {
         let urls = model.externalOpen.takePending()
         guard !urls.isEmpty else { return }
         selection = .signing
-        if urls.count == 1 {
-            await signingStore.loadDocument(at: urls[0])
-        } else if !batchIsActive {
-            await prepareReviewedBatch(for: urls)
-        }
+        await signingStore.openDocuments(at: urls)
     }
 
     private func openDocument() {
@@ -729,27 +721,9 @@ struct RootView: View {
             guard response == .OK else { return }
             Task { @MainActor in
                 selection = .signing
-                let urls = panel.urls
-                if urls.count == 1 {
-                    await signingStore.addDocuments(at: urls, selectLast: true)
-                } else {
-                    await prepareReviewedBatch(for: urls)
-                }
+                await signingStore.openDocuments(at: panel.urls)
             }
         }
-    }
-
-    private func prepareReviewedBatch(for urls: [URL]) async {
-        guard !batchIsActive else { return }
-        await signingStore.addDocuments(at: urls, selectLast: false)
-        let selectedURLs = Set(urls.map(\.standardizedFileURL))
-        let ids = signingStore.queue
-            .filter {
-                selectedURLs.contains($0.url.standardizedFileURL)
-                    && ($0.status == .ready || $0.status == .failed)
-            }
-            .map(\.id)
-        await signingStore.prepareBatch(ids: ids)
     }
 
     /// Not `NSSplitViewController.toggleSidebar(_:)`, which animates the collapse

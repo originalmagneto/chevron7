@@ -1,0 +1,1 @@
+- **Viac súborov pretiahnutých naraz sa podpíše ako dávka.** Keď do okna podpisovania pretiahnete niekoľko PDF naraz, Chevron7 ich pripraví na dávkové podpísanie rovnako, ako keď ich vyberiete cez „Otvoriť“. Doteraz sa otvoril len prvý súbor. Kontajner ASiC-E, ktorý pretiahnete spolu s PDF, sa pridá do zoznamu dokumentov a podpíšete ho samostatne, lebo dávka podpisuje len PDF.
