@@ -6,13 +6,12 @@ import PDFKit
 @testable import Chevron7Kit
 
 final class SecurityElementsDetectorTests: XCTestCase {
-    func testDetectsStampAndSignatureOnContractScan() throws {
+    func testDetectsStampAndSignatureOnContractScan() async throws {
         let document = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.typicalContractPDF()))
         let analysis = PDFAnalysisEngine().analyze(document: document)
         let provider = BuiltInVisionProvider()
 
-        let doc = TestUncheckedSendable(document)
-        let elements = awaitAsync { await provider.detect(in: doc.value, pageAnalyses: analysis.pageAnalyses) }
+        let elements = await provider.detect(in: document, pageAnalyses: analysis.pageAnalyses)
 
         let stamps = elements.filter { $0.kind == .officialStamp && $0.pageIndex == 0 }
         XCTAssertGreaterThanOrEqual(stamps.count, 1,
@@ -28,7 +27,7 @@ final class SecurityElementsDetectorTests: XCTestCase {
                                     "Vlastnoručný podpis nebol detegovaný.")
     }
 
-    func testRotatedPageKeepsDisplayedOrientationForAnalysisAndVision() throws {
+    func testRotatedPageKeepsDisplayedOrientationForAnalysisAndVision() async throws {
         let document = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.typicalContractPDF()))
         let page = try XCTUnwrap(document.page(at: 0))
         page.rotation = 90
@@ -42,18 +41,16 @@ final class SecurityElementsDetectorTests: XCTestCase {
         XCTAssertGreaterThan(rendered.cgImage.width, rendered.cgImage.height)
 
         let provider = BuiltInVisionProvider()
-        let doc = TestUncheckedSendable(document)
-        let elements = awaitAsync { await provider.detect(in: doc.value, pageAnalyses: analysis.pageAnalyses) }
+        let elements = await provider.detect(in: document, pageAnalyses: analysis.pageAnalyses)
         XCTAssertTrue(elements.contains { $0.pageIndex == 0 && $0.kind == .officialStamp })
     }
 
-    func testNoElementsOnBlankPage() throws {
+    func testNoElementsOnBlankPage() async throws {
         let document = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.singlePageWhitePDF()))
         let analysis = PDFAnalysisEngine().analyze(document: document)
         let provider = BuiltInVisionProvider()
 
-        let doc = TestUncheckedSendable(document)
-        let elements = awaitAsync { await provider.detect(in: doc.value, pageAnalyses: analysis.pageAnalyses) }
+        let elements = await provider.detect(in: document, pageAnalyses: analysis.pageAnalyses)
 
         XCTAssertTrue(elements.isEmpty)
     }
