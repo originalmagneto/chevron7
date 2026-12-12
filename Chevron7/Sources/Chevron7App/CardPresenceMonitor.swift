@@ -3,58 +3,37 @@
 
 import Foundation
 import CryptoTokenKit
-import Chevron7Kit
 
 @MainActor
 @Observable
 final class CardPresenceMonitor {
     static let shared = CardPresenceMonitor()
 
-    private(set) var connectedTokens: [String] = []
-    private(set) var lastChangeAt: Date?
-    var onTokensChanged: (@Sendable () async -> Void)?
-
-    private let watcher = TKTokenWatcher()
-    private var tokenIDsObservation: NSKeyValueObservation?
-    private var pollTimer: Timer?
+    // Expose only a counter to SwiftUI. Two cards can have the same driver,
+    // and a removal followed by a reinsertion can land in one view update.
+    private(set) var revision = 0
+    @ObservationIgnored private var connectedTokens: Set<String>
+    @ObservationIgnored private let watcher = TKTokenWatcher()
+    @ObservationIgnored private var tokenIDsObservation: NSKeyValueObservation?
 
     private init() {
-        connectedTokens = Self.cleaned(watcher.tokenIDs)
+        connectedTokens = Self.cardTokens(watcher.tokenIDs)
         watcher.setInsertionHandler { [weak self] _ in
-            Task { @MainActor in
-                self?.refresh(force: true)
-            }
+            Task { @MainActor in self?.refresh() }
         }
         tokenIDsObservation = watcher.observe(\.tokenIDs, options: [.new]) { [weak self] _, _ in
-            Task { @MainActor in
-                self?.refresh(force: true)
-            }
+            Task { @MainActor in self?.refresh() }
         }
-        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.refresh()
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        pollTimer = timer
     }
 
-    func refresh(force: Bool = false) {
-        let cleaned = Self.cleaned(watcher.tokenIDs)
-        guard force || cleaned != connectedTokens else { return }
-        connectedTokens = cleaned
-        lastChangeAt = Date()
-        let callback = onTokensChanged
-        Task { await callback?() }
+    private func refresh() {
+        let tokens = Self.cardTokens(watcher.tokenIDs)
+        guard tokens != connectedTokens else { return }
+        connectedTokens = tokens
+        revision &+= 1
     }
 
-    private static func cleaned(_ ids: [String]) -> [String] {
-        ids.filter { !$0.lowercased().hasPrefix("apple.") && !$0.lowercased().hasPrefix("com.apple") }
-            .map { tokenID in
-                tokenID.replacingOccurrences(of: "com.", with: "")
-                    .replacingOccurrences(of: ".tokenextension", with: "")
-                    .replacingOccurrences(of: ".pkcs11", with: "")
-                    .replacingOccurrences(of: ".token", with: "")
-            }.sorted()
+    static func cardTokens(_ ids: [String]) -> Set<String> {
+        Set(ids.filter { !$0.lowercased().hasPrefix("apple.") && !$0.lowercased().hasPrefix("com.apple") })
     }
 }

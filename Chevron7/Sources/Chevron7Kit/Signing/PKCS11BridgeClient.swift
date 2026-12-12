@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
+import Darwin
 import CryptoKit
 import Chevron7Identity
 
@@ -22,6 +23,7 @@ public enum PKCS11BridgeError: LocalizedError, Sendable {
     case helperNotFound
     case helperFailed(String)
     case rosettaMissing
+    case timedOut
 
     public var errorDescription: String? {
         switch self {
@@ -29,6 +31,8 @@ public enum PKCS11BridgeError: LocalizedError, Sendable {
             return "pkcs11-helper nebol nájdený — preinštaluj aplikáciu."
         case .helperFailed(let detail):
             return detail
+        case .timedOut:
+            return "Ovládač karty neodpovedal včas."
         case .rosettaMissing:
             return "Pre eID podpisovanie je potrebná Rosetta 2 (softwareupdate --install-rosetta)."
         }
@@ -78,15 +82,15 @@ public enum PKCS11BridgeClient {
     }
 
     @discardableResult
-    static func run(request: Request, timeout: TimeInterval = 30) throws -> Response {
-        guard let helper = helperURL() else { throw PKCS11BridgeError.helperNotFound }
+    static func run(request: Request, timeout: TimeInterval, helper: URL? = helperURL()) throws -> Response {
+        guard let helper else { throw PKCS11BridgeError.helperNotFound }
         let process = Process()
         process.executableURL = helper
         let stdin = Pipe()
         let stdout = Pipe()
         process.standardInput = stdin
         process.standardOutput = stdout
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice
         var environment = ProcessInfo.processInfo.environment
         environment["DYLD_LIBRARY_PATH"] = "/Library/AWP/lib"
         process.environment = environment
@@ -97,29 +101,17 @@ public enum PKCS11BridgeClient {
             throw PKCS11BridgeError.rosettaMissing
         }
 
+        // A helper handles one request. A stuck driver must not hold up the next scan,
+        // even if it ignores SIGTERM or hangs while unloading after its reply.
+        defer {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
         var requestData = try JSONEncoder().encode(request)
         requestData.append(0x0A)
-        stdin.fileHandleForWriting.write(requestData)
-        stdin.fileHandleForWriting.closeFile()
+        try stdin.fileHandleForWriting.write(contentsOf: requestData)
+        try stdin.fileHandleForWriting.close()
 
-        let deadline = Date().addingTimeInterval(timeout)
-        var output = Data()
-        while Date() < deadline {
-            let chunk = stdout.fileHandleForReading.availableData
-            if !chunk.isEmpty {
-                output.append(chunk)
-                if output.contains(0x0A) { break }
-            }
-            if !process.isRunning {
-                if !output.isEmpty { break }
-            }
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        if process.isRunning {
-            process.terminate()
-            process.waitUntilExit()
-        }
-
+        let output = try readReply(from: stdout.fileHandleForReading, timeout: timeout)
         guard let line = output.split(separator: 0x0A).first,
               let response = try? JSONDecoder().decode(Response.self, from: Data(line)) else {
             throw PKCS11BridgeError.helperFailed("Helper neodpovedal.")
@@ -130,9 +122,31 @@ public enum PKCS11BridgeClient {
         return response
     }
 
+    // availableData can block forever on a silent driver. Wait for data or EOF
+    // against one monotonic deadline, including across partial replies.
+    private static func readReply(from handle: FileHandle, timeout: TimeInterval) throws -> Data {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var descriptor = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        var output = Data()
+        var bytes = [UInt8](repeating: 0, count: 8192)
+        while true {
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            let ready = remaining > 0 ? poll(&descriptor, 1, Int32(ceil(remaining * 1000))) : 0
+            if ready == 0 { throw PKCS11BridgeError.timedOut }
+            if ready < 0 && errno == EINTR { continue }
+            guard ready > 0 else { throw PKCS11BridgeError.helperFailed("Chyba spojenia s ovládačom karty.") }
+            let count = read(handle.fileDescriptor, &bytes, bytes.count)
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { return output }
+            let chunk = bytes.prefix(count)
+            output.append(contentsOf: chunk)
+            if chunk.contains(0x0A) { return output }
+        }
+    }
+
     public static func listIdentities() -> [PKCS11RemoteIdentity] {
         guard let response = try? run(request: Request(cmd: "list", certSHA: nil,
-                                                       digest: nil, pin: nil)),
+                                                       digest: nil, pin: nil), timeout: 5),
               let certs = response.certs else { return [] }
         return certs.map { cert in
             PKCS11RemoteIdentity(

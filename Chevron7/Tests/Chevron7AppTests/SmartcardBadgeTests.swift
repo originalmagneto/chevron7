@@ -181,6 +181,61 @@ final class CardReaderStatusTests: XCTestCase {
         XCTAssertEqual(status.identities, [])
     }
 
+    func testTokenEventsIgnoreAppleTokensAndOrderingButDistinguishCards() {
+        let stored = CardPresenceMonitor.cardTokens(["apple.system", "com.apple.foo", "ica:1", "eid:2"])
+        XCTAssertEqual(stored, CardPresenceMonitor.cardTokens(["eid:2", "ica:1"]))
+        XCTAssertNotEqual(stored, CardPresenceMonitor.cardTokens(["eid:2", "ica:3"]))
+    }
+
+    func testCardChangeWakesReaderAndClearsPreviousSelectionBeforeFreshProbe() async {
+        var events: [String] = []
+        let status = CardReaderStatus(discover: { [card] in
+            events.append("probe")
+            return [card]
+        })
+        status.invalidateDiscovery = { events.append("invalidate") }
+        status.onRefresh = { events.append($0.isEmpty ? "clear" : "card") }
+        await status.refresh()
+        await status.tokensChanged(isAppActive: { true })
+        XCTAssertEqual(events, ["probe", "card", "invalidate", "clear", "probe", "card"])
+    }
+
+    func testTokenChangeWhileInactiveOrSigningWaitsForIdleReader() async {
+        var probes = 0
+        var resets = 0
+        let status = CardReaderStatus(discover: { probes += 1; return [] })
+        status.invalidateDiscovery = { resets += 1 }
+        await status.tokensChanged(isAppActive: { false })
+        status.isPaused = { true }
+        await status.tokensChanged(isAppActive: { true })
+        XCTAssertEqual(probes, 0)
+        XCTAssertEqual(resets, 0)
+        status.isPaused = { false }
+        await status.refresh()
+        XCTAssertEqual(probes, 1)
+        XCTAssertEqual(resets, 1)
+    }
+
+    func testTokenChangeDuringProbeDiscardsStaleResultAndRetriesOnce() async {
+        var probes = 0
+        var handoffs: [[SigningIdentityInfo]] = []
+        var change: (() async -> Void)?
+        let status = CardReaderStatus(discover: { [card] in
+            probes += 1
+            if probes == 1 {
+                await change?()
+                await change?()
+                return []
+            }
+            return [card]
+        })
+        change = { [weak status] in await status?.tokensChanged(isAppActive: { true }) }
+        status.onRefresh = { handoffs.append($0) }
+        await status.refresh()
+        XCTAssertEqual(probes, 2)
+        XCTAssertEqual(handoffs, [[card]])
+    }
+
     func testWatchAsksTheReaderNothingWhileTheAppIsInactive() async {
         var discoveries = 0
         let status = CardReaderStatus(interval: .milliseconds(5), discover: { [card] in

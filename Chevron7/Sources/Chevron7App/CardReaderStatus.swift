@@ -30,6 +30,8 @@ final class CardReaderStatus {
     @ObservationIgnored private let isDriverInstalled: (CardDriver) -> Bool
     @ObservationIgnored private let interval: Duration
     @ObservationIgnored private var isRefreshing = false
+    @ObservationIgnored private var cardChangePending = false
+    @ObservationIgnored var invalidateDiscovery: () -> Void = {}
 
     init(interval: Duration = .seconds(3),
          discover: @escaping () async -> [SigningIdentityInfo],
@@ -41,24 +43,46 @@ final class CardReaderStatus {
         self.isDriverInstalled = isDriverInstalled
     }
 
-    func refresh() async {
-        guard !isRefreshing, !isPaused() else { return }
+    /// A token event wakes the normal driver check. It never establishes an identity.
+    func tokensChanged(isAppActive: @MainActor () -> Bool = { NSApp.isActive }) async {
+        cardChangePending = true
+        await refresh(isAppActive: isAppActive)
+    }
+
+    func refresh(isAppActive: @MainActor () -> Bool = { true }) async {
+        guard !isRefreshing, isAppActive(), !isPaused() else { return }
         isRefreshing = true
         defer { isRefreshing = false }
-        let discovered = await discover()
-        guard !isPaused() else { return }
-        if discovered != identities { identities = discovered }
-        let advice = discovered.isEmpty
-            ? MissingDriverAdvice.evaluate(cardATRs: await readCardATRs(), isInstalled: isDriverInstalled)
-            : nil
-        if advice != missingDriver { missingDriver = advice }
-        onRefresh?(discovered)
+        repeat {
+            // Invalidate after the previous probe finishes, or it could refill the
+            // cache with the removed card. Drop its selection and PIN as well.
+            if cardChangePending {
+                cardChangePending = false
+                invalidateDiscovery()
+                if !identities.isEmpty {
+                    identities = []
+                    onRefresh?([])
+                }
+                missingDriver = nil
+            }
+            let discovered = await discover()
+            guard isAppActive(), !isPaused() else { return }
+            if cardChangePending { continue }
+            let advice = discovered.isEmpty
+                ? MissingDriverAdvice.evaluate(cardATRs: await readCardATRs(), isInstalled: isDriverInstalled)
+                : nil
+            guard isAppActive(), !isPaused() else { return }
+            if cardChangePending { continue }
+            if discovered != identities { identities = discovered }
+            if advice != missingDriver { missingDriver = advice }
+            onRefresh?(discovered)
+        } while cardChangePending
     }
 
     /// Polls until the calling task is cancelled, but only while the app is active.
-    func watch(isAppActive: () -> Bool = { NSApp.isActive }) async {
+    func watch(isAppActive: @MainActor () -> Bool = { NSApp.isActive }) async {
         while !Task.isCancelled {
-            if isAppActive() { await refresh() }
+            await refresh(isAppActive: isAppActive)
             try? await Task.sleep(for: interval)
         }
     }

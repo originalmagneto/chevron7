@@ -89,7 +89,12 @@ final class Chevron7AppModel {
             // ZaKo's clause step gates the evidence number on the card, so it hears the reader too.
             zako.applyReaderIdentities($0)
         }
-        cardReader.isPaused = cardWorkInProgress
+        cardReader.isPaused = {
+            cardWorkInProgress() || browserSigning.isWorking || browserSigning.isReadingCertificates
+        }
+        cardReader.invalidateDiscovery = {
+            (settings.signingProvider as? EngineBridgeSigningProvider)?.cardDidChange()
+        }
 
         // Rows waiting for EZZK are sent and looked up every five minutes while a regular
         // Chevron7 runs (ruling R13); a web-signing launch starts the check only once the

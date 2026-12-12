@@ -1,0 +1,1 @@
+- **Po vložení karty I.CA začne Chevron7 v aktívnom okne hneď kontrolovať čítačku.** Keď macOS ohlási zmenu karty, aplikácia už nečaká na ďalšiu pravidelnú kontrolu. Pri záložnom vyhľadávaní I.CA preskočí ovládač občianskeho preukazu.

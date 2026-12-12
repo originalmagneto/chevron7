@@ -441,9 +441,11 @@ struct RootView: View {
             .task(id: settingsStore.settings.webSigningRetentionDays) {
                 signedDocumentStore.purgeBrowserCopies(olderThanDays: settingsStore.settings.webSigningRetentionDays)
             }
-            // The reader badge and the signing store follow one poll, only while this
-            // window exists and the app is active; activation refreshes at once.
+            // Token events wake the same reader as the periodic fallback.
             .task { await model.cardReader.watch() }
+            .onChange(of: CardPresenceMonitor.shared.revision) {
+                Task { await model.cardReader.tokensChanged() }
+            }
             // Documents Finder handed over, also those that arrived before this
             // window existed (a launch by "Open With").
             .task(id: model.externalOpen.requestCount) { await openExternalDocuments() }
@@ -470,7 +472,7 @@ struct RootView: View {
                 Text(pendingOpenAlert ?? "")
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                Task { await model.cardReader.refresh() }
+                Task { await model.cardReader.refresh(isAppActive: { NSApp.isActive }) }
             }
         } detail: {
             detailView

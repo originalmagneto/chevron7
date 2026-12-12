@@ -121,6 +121,14 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         lastResolveErrorLock.withLock { $0 }
     }
 
+    /// Only when the reader changes, never after resolving the current card's PIN.
+    public func cardDidChange() {
+        driverProbeCache.withLock { $0 = nil }
+        cachedCertificates.withLock { $0 = [] }
+        cachedCertificatesDriverID.withLock { $0 = nil }
+        invalidateIdentityCache()
+    }
+
     public func invalidateIdentityCache() {
         identityCache.withLock { $0 = nil }
     }

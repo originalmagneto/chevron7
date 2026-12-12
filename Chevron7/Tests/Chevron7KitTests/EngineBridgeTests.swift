@@ -299,6 +299,25 @@ final class EngineBridgeSelectionTests: XCTestCase {
                            certificateQualification: qualification)
     }
 
+    func testCardChangeDropsThePreviousCertificateAndProbesAgainEvenForTheSameDriver() async {
+        let engine = RecordingSigningEngine(
+            drivers: [SigningDriver(id: "secure_store", displayName: "I.CA SecureStore", tokenPresent: true)],
+            certificates: [certificate(serial: "123", qualification: "QESIG")])
+        let provider = EngineBridgeSigningProvider(engine: engine)
+        _ = await provider.resolveIdentities(pin: "fixture")
+        let first = await provider.availableIdentities()
+        XCTAssertEqual(first.first?.describesCertificate, true)
+        let probes = engine.driverProbes
+
+        provider.cardDidChange()
+        let replacement = await provider.availableIdentities()
+
+        XCTAssertEqual(engine.driverProbes, probes + 1)
+        XCTAssertEqual(replacement.first?.describesCertificate, false)
+        XCTAssertEqual(replacement.first?.requiresPIN, true)
+        XCTAssertEqual(replacement.first?.cardKindLabel, "Karta I.CA")
+    }
+
     func testPrefersQualifiedSignatureCertificate() {
         let selected = EngineBridgeSigningProvider.selectCertificate(
             from: [certificate(serial: "111", qualification: nil),
@@ -824,6 +843,8 @@ private final class RecordingSigningEngine: SigningEngine, @unchecked Sendable {
     private let lock = NSLock()
     private var _capturedRequest: EngineSigningRequest?
     private let signingDrivers: [SigningDriver]
+    private var probeCount = 0
+    var driverProbes: Int { lock.withLock { probeCount } }
     private let cardCertificates: [SigningCertificate]
 
     init(drivers: [SigningDriver] = [SigningDriver(id: "eid", displayName: "Fake eID", tokenPresent: true)],
@@ -843,7 +864,8 @@ private final class RecordingSigningEngine: SigningEngine, @unchecked Sendable {
     }
 
     func drivers() async throws -> [SigningDriver] {
-        signingDrivers
+        lock.withLock { probeCount += 1 }
+        return signingDrivers
     }
 
     func certificates(driverID: String, pin: Secret?) async throws -> [SigningCertificate] {
