@@ -1,6 +1,6 @@
 # Developing Chevron7
 
-Building, testing and releasing Chevron7 from source. The user-facing overview is the [README](../../README.md), the detailed Slovak manual is [docs/PRIRUCKA.md](../../docs/PRIRUCKA.md). Project conventions and the full architecture notes live in [CLAUDE.md](../../CLAUDE.md) (kept identical to `AGENTS.md`).
+Building, testing and releasing Chevron7 from source. The user-facing overview is the [README](../../README.md), the detailed Slovak manual is [docs/PRIRUCKA.md](../../docs/PRIRUCKA.md). Project conventions and a map of the code live in [CLAUDE.md](../../CLAUDE.md) (kept identical to `AGENTS.md`).
 
 ## Requirements
 
