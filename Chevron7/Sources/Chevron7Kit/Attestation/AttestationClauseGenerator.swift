@@ -92,12 +92,12 @@ public struct AttestationClauseGenerator: Sendable {
         <ConversionRecord xmlns="\(ns)">
           <OriginalDocumentInfo>
             <OriginalDocumentOrder>\(d.originalDocumentOrder)</OriginalDocumentOrder>
-            <OriginalDocumentName>\(Self.escape(d.originalDocumentName))</OriginalDocumentName>
+            <OriginalDocumentName>\(XMLText.escape(d.originalDocumentName))</OriginalDocumentName>
         """
         if !d.originalDocumentTypeLabel.trimmingCharacters(in: .whitespaces).isEmpty {
             xml += """
 
-                <OriginalDocumentType>\(Self.escape(d.originalDocumentTypeLabel))</OriginalDocumentType>
+                <OriginalDocumentType>\(XMLText.escape(d.originalDocumentTypeLabel))</OriginalDocumentType>
             """
         }
         xml += """
@@ -131,7 +131,7 @@ public struct AttestationClauseGenerator: Sendable {
           </OriginalDocumentInfo>
 
           <NewDocumentInfo>
-            <NewDocumentName>\(Self.escape(d.newDocumentName))</NewDocumentName>
+            <NewDocumentName>\(XMLText.escape(d.newDocumentName))</NewDocumentName>
             <NewDocumentFormat>\(Self.codelist(ZakoCodelists.newDocumentFormat,
                                                item: formPack.newDocumentFormatItem))</NewDocumentFormat>
             <ElectronicFingerprintValue>\(Self.fingerprintBase64(hex: input.newDocumentFingerprintSHA256Hex))</ElectronicFingerprintValue>
@@ -148,9 +148,9 @@ public struct AttestationClauseGenerator: Sendable {
 
         xml += """
 
-          <UsedDevice>\(Self.escape(d.usedDeviceDescription))</UsedDevice>
+          <UsedDevice>\(XMLText.escape(d.usedDeviceDescription))</UsedDevice>
           <ConversionExecutionDateTime>\(timestampISO)</ConversionExecutionDateTime>
-          <ConversionRecordEvidenceNumber>\(Self.escape(evidenceURI))</ConversionRecordEvidenceNumber>
+          <ConversionRecordEvidenceNumber>\(XMLText.escape(evidenceURI))</ConversionRecordEvidenceNumber>
         </ConversionRecord>
         """
 
@@ -197,10 +197,10 @@ public struct AttestationClauseGenerator: Sendable {
             : element.locationCodelist11Item.skName
         return """
             <DocumentSecurityElementsDetails>
-              <OriginalDocumentSecurityElementsDescription>\(Self.escape(element.descriptionForRecord))</OriginalDocumentSecurityElementsDescription>
+              <OriginalDocumentSecurityElementsDescription>\(XMLText.escape(element.descriptionForRecord))</OriginalDocumentSecurityElementsDescription>
               <OriginalDocumentSecurityElementsPage>\(pages.original)</OriginalDocumentSecurityElementsPage>
               <OriginalDocumentSecurityElementsSheet>\(element.sheetNumber(sheetMethod: sheetMethod))</OriginalDocumentSecurityElementsSheet>
-              <OriginalDocumentSecurityElementsLocation>\(Self.escape(location))</OriginalDocumentSecurityElementsLocation>
+              <OriginalDocumentSecurityElementsLocation>\(XMLText.escape(location))</OriginalDocumentSecurityElementsLocation>
               <NewDocumentSecurityElementsPage>\(pages.new)</NewDocumentSecurityElementsPage>
             </DocumentSecurityElementsDetails>
         """
@@ -217,10 +217,10 @@ public struct AttestationClauseGenerator: Sendable {
 
               <PhysicalPerson>
                 <PersonName>
-                  <GivenName>\(escape(given))</GivenName>
-                  <FamilyName>\(escape(family))</FamilyName>
+                  <GivenName>\(XMLText.escape(given))</GivenName>
+                  <FamilyName>\(XMLText.escape(family))</FamilyName>
                 </PersonName>
-                <Position>\(escape(person.position))</Position>
+                <Position>\(XMLText.escape(person.position))</Position>
               </PhysicalPerson>
             """
         }
@@ -229,7 +229,7 @@ public struct AttestationClauseGenerator: Sendable {
             block += """
 
               <LegalSubject>
-                <Name>\(escape(officeName.isEmpty ? person.fullName : officeName))</Name>
+                <Name>\(XMLText.escape(officeName.isEmpty ? person.fullName : officeName))</Name>
               </LegalSubject>
             """
         }
@@ -240,7 +240,7 @@ public struct AttestationClauseGenerator: Sendable {
               <ID>
                 <IdentifierType>\(codelist(ZakoCodelists.identifierType,
                                            item: ZakoCodelists.icoIdentifierItem))</IdentifierType>
-                <IdentifierValue>\(escape(ZakoCodelists.identifierURI(ico: ico)))</IdentifierValue>
+                <IdentifierValue>\(XMLText.escape(ZakoCodelists.identifierURI(ico: ico)))</IdentifierValue>
               </ID>
             """
         }
@@ -254,7 +254,7 @@ public struct AttestationClauseGenerator: Sendable {
 
     static func codelist(_ code: Int, item: ZakoCodelistItem) -> String {
         """
-        <Codelist><CodelistCode>\(code)</CodelistCode><CodelistItem><ItemCode>\(escape(item.code))</ItemCode><ItemName Language="sk">\(escape(item.skName))</ItemName></CodelistItem></Codelist>
+        <Codelist><CodelistCode>\(code)</CodelistCode><CodelistItem><ItemCode>\(XMLText.escape(item.code))</ItemCode><ItemName Language="sk">\(XMLText.escape(item.skName))</ItemName></CodelistItem></Codelist>
         """
     }
 
@@ -287,11 +287,4 @@ public struct AttestationClauseGenerator: Sendable {
         f.timeZone = .current
         return f
     }()
-
-    static func escape(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
-    }
 }

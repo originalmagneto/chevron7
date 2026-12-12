@@ -40,8 +40,8 @@ public struct ASiCEPackager: Sendable {
             "  <manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"\(asicMimeType)\"/>"
         ]
         for entry in entries.sorted(by: { $0.path < $1.path }) {
-            lines.append("  <manifest:file-entry manifest:full-path=\"\(escapeXML(entry.path))\" " +
-                         "manifest:media-type=\"\(escapeXML(entry.mediaType))\"/>")
+            lines.append("  <manifest:file-entry manifest:full-path=\"\(XMLText.escape(entry.path))\" " +
+                         "manifest:media-type=\"\(XMLText.escape(entry.mediaType))\"/>")
         }
         lines.append("</manifest:manifest>")
         return lines.joined(separator: "\n") + "\n"
@@ -140,13 +140,6 @@ public struct ASiCEPackager: Sendable {
         out.appendLE(UInt16(0))
 
         return out
-    }
-
-    private static func escapeXML(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
     private var dosTime: UInt16 {
