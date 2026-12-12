@@ -111,7 +111,7 @@ public struct QualifiedValidationReport: Sendable, Equatable {
     static func names(_ original: ElectronicOriginal, in xml: String) -> Bool {
         let compact = xml.replacingOccurrences(of: "\\s", with: "", options: .regularExpression)
         func carries(_ hash: Data) -> Bool {
-            let hex = hash.map { String(format: "%02x", $0) }.joined()
+            let hex = hash.hexEncoded()
             return compact.contains(hash.base64EncodedString()) || compact.lowercased().contains(hex)
         }
         let values = original.authorizations.map { $0.signatureValue.base64EncodedString() }

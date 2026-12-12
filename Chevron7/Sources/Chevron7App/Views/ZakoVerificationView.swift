@@ -406,13 +406,13 @@ struct ZakoVerificationView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(document.name) · \(document.formatOther ?? document.format.skName)")
                         .font(.callout)
-                    Text("SHA-256 \(document.sha256.map { String(format: "%02x", $0) }.joined())")
+                    Text("SHA-256 \(document.sha256.hexEncoded())")
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .help(document.sha256.map { String(format: "%02x", $0) }.joined())
+                        .help(document.sha256.hexEncoded())
                 }
             }
         }

@@ -107,7 +107,7 @@ public enum X509Inspector {
                 if let stringValue = decodeDirectoryString(bytes: bytes, node: pair[1]) {
                     return "\(attributeTypeName(typeOID))=\(escape2253(stringValue))"
                 }
-                let hex = bytes[pair[1].contentRange].map { String(format: "%02X", $0) }.joined()
+                let hex = bytes[pair[1].contentRange].hexEncoded(uppercase: true)
                 return "\(attributeTypeName(typeOID))=#\(hex)"
             }
             if !atvs.isEmpty { parts.append(atvs.joined(separator: "+")) }

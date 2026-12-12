@@ -588,7 +588,7 @@ public final class DemoSigningProvider: QualifiedSigningProviding, @unchecked Se
             timestampTokenData = reply.token
         }
 
-        let digest = SHA256.hash(data: request.pdfData).map { String(format: "%02x", $0) }.joined()
+        let digest = SHA256.hash(data: request.pdfData).hexEncoded()
         let manifest = """
         {
           "type": "chevron7-demo-signature",

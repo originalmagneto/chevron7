@@ -7,7 +7,7 @@ import Security
 
 public enum EZZKCertificatePin {
     public static func sha256Hex(of der: Data) -> String {
-        SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: der).hexEncoded()
     }
 
     public static func matches(leafCertificateDER der: Data, expectedSHA256Hex: String) -> Bool {
