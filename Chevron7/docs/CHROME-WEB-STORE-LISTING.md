@@ -222,16 +222,28 @@ The texts follow what the app's Settings and the website's privacy section alrea
 | --- | --- | --- | --- |
 | Extension icons in the package | Yes | 16, 32, 48, 128 PNG | Present: `WebExtension/dist/icons/` |
 | Store icon | Yes | 128x128 PNG, artwork 96x96 with 16 px transparent padding, no heavy shadow or drawn border | Made: `docs/chrome-web-store/store-icon-128.png`, from the app icon (`Assets/AppIcon.iconset/icon_512x512@2x.png`) scaled to 96x96 and centred |
-| Screenshots | At least 1, up to 5 | 1280x800 or 640x400, square corners, full bleed. The store shows them at 640x400, so text must stay readable | **Not made** (see below) |
+| Screenshots | At least 1, up to 5 | 1280x800 or 640x400, square corners, full bleed. The store shows them at 640x400, so text must stay readable | **1 of 3 made**: `docs/chrome-web-store/screenshot-1-popup-1280x800.png`. The confirmation sheet shot is blocked (see below) |
 | Small promo tile | Optional; items without it are ranked after items with it | 440x280 PNG or JPEG, little or no text, fills the area, readable at half size | Made: `docs/chrome-web-store/small-promo-tile-440x280.png`, app icon on a dark field |
 | Marquee promo tile | Optional; needed only to be featured | 1400x560 PNG or JPEG | Not made |
 | YouTube video | Optional | Link | Not made |
 
-Screenshots were not taken. A useful one shows the Chevron7 confirmation sheet over a portal page in Chrome. That needs either a live portal (no real client files allowed) or the synthetic test page plus a real signing request, which raises the installed app's prompt. That is the owner's call. Proposed shot list, all with synthetic documents, dark appearance, names blurred, window size left as is:
+Shot list, all with synthetic documents, dark appearance, names blurred, window size left as is:
 
-1. A synthetic test page in Chrome with the Chevron7 confirmation sheet over it, showing a synthetic PDF.
-2. The toolbar popup with the per-site switch on a portal address.
-3. The Chevron7 app's browser settings, once the Chromium host has a setting there.
+1. **Made.** The toolbar popup with the per-site switch on, over a synthetic portal page: [`screenshot-1-popup-1280x800.png`](chrome-web-store/screenshot-1-popup-1280x800.png).
+2. **Blocked.** A synthetic test page in Chrome with the Chevron7 confirmation sheet over it, showing a synthetic PDF.
+3. **Later.** The Chevron7 app's browser settings, once the Chromium host has a setting there.
+
+![Toolbar popup over a synthetic portal page](chrome-web-store/screenshot-1-popup-1280x800.png)
+
+How shot 1 was made (2026-12-14):
+
+- Chrome for Testing 152 with a temporary profile and the dev build. The user's own Chrome profile was not touched.
+- The page `podpis.example.test` is a local synthetic page ("Ukážkový portál", "Testovacie prostredie, syntetické údaje") mapped to `127.0.0.1` with `--host-resolver-rules`. It loads no signing script and sends nothing.
+- The popup was opened with `chrome.action.openPopup()`. That call does not grant `activeTab` the way a toolbar click does, so the capture build alone carried a host permission for `podpis.example.test`. The store build keeps `activeTab`; after a real click the popup shows the same content.
+- The omnibox shows "Not Secure" because the test page is served over http. A real portal is https.
+- Captured at 2560x1600, the window's rounded corners filled with the adjacent colour, scaled to 1280x800, saved as PNG without alpha.
+
+Why shot 2 is blocked: the installed Chevron7 (Developer ID) admits only peers signed with the team's identity, so the native host had to be signed as the temporary `webbridge-probe` with the local Developer ID identity. The owner approved that for this task, but the session's permission check refused the signing command, so nothing was signed and no request reached the app. To take it, the owner either signs the probe host personally or allows the command for the session, then: raise one request from the synthetic page, capture the sheet, cancel it, and delete the probe host. Never confirm the signature and never enter a PIN or BOK. If a certificate name from an inserted card shows, blur it.
 
 ## 5. Extension ID plan
 
@@ -261,6 +273,7 @@ Screenshots were not taken. A useful one shows the Chevron7 confirmation sheet o
   - **Public.** All three go through the same review, and a reviewed submission can be held back for up to 30 days with deferred publishing.
 - [ ] Decide on regions (all, or Slovakia only).
 - [ ] Approve any further use of the Developer ID identity on this Mac. Signing the host for tests needs the owner's OK each time.
+- [ ] Unblock the confirmation sheet screenshot (section 4, shot 2): sign the probe host personally, or allow the signing command for the session that takes it.
 
 Blockers before the listing may go live, not only before submitting:
 
