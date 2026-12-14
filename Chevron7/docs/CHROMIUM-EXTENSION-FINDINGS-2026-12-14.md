@@ -1,6 +1,6 @@
 # Chromium Extension Feasibility Findings, 2026-12-14
 
-Status: spike on branch `spike/chromium-extension` (draft PR, not for merge).
+Status: spike on branch `spike/chromium-extension` (draft PR, not for merge), then built as a feature on `claude/chrome-extension` without a store listing. Section 4 covers what the feature adds and what was checked for it.
 Question: can Chevron7 offer a Chrome extension on macOS next to the Safari web extension, and what would shipping it take?
 Mac Studio, macOS 27.3, Xcode 27 release toolchain, installed Chevron7 1.25.0 (Developer ID, team Q7AU96CW7H). The end-to-end check ran in Chrome for Testing 152.0.7977.42; Google Chrome 158 and Brave were only tried for loading the extension (see Verification).
 
@@ -97,7 +97,7 @@ Recommendation: keep developer mode for the owner's testing and decide on a Chro
 
 ## Security
 
-- **Same-user callers.** The Safari appex runs only inside Safari. The Chromium host is an ordinary executable. Any process of the same user can start it, pass an allowed origin and send `sign-begin` with any `pageHost`. The live check did this from a shell for `status`. The app still asks the person to confirm every request, and the PIN never passes through. The `chevron7` CLI already offers the same path to the same processes. What is new is that the request claims to come from a portal. Before release, the host should require its parent process to be a known browser by signing team. The host logs the parent today. Verified team IDs: Google Chrome `EQHXZ8M8AV` and Brave `KL8N8XSYF4`. Edge, Arc and Vivaldi are still to be read from their binaries. Chrome for Testing is signed ad hoc, so the test setup needs an explicit developer path.
+- **Same-user callers.** The Safari appex runs only inside Safari. The Chromium host is an ordinary executable, so any process of the same user can start it and claim any `pageHost`. The feature closes this with a parent check (section 4): the host relays only when its parent process is signed by a known browser team with one of that browser's identifiers, confirmed with `SecCodeCheckValidity` against an `anchor apple generic` requirement. A process that can inject code into a running Chrome is out of scope, as it is for the Safari path. Every request is still confirmed in the app.
 - **Extension IDs are not secrets.** Chromium derives an ID from a public key. Developer mode loads any manifest that carries that key. The origin check keeps out unrelated extensions, not a deliberate imitation.
 - **Unchanged.** Per-request confirmation, cancellation in the app, single delivery (`signResult` consumes the job, and one host process delivers all its chunks), no PIN in the protocol, no automatic repeat of a signing request, and the engine's HTTP server stays disabled. The host is stdio only.
 
@@ -144,23 +144,46 @@ Not done here, because it writes into the real Chrome folder:
 2. Write `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/app.slovensko.chevron7.chromium.json` pointing at a host the installed app admits (today the `webbridge-probe`-signed copy above, kept for the test).
 3. Open a supported portal. Remove the manifest and the host afterwards.
 
+## 4. Shipping without the store
+
+Built on `claude/chrome-extension` from 1.26.0.
+
+- **Parent check.** `ChromiumParentCheck` (Chevron7WebBridge) maps the parent's signing identifier and team to `ChromiumBrowser`: Chrome `EQHXZ8M8AV`, Edge `UBF8T346G9`, Brave `KL8N8XSYF4`, Arc `S6N382Y83G`, Vivaldi `4XF3XNRN6Y`, each with its release channels. Chrome and Brave were read with `codesign` on this Mac; Edge and Vivaldi from their publishers' signing documentation; Arc from a software catalog only, so read it from the binary on a Mac with Arc. The host then checks the running parent against the requirement for that team and identifier. Chrome for Testing is signed ad hoc with identifier "Google Chrome for Testing" and no team, so it is accepted only while the host itself has no team (a development build). Anything else gets `ok: false` and exit 3.
+- **Browser name.** The host writes `browser` into `sign` and `sign-begin` requests over whatever the page sent. The app reads it only from a connection whose peer satisfies the `browserHost` requirement; a missing or unknown name means Chrome. The panel says "rozšírenie Edge" and so on, sits over that browser's front window and returns focus to it.
+- **Bundle.** `build_app.sh` copies the host to `Contents/Helpers/chevron7-browser-host` and builds the extension into `Contents/Resources/ChromeExtension` with the app's version and the key in `WebExtension/chromium/key.json`, which every build carries, so the ID is always `cgiicmpglpgfkfajfgekfmojomkaajch`. A release build fails without the host or Node. `sign-release.sh` signs the host with its identifier. `package-release.sh` checks the identifier, the extension ID derived from the key, the version and the absence of the developer origin. The release workflow sets up Node 22.
+- **Settings.** Prehliadač a Finder has a "Chrome a ďalšie prehliadače" section: status per browser, Install/Refresh and Remove for the host manifest (nothing is written without a click), and a guide with Reveal in Finder and Copy path. The open panel behind Load unpacked treats `Chevron7.app` as a file, so the guide offers dragging the folder from Finder or ⌘⇧G with the copied path.
+
+### Checked on this Mac (Google Chrome 158.0.8127.108, temporary profiles only)
+
+- A debug host started from a shell refuses with exit 3 and logs `com.apple.zsh, team none`.
+- Branded Chrome with a temporary `--user-data-dir` and the extension loaded over CDP started the debug host through a manifest in that profile. The host logged `com.google.Chrome, team EQHXZ8M8AV` and `browser chrome`, so the requirement check passed against the real Chrome process. The relay then answered "Chevron7 nebeží alebo nie je dostupný." because the installed 1.26.0 does not admit an ad hoc host. No document was sent.
+- Loading the extension gave ID `cgiicmpglpgfkfajfgekfmojomkaajch` with no warnings. Chrome wrote nothing into the extension folder (checksums before and after), so a folder inside the signed bundle stays intact.
+- With Developer mode on, chrome://extensions shows Load unpacked, Pack extension and Update, and the Chevron7 card shows its ID and "Inspect views: service worker". No banner or bubble about developer-mode extensions appeared in that session. Slovak labels (Chrome with `-AppleLanguages (sk)`): "Režim pre vývojárov", "Načítať rozbalené", "Skontrolovať zobrazenia".
+- The developer mode setting survived a restart of the same profile (`extensions.ui.developer_mode` in Secure Preferences).
+
+### Not checked
+
+- **Persistence of a Load unpacked extension across Chrome restarts and app updates.** An extension loaded with CDP `Extensions.loadUnpacked` is not written to the profile, like `--load-extension`, so after a restart it was gone; that says nothing about Load unpacked. A synthetic CDP drop onto the page fails with "No dragged path". The real check needs a person: load the folder once in a temporary profile, quit Chrome, change the version in the folder, start Chrome and look at the card. Per the Chromium extensions PSA, since Chrome 133 an unpacked extension is enabled only while Developer mode is on.
+- What Edge, Brave, Arc and Vivaldi show for developer-mode extensions. Older reports mention a startup prompt in Edge; the Settings copy says only that some browsers may warn.
+- A Developer ID build with the host: agent and app admitting it, notarization, and the first request after a Sparkle update.
+- The Settings section on screen, in both appearances and a narrow window.
+- A real signature from any Chromium browser.
+
 ## What still needs doing
 
-Needs a Chrome Web Store (or Edge Add-ons) listing:
+Only if a Chrome Web Store (or Edge Add-ons) listing is wanted later; the feature ships without one:
 
 - developer account, privacy policy, listing text in Slovak, review;
-- the store-assigned extension ID in `ProductIdentity.chromiumExtensionIDs` and in the host manifest, with the developer key removed from shipped manifests;
+- the store-assigned extension ID added to `ProductIdentity.chromiumExtensionIDs`; the store build must not carry `key.json`;
 - a policy for version skew between store updates and Sparkle updates, such as a protocol version in `status`;
 - a decision on offering the extension from the app through Chrome's external extensions file.
 
 Needs a Developer ID build:
 
-- `sign-release.sh` signing `Contents/Helpers/chevron7-browser-host` with its identifier, then notarization of the bundle with the extra helper;
+- notarization of the bundle with the extra helper (`sign-release.sh` signs it with its identifier);
 - a live check that the agent and the app built from this branch admit `chevron7-browser-host` and still refuse an ad hoc copy;
 - the first request after a Sparkle update: it meets the agent left from the old copy, which retires itself, and the extension's status retry should then reach the new one, as in Safari. Untested for the host;
-- the parent-process check enforced with verified browser team IDs;
-- `ChromiumNativeHostInstaller` called at launch, probably behind a setting under Prehliadač a Finder, with its own Slovak copy and a change note;
-- the app's prompt placement and focus return made browser-neutral. `WebSigningPrompt` centres the panel over Safari's window and `WebSigningFocusReturn` hands focus back to `com.apple.Safari`. Under Chrome the panel falls back to the mouse position, and focus return needs checking. The eID keyboard handoff also needs a check over Chrome.
+- the eID keyboard handoff over a Chromium browser window.
 
 Needs a real portal test in Chrome, with a card and with the phone:
 
@@ -174,4 +197,4 @@ Smaller follow-ups:
 
 - move the Safari appex onto `WebBridgeRelay` once a Safari run can confirm nothing changes;
 - keep one port per signing job instead of one host process per 1.5 s poll, if process starts show up in practice;
-- Slovak release note under `docs/releases/changes/` once anything ships.
+- Arc's team ID read from the binary.

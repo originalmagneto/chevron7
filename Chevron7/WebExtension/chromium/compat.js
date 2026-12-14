@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
-// Chromium compatibility for the shared extension scripts (spike).
+// Chromium compatibility for the shared extension scripts.
 //
 // The Safari extension in WebExtension/dist is written against `browser.*`.
 // Chrome, Edge, Brave and Arc offer `chrome.*` and differ in three places that
