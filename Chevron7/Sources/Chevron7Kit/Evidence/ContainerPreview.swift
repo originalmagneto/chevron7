@@ -28,10 +28,13 @@ public struct ContainerPreview: Sendable, Equatable {
 
     public let files: [File]
     public let signatures: [Signature]
+    /// CAdES signatures (`META-INF/*.p7s`): counted, not read, so the preview never says
+    /// "Bez podpisu" about a signed container.
+    public let cadesSignatureCount: Int
     public let pdfs: [(name: String, data: Data)]
 
     public static func == (lhs: ContainerPreview, rhs: ContainerPreview) -> Bool {
-        lhs.files == rhs.files && lhs.signatures == rhs.signatures
+        lhs.files == rhs.files && lhs.signatures == rhs.signatures && lhs.cadesSignatureCount == rhs.cadesSignatureCount
             && lhs.pdfs.map(\.name) == rhs.pdfs.map(\.name) && lhs.pdfs.map(\.data) == rhs.pdfs.map(\.data)
     }
 
@@ -46,33 +49,47 @@ public struct ContainerPreview: Sendable, Equatable {
                 && $0.name.lowercased().hasSuffix(".xml") }
             .sorted { $0.name < $1.name }
             .map { Self.signature(xml: String(decoding: $0.data, as: UTF8.self)) }
+        cadesSignatureCount = entries.filter {
+            $0.name.hasPrefix("META-INF/") && $0.name.lowercased().hasSuffix(".p7s")
+        }.count
     }
+
+    /// The most pages of the inner PDFs a preview shows; Quick Look must answer quickly,
+    /// and a scanned file can have hundreds.
+    public static let maximumPreviewPages = 30
 
     // MARK: - Rendering
 
-    /// One summary page followed by every page of the PDFs inside, for a data-based preview.
+    /// One summary page followed by the pages of the PDFs inside, at most
+    /// `maximumPreviewPages`; the summary says when pages were left out.
     public func renderedPDF(containerName: String) -> Data {
-        let output = PDFDocument(data: summaryPage(containerName: containerName)) ?? PDFDocument()
-        for pdf in pdfs {
-            guard let document = PDFDocument(data: pdf.data), !document.isLocked else { continue }
-            for index in 0..<document.pageCount {
+        let documents = pdfs.compactMap { PDFDocument(data: $0.data) }.filter { !$0.isLocked }
+        let total = documents.reduce(0) { $0 + $1.pageCount }
+        let shown = min(total, Self.maximumPreviewPages)
+        let summary = summaryPage(containerName: containerName, pages: (shown: shown, total: total))
+        let output = PDFDocument(data: summary) ?? PDFDocument()
+        var remaining = shown
+        for document in documents where remaining > 0 {
+            for index in 0..<min(document.pageCount, remaining) {
                 if let page = document.page(at: index) {
                     output.insert(page, at: output.pageCount)
                 }
             }
+            remaining -= min(document.pageCount, remaining)
         }
-        return output.dataRepresentation() ?? summaryPage(containerName: containerName)
+        return output.dataRepresentation() ?? summary
     }
 
     /// The Slovak text of the summary page, kept apart from drawing so it can be tested.
-    public func summaryLines(containerName: String) -> [String] {
+    public func summaryLines(containerName: String, pages: (shown: Int, total: Int)? = nil) -> [String] {
         var lines = ["Kontajner ASiC-E: \(containerName)", ""]
         lines.append(files.count == 1 ? "1 súbor" : "Súbory: \(files.count)")
         for file in files {
             lines.append("  \(file.name) (\(ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)))")
         }
         lines.append("")
-        lines.append(signatures.isEmpty ? "Bez podpisu" : "Podpisy: \(signatures.count)")
+        let signatureCount = signatures.count + cadesSignatureCount
+        lines.append(signatureCount == 0 ? "Bez podpisu" : "Podpisy: \(signatureCount)")
         for signature in signatures {
             var parts = [signature.signer ?? "Podpisujúci neuvedený"]
             if let time = signature.claimedSigningTime { parts.append(Self.dateFormatter.string(from: time)) }
@@ -82,13 +99,20 @@ public struct ContainerPreview: Sendable, Equatable {
                 lines.append("    Pokrýva: " + signature.covers.joined(separator: ", "))
             }
         }
+        if cadesSignatureCount > 0 {
+            lines.append("  CAdES: \(cadesSignatureCount), podrobnosti ukáže Chevron7")
+        }
+        if let pages, pages.shown < pages.total {
+            lines.append("")
+            lines.append("Náhľad ukazuje prvých \(pages.shown) strán z \(pages.total).")
+        }
         lines.append("")
         lines.append("Neoverené. Údaje sú prečítané z kontajnera bez overenia certifikátov, pečiatok a zmien.")
         lines.append("Podpisy overíte otvorením kontajnera v Chevron7.")
         return lines
     }
 
-    private func summaryPage(containerName: String) -> Data {
+    private func summaryPage(containerName: String, pages: (shown: Int, total: Int)? = nil) -> Data {
         let page = CGRect(x: 0, y: 0, width: 595, height: 842)
         let data = NSMutableData()
         var box = page
@@ -97,7 +121,7 @@ public struct ContainerPreview: Sendable, Equatable {
         context.beginPDFPage(nil)
         let previous = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        let lines = summaryLines(containerName: containerName)
+        let lines = summaryLines(containerName: containerName, pages: pages)
         let text = NSMutableAttributedString()
         for (index, line) in lines.enumerated() {
             let font: NSFont = index == 0 ? .boldSystemFont(ofSize: 16)

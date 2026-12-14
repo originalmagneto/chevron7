@@ -7,30 +7,40 @@ import XCTest
 final class ContainerIntegrationTests: XCTestCase {
     private let installed = "/Applications/Chevron7.app/Contents/PlugIns/Chevron7QuickLook.appex"
 
-    func testPluginkitLinesGiveTheRegisteredPaths() {
+    func testPluginkitLinesGiveTheRegisteredPathsAndVersions() {
         let output = """
             +    app.slovensko.chevron7.QuickLook(1.26.0)\tD8E97039-482A-41DC-97B7-4E090737305F\t2026-12-14 17:50:45 +0000\t\(installed)
                  app.slovensko.chevron7.QuickLook(1.21.6)\t11111111-482A-41DC-97B7-4E090737305F\t2026-11-02 09:00:00 +0000\t/Volumes/Chevron7 1.21.6/Chevron7.app/Contents/PlugIns/Chevron7QuickLook.appex
                  app.slovensko.chevron7.QuickLookOther(1.0)\t22222222-482A-41DC-97B7-4E090737305F\t2026-11-02 09:00:00 +0000\t/tmp/Other.appex
              (2 plug-ins)
             """
-        XCTAssertEqual(QuickLookExtensionRegistration.registeredPaths(pluginkitOutput: output), [
-            installed,
-            "/Volumes/Chevron7 1.21.6/Chevron7.app/Contents/PlugIns/Chevron7QuickLook.appex",
+        XCTAssertEqual(QuickLookExtensionRegistration.registeredEntries(pluginkitOutput: output), [
+            .init(path: installed, version: "1.26.0"),
+            .init(path: "/Volumes/Chevron7 1.21.6/Chevron7.app/Contents/PlugIns/Chevron7QuickLook.appex",
+                  version: "1.21.6"),
         ])
-        XCTAssertEqual(QuickLookExtensionRegistration.registeredPaths(pluginkitOutput: " (no matches)\n"), [])
+        XCTAssertEqual(QuickLookExtensionRegistration.registeredEntries(pluginkitOutput: " (no matches)\n"), [])
     }
 
     func testRegistersTheInstalledCopyAndDropsOnlyCopiesThatAreGone() {
         let gone = "/private/var/folders/xy/T/chevron7-dmg.Ab12/Chevron7.app/Contents/PlugIns/Chevron7QuickLook.appex"
         let other = "/Users/someone/Desktop/Chevron7 2.app/Contents/PlugIns/Chevron7QuickLook.appex"
         let exists: (String) -> Bool = { $0 == other || $0 == self.installed }
+        func plan(_ entries: [QuickLookExtensionRegistration.Entry]) -> QuickLookExtensionRegistration.Plan {
+            QuickLookExtensionRegistration.plan(registered: entries, own: installed, ownVersion: "1.27.0", exists: exists)
+        }
 
-        let missing = QuickLookExtensionRegistration.plan(registered: [gone, other, gone], own: installed, exists: exists)
-        XCTAssertEqual(missing, .init(register: true, remove: [gone]))
+        XCTAssertEqual(plan([.init(path: gone, version: "1.20.0"), .init(path: other, version: "1.20.0"),
+                             .init(path: gone, version: "1.21.0")]),
+                       .init(register: true, remove: [gone]))
+        XCTAssertEqual(plan([.init(path: installed, version: "1.27.0"), .init(path: other, version: "1.20.0")]),
+                       .init(register: false, remove: []))
+    }
 
-        let present = QuickLookExtensionRegistration.plan(registered: [installed, other], own: installed, exists: exists)
-        XCTAssertEqual(present, .init(register: false, remove: []))
+    func testAnUpdateInPlaceRegistersTheNewVersion() {
+        let plan = QuickLookExtensionRegistration.plan(registered: [.init(path: installed, version: "1.26.0")],
+                                                       own: installed, ownVersion: "1.27.0", exists: { _ in true })
+        XCTAssertEqual(plan, .init(register: true, remove: []))
     }
 
     func testDefaultOnlyWhenChevron7OpensEveryAsiceType() {

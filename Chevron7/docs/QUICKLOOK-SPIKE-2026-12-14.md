@@ -63,6 +63,18 @@ both `.asice` identifiers.
 7. An ad hoc signed appex (no Team ID), as `build_app.sh install` produces, also shows the
    preview in Finder.
 
+## Limits in the shipped preview
+
+- At most 30 pages of the inner PDFs, and the summary says how many it left out.
+- CAdES signatures (`META-INF/*.p7s`) are counted, not read, so a CAdES container is never
+  called unsigned.
+- The app re-registers the extension when pluginkit shows its own path with another version,
+  because an update replaces the bundle at the same path.
+- The question about the default app is a sheet on the main window. It waits while a
+  signature, an authorization, a browser request or an EZZK submission is under way, when the
+  launch opened documents, and while another sheet is up. The version counts as asked only once
+  the person answered.
+
 ## Size
 
 The release binary is 10 MB, because it links all of Chevron7Kit. The app also carries a Java runtime,
@@ -74,6 +86,11 @@ which is far larger, so this is a small addition. A target with only the ZIP rea
 - Thumbnails, `.sce`/`.asics`/`.p7m`, and a Developer ID signed and notarized build inside the
   real app bundle, including the first launch question and the registration after a Sparkle
   update. Only that build is proof for users (see the Safari extension findings).
+- `NSWorkspace.setDefaultApplication` for Podpisuj's `.asice` type. Chevron7 claims `.asice`
+  by extension, so it is listed in "Open With", but the switch has not run on this Mac.
+- The spike left sandbox containers `app.slovensko.chevron7.qlspike.Preview` and
+  `app.slovensko.chevron7.qlxspike.Preview` in `~/Library/Containers`; they hold nothing and
+  can be removed by hand.
 
 ## Signed PDFs (PAdES)
 

@@ -26,7 +26,8 @@ enum InstalledCopy {
 /// An update replaces the app in place, an older copy may have registered its own
 /// extension, and a copy that is gone can stay registered (the Safari extension did,
 /// see `WebBridgeAgentService`). At every launch of the installed copy this asks
-/// pluginkit where the preview is registered, adds this copy's when it is missing and
+/// pluginkit where the preview is registered, adds this copy's when it is missing or
+/// registered with another version (an update replaces the bundle at the same path), and
 /// drops registrations whose files no longer exist. Other copies that still exist are
 /// left to `DuplicateAppCopies`, which offers to trash them.
 enum QuickLookExtensionRegistration {
@@ -38,41 +39,56 @@ enum QuickLookExtensionRegistration {
         var remove: [String]
     }
 
+    struct Entry: Equatable {
+        var path: String
+        var version: String?
+    }
+
     private static let log = Logger(subsystem: ProductIdentity.bundleIdentifier, category: "quicklook")
 
     static func appexURL(in bundle: Bundle = .main) -> URL {
         bundle.bundleURL.appendingPathComponent("Contents/PlugIns/\(appexName)")
     }
 
-    /// Paths from `pluginkit -m -D -v -i <id>`, whose lines end in a tab and the path:
+    /// Entries from `pluginkit -m -D -v -i <id>`, whose lines carry the version in
+    /// parentheses and end in a tab and the path:
     /// `     app.slovensko.chevron7.QuickLook(1.26.0)\t<uuid>\t<date>\t/Applications/…appex`.
-    static func registeredPaths(pluginkitOutput: String) -> [String] {
-        pluginkitOutput.split(whereSeparator: \.isNewline).compactMap { line in
-            guard line.contains(identifier + "("),
-                  let last = line.split(separator: "\t").last?.trimmingCharacters(in: .whitespaces),
-                  last.hasPrefix("/") else { return nil }
-            return last
+    static func registeredEntries(pluginkitOutput: String) -> [Entry] {
+        let marker = identifier + "("
+        return pluginkitOutput.split(whereSeparator: \.isNewline).compactMap { line in
+            guard let start = line.range(of: marker),
+                  let path = line.split(separator: "\t").last?.trimmingCharacters(in: .whitespaces),
+                  path.hasPrefix("/") else { return nil }
+            let rest = line[start.upperBound...]
+            let version = rest.firstIndex(of: ")").map { String(rest[..<$0]) }
+            return Entry(path: path, version: version)
         }
     }
 
-    static func plan(registered: [String], own: String, exists: (String) -> Bool) -> Plan {
+    static func plan(registered: [Entry], own: String, ownVersion: String?,
+                     exists: (String) -> Bool) -> Plan {
         let own = normalized(own)
         var seen: Set<String> = []
+        var current = false
         var remove: [String] = []
-        for path in registered.map(normalized) where seen.insert(path).inserted {
-            if path != own && !exists(path) { remove.append(path) }
+        for entry in registered {
+            let path = normalized(entry.path)
+            if path == own, entry.version == ownVersion { current = true }
+            if seen.insert(path).inserted, path != own, !exists(path) { remove.append(path) }
         }
-        return Plan(register: !seen.contains(own), remove: remove)
+        return Plan(register: !current, remove: remove)
     }
 
     /// Runs off the main thread; a launch from a portal request skips it.
     static func ensureRegistered(launchMode: AppLaunchMode = .current, bundle: Bundle = .main) {
         guard launchMode == .normal, InstalledCopy.isInstalled(bundle: bundle) else { return }
         let appex = appexURL(in: bundle).path
+        let version = (NSDictionary(contentsOfFile: appex + "/Contents/Info.plist") as? [String: Any])?[
+            "CFBundleShortVersionString"] as? String
         Task.detached(priority: .utility) {
             let output = runPluginkit(["-m", "-D", "-v", "-i", identifier]) ?? ""
-            let plan = plan(registered: registeredPaths(pluginkitOutput: output), own: appex,
-                            exists: { FileManager.default.fileExists(atPath: $0) })
+            let plan = plan(registered: registeredEntries(pluginkitOutput: output), own: appex,
+                            ownVersion: version, exists: { FileManager.default.fileExists(atPath: $0) })
             for path in plan.remove {
                 _ = runPluginkit(["-r", path])
                 log.info("Quick Look preview of a removed copy unregistered: \(path, privacy: .public)")
@@ -165,19 +181,24 @@ enum ContainerDefaultApp {
                     + "Zmeniť to môžete v Nastaveniach, časť Prehliadač a Finder.")
     }
 
-    /// Asks after the first launch of an installed copy and after each update.
+    /// Asks after the first launch of an installed copy and after each update, as a sheet
+    /// on the main window. It stays quiet while a signature, an authorization, a browser
+    /// request or an EZZK submission is under way, when the launch opened documents, and
+    /// while another window or sheet has the focus; the version counts as asked only once
+    /// the person answered, so a skipped launch asks at the next one.
     @MainActor
-    static func offerIfNeeded(defaults: UserDefaults = .standard, bundle: Bundle = .main,
+    static func offerIfNeeded(isBusy: () -> Bool, defaults: UserDefaults = .standard, bundle: Bundle = .main,
                               launchMode: AppLaunchMode = .current) async {
         let version = bundle.infoDictionary?["CFBundleShortVersionString"] as? String
-        let isInstalledCopy = InstalledCopy.isInstalled(bundle: bundle)
         guard shouldOffer(isDefault: isDefault(bundle: bundle),
                           isRegularLaunch: launchMode == .normal && NSApp.activationPolicy() == .regular,
-                          isInstalledCopy: isInstalledCopy,
+                          isInstalledCopy: InstalledCopy.isInstalled(bundle: bundle),
                           declined: defaults.bool(forKey: declinedKey),
                           offeredVersion: defaults.string(forKey: offeredVersionKey),
-                          version: version) else { return }
-        defaults.set(version, forKey: offeredVersionKey)
+                          version: version),
+              !isBusy(), !AppDelegate.openedDocumentsThisLaunch, NSApp.isActive,
+              let window = NSApp.keyWindow, AppDelegate.isMainWindow(window), window.attachedSheet == nil
+        else { return }
 
         let text = question(currentHandler: currentHandlerName())
         let alert = NSAlert()
@@ -187,12 +208,20 @@ enum ContainerDefaultApp {
         alert.addButton(withTitle: "Teraz nie")
         alert.showsSuppressionButton = true
         alert.suppressionButton?.title = "Nepýtať sa znova"
-        let response = alert.runModal()
+        let response = await alert.beginSheetModal(for: window)
+        defaults.set(version, forKey: offeredVersionKey)
         if alert.suppressionButton?.state == .on {
             defaults.set(true, forKey: declinedKey)
         }
-        if response == .alertFirstButtonReturn {
-            try? await makeDefault(bundle: bundle)
+        guard response == .alertFirstButtonReturn else { return }
+        do {
+            try await makeDefault(bundle: bundle)
+        } catch {
+            let failure = NSAlert()
+            failure.messageText = "Predvolenú aplikáciu sa nepodarilo zmeniť."
+            failure.informativeText = error.localizedDescription
+                + " Skúste to v Nastaveniach, časť Prehliadač a Finder, alebo vo Finderi cez Informácie ▸ Otvoriť v aplikácii."
+            _ = await failure.beginSheetModal(for: window)
         }
     }
 }

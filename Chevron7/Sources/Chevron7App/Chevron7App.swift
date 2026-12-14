@@ -84,6 +84,14 @@ final class Chevron7AppModel {
         // An update found in the background waits while a signature, a ZaKo
         // authorization, a browser request or an EZZK submission is under way.
         updater = AppUpdater(isBusy: { cardWorkInProgress() || checker.hasWorkInFlight })
+        // After installing and after each update, once the launch has settled: which app
+        // opens containers. Same busy rule as the update prompt.
+        if AppLaunchMode.current == .normal {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(3))
+                await ContainerDefaultApp.offerIfNeeded(isBusy: { cardWorkInProgress() || checker.hasWorkInFlight })
+            }
+        }
         cardReader.onRefresh = {
             signing.applyReaderIdentities($0)
             // ZaKo's clause step gates the evidence number on the card, so it hears the reader too.
@@ -331,11 +339,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // After installing and after each update: the space bar preview of containers, and
         // which app opens them. A portal launch does neither.
         QuickLookExtensionRegistration.ensureRegistered()
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.5))
-            await ContainerDefaultApp.offerIfNeeded()
-        }
     }
+
+    /// Set when Finder, the Dock or Services opened documents at launch: the person came to
+    /// work on them, so the question about the default app waits for another launch.
+    @MainActor static var openedDocumentsThisLaunch = false
 
     /// Finder's "Open With", a double click or a drop on the Dock icon: the
     /// documents open in the signing section of the main window.
@@ -346,6 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Finder's open events and its "Overiť podpisy v Chevron7" service.
     @MainActor static func openFromFinder(_ urls: [URL]) {
         guard !ExternalDocumentOpen.acceptedURLs(urls).isEmpty else { return }
+        openedDocumentsThisLaunch = true
         becomeRegularApp()
         openMainWindowIfNeeded(bringToFront: true)
         onOpenURLs?(urls)
