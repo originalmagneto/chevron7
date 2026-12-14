@@ -1,5 +1,8 @@
 package digital.slovensko.autogram.drivers;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
@@ -7,6 +10,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -17,6 +21,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 
 final class PKCS11TokenPresenceProbe {
+    private static final Logger logger = LoggerFactory.getLogger(PKCS11TokenPresenceProbe.class);
     private static final long CKR_OK = 0L;
     private static final long CKR_CRYPTOKI_ALREADY_INITIALIZED = 0x191L;
     private static final FunctionDescriptor INITIALIZE_OR_FINALIZE = FunctionDescriptor.of(
@@ -46,7 +51,10 @@ final class PKCS11TokenPresenceProbe {
             } finally {
                 session.close();
             }
-        } catch (Throwable ignored) {
+        } catch (Exception exception) {
+            // Catch Exception, not Throwable: Errors such as OutOfMemoryError still propagate.
+            // invoke() rethrows Errors from the native calls.
+            logProbeFailure("tokenPresent", libraryPath, exception);
             return Optional.empty();
         }
     }
@@ -70,7 +78,8 @@ final class PKCS11TokenPresenceProbe {
             } finally {
                 session.close();
             }
-        } catch (Throwable ignored) {
+        } catch (Exception exception) {
+            logProbeFailure("firstTokenSlotIndex", libraryPath, exception);
             return OptionalInt.empty();
         }
     }
@@ -100,9 +109,23 @@ final class PKCS11TokenPresenceProbe {
             } finally {
                 session.close();
             }
-        } catch (Throwable ignored) {
+        } catch (Exception exception) {
+            logProbeFailure("occupiedSlots", libraryPath, exception);
             return List.of();
         }
+    }
+
+    /**
+     * A missing library makes SymbolLookup.libraryLookup throw IllegalArgumentException;
+     * that is the ordinary "driver not installed" case and stays quiet. Any other
+     * failure, such as a library file that cannot be loaded or lacks the PKCS#11 symbols,
+     * is unexpected and is logged.
+     */
+    private static void logProbeFailure(String probe, Path libraryPath, Exception exception) {
+        if (exception instanceof IllegalArgumentException && !Files.isRegularFile(libraryPath)) {
+            return;
+        }
+        logger.warn("PKCS#11 probe {} failed for {}: {}", probe, libraryPath, exception.toString());
     }
 
     static int slotListIndexOf(long[] allSlots, long[] tokenSlots) {
@@ -119,7 +142,7 @@ final class PKCS11TokenPresenceProbe {
     }
 
 
-    private static Session open(Path libraryPath, Arena arena) throws Throwable {
+    private static Session open(Path libraryPath, Arena arena) throws Exception {
         var symbols = SymbolLookup.libraryLookup(libraryPath, arena);
         var initialize = downcall(symbols, "C_Initialize", INITIALIZE_OR_FINALIZE);
         var getSlotList = downcall(symbols, "C_GetSlotList", GET_SLOT_LIST);
@@ -133,7 +156,7 @@ final class PKCS11TokenPresenceProbe {
         return new Session(getSlotList, tokenInfo, finalize, initializeResult == CKR_OK);
     }
 
-    private static long[] slotIds(Session session, Arena arena, boolean tokenPresent) throws Throwable {
+    private static long[] slotIds(Session session, Arena arena, boolean tokenPresent) throws Exception {
         var slotCount = arena.allocate(ValueLayout.JAVA_LONG);
         var present = tokenPresent ? (byte) 1 : (byte) 0;
         if (invoke(session.getSlotList, present, MemorySegment.NULL, slotCount) != CKR_OK) {
@@ -160,8 +183,22 @@ final class PKCS11TokenPresenceProbe {
         return Linker.nativeLinker().downcallHandle(address, descriptor);
     }
 
-    private static long invoke(MethodHandle handle, Object... arguments) throws Throwable {
-        return (long) handle.invokeWithArguments(arguments);
+    /**
+     * MethodHandle.invokeWithArguments declares throws Throwable. Errors such as
+     * OutOfMemoryError are rethrown; any other Throwable is wrapped so callers can
+     * catch Exception without also swallowing Errors.
+     */
+    private static long invoke(MethodHandle handle, Object... arguments) throws Exception {
+        try {
+            return (long) handle.invokeWithArguments(arguments);
+        } catch (Error error) {
+            throw error;
+        } catch (Throwable throwable) {
+            if (throwable instanceof Exception exception) {
+                throw exception;
+            }
+            throw new IllegalStateException("PKCS#11 call failed", throwable);
+        }
     }
 
     private record Session(MethodHandle getSlotList, MethodHandle getTokenInfo, MethodHandle finalizeFn, boolean ownsInitialize) {
@@ -169,7 +206,8 @@ final class PKCS11TokenPresenceProbe {
             if (ownsInitialize) {
                 try {
                     invoke(finalizeFn, MemorySegment.NULL);
-                } catch (Throwable ignored) {
+                } catch (Exception exception) {
+                    logger.debug("PKCS#11 probe: C_Finalize failed: {}", exception.toString());
                 }
             }
         }
