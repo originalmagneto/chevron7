@@ -31,11 +31,23 @@ extension_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$appex/C
 codesign -d --entitlements - "$appex" 2>/dev/null | grep -q 'app.slovensko.chevron7.webbridge' \
     || { echo "Safari extension is missing the mach-lookup entitlement" >&2; exit 1; }
 
+quicklook_appex="$app/Contents/PlugIns/Chevron7QuickLook.appex"
+[[ -d "$quicklook_appex" ]] || { echo "Missing Quick Look preview in $app. Build with: ./build_app.sh --release package" >&2; exit 1; }
+codesign --verify --strict "$quicklook_appex"
+quicklook_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$quicklook_appex/Contents/Info.plist")"
+[[ "$quicklook_id" == "app.slovensko.chevron7.QuickLook" ]] || { echo "Unexpected Quick Look id: $quicklook_id" >&2; exit 1; }
+codesign -d --entitlements - "$quicklook_appex" 2>/dev/null | grep -q 'com.apple.security.app-sandbox' \
+    || { echo "Quick Look preview is not sandboxed" >&2; exit 1; }
+
 staging="$(mktemp -d "${TMPDIR:-/tmp}/chevron7-dmg.XXXXXX")"
-trap 'rm -rf "$staging"' EXIT
+# Launch Services records every copy it sees, the staged one and the mounted DMG
+# included; left registered, each shows up in Finder's "Open With" after it is gone.
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+trap '"$lsregister" -u "$staging/Chevron7.app" >/dev/null 2>&1; rm -rf "$staging"' EXIT
 ditto "$app" "$staging/Chevron7.app"
 staged="$staging/Chevron7.app/Contents/PlugIns/Chevron7WebExtension.appex"
 [[ -d "$staged" ]] || { echo "Staged app has no Safari extension" >&2; exit 1; }
+[[ -d "$staging/Chevron7.app/Contents/PlugIns/Chevron7QuickLook.appex" ]] || { echo "Staged app has no Quick Look preview" >&2; exit 1; }
 [[ -f "$staging/Chevron7.app/Contents/Library/LaunchAgents/app.slovensko.chevron7.webbridge.plist" ]] \
     || { echo "Staged app has no bundled web bridge agent plist" >&2; exit 1; }
 codesign --verify --strict "$staged"
@@ -63,6 +75,7 @@ check_status=0
 codesign --verify --strict "$mount_point/Chevron7.app" || check_status=1
 [[ -f "$mount_point/.background.tiff" && -L "$mount_point/Applications" ]] \
     || { echo "The DMG has no background picture or Applications link" >&2; check_status=1; }
+"$lsregister" -u "$mount_point/Chevron7.app" >/dev/null 2>&1 || true
 hdiutil detach -quiet "$mount_point" || hdiutil detach -quiet -force "$mount_point"
 [[ $check_status == 0 ]] || exit 1
 

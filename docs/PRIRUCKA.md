@@ -95,6 +95,10 @@ Bez čítačky podpíšete dokument občianskym preukazom s NFC a iPhonom. Tlač
 
 Označte vo Finderi jedno alebo viac PDF, prípadne priečinok, a v kontextovej ponuke zvoľte **Rýchle akcie ▸ Podpísať v Chevron7**. Chevron7 ich otvorí v časti Podpisovanie: jedno PDF na kontrolu, viac PDF ako dávku. Platia vaše zapamätané nastavenia a podpísať môžete kartou aj mobilom, rovnako ako pri otvorení súboru v aplikácii. Podpisy v PDF alebo kontajneri ASiC-E overíte cez **Služby ▸ Overiť podpisy v Chevron7** v tej istej ponuke. Ak rýchlu akciu vo Finderi nevidíte, **Nastavenia ▸ Prehliadač a Finder** ukážu, či ju Finder zobrazuje, a cez **Ako aktivovať vo Findere…** vás prevedú zapnutím.
 
+### Náhľad kontajnera medzerníkom
+
+Označte vo Finderi kontajner .asice a stlačte medzerník. Náhľad ukáže súbory v kontajneri, každý podpis s menom podpisujúceho, časom, ktorý podpis uvádza, a informáciou, či má časovú pečiatku, a pod tým strany vložených PDF. Náhľad podpisy neoveruje: certifikáty, pečiatky ani zmeny nekontroluje a hlási to oranžovým riadkom **Neoverené**. Overenie získate otvorením kontajnera v Chevron7. Tlačidlo vpravo hore v náhľade otvára kontajner v aplikácii, ktorú má Mac pre súbory .asice nastavenú ako predvolenú. Ak to nie je Chevron7, aplikácia sa po inštalácii a po každej aktualizácii raz opýta, či ich má otvárať ona, a zmeniť to môžete v **Nastavenia ▸ Prehliadač a Finder**.
+
 ## Podpisovanie na štátnych weboch
 
 Rozšírenie Chevron7 pre Safari podpisuje priamo na slovensko.sk (schránka aj nove.slovensko.sk), financnasprava.sk, sluzby.orsr.sk, eformulare.socpoist.sk, obcan.justice.sk, rpvs.gov.sk, konto.bratislava.sk, eform.esluzbykosice.sk a www.esluzbykosice.sk (na www.esluzbykosice.sk zatiaľ bez odoslaného podania). Portál zavolá svoj obvyklý podpisovač a Chevron7 ho obslúži namiesto neho. Prehliadač a aplikácia sa spoja priamo v Macu, bez otvoreného portu a bez internetu.
