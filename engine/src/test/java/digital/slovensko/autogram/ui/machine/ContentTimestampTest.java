@@ -388,7 +388,7 @@ class ContentTimestampTest {
     }
 
     /// A signing key whose certificate a test CA issued, valid now.
-    private static Pkcs12SignatureToken caIssuedToken() throws Exception {
+    static Pkcs12SignatureToken caIssuedToken() throws Exception {
         var generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         var caKeys = generator.generateKeyPair();

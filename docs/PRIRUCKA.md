@@ -24,6 +24,17 @@ Podpísané PDF aj kontajner `.asice` alebo `.sce` otvoríte z Findera dvojkliko
 
 K už podpísanému dokumentu pridáte ďalší podpis tlačidlom **Pridať ďalší podpis**. Podpísané PDF ani kontajner sa pritom nemenia: PDF sa nekonvertuje do PDF/A ani sa doň nevpaľuje pečiatka a kontajner sa rozšíri o nový podpis, aby pôvodné podpisy ostali platné. Kontajner rozšíri iba podpis kartou, nie mobilom.
 
+### Autorizácia SAK
+
+Pri elektronickej autorizácii podľa uznesenia Predsedníctva SAK č. 20/6/2026 (čl. 8 písm. b) a čl. 10 ods. 2) otvorte kontajner ASiC-E, ktorý podpísal klient. V inšpektore sa ukáže karta **Autorizácia SAK**:
+
+1. **Uložiť PDF z kontajnera…** uloží presne to PDF, ktoré klient podpísal. Ak je v kontajneri viac PDF, vyberiete si, ktoré. Do registra autorizácií nahrajte toto PDF, nie pôvodný súbor, pretože portál ho pred podpisom mohol zmeniť (slovensko.sk ho napríklad prevádza na PDF 1.4) a register by doložku vygeneroval k inému súboru.
+2. Doložku z registra pridáte tlačidlom **Pridať doložku autorizácie…**. Karta ukáže jej názov a SHA-256, ktorý môžete porovnať so záznamom v registri.
+3. Podpíšte kartou. Doložka sa pridá do kontajnera popri dokumentoch klienta, ktoré ostanú bajt po bajte rovnaké aj s podpisom klienta. Váš podpis pokryje dokument aj doložku a dostane kvalifikovanú časovú pečiatku.
+4. Chevron7 pred uložením overí, že nový podpis pokrýva každý dokument aj doložku, má časovú pečiatku a že podpisy klienta sa nezmenili. Výsledok neuloží, ak niečo z toho neplatí alebo ak autorita z Nastavení nevydala kvalifikovanú pečiatku. Kontajner `<názov>_autorizovane.asice` uloží vedľa pôvodného, ktorý nezmení. Ten nahrajte do registra v deň autorizácie.
+
+Do registra sa Chevron7 nepripája, pretože SAK nezverejnila rozhranie pre iné aplikácie. Doložku si stiahnete a výsledok nahráte v aplikácii SAK sami. Autorizácia potrebuje podpis kartou. Kontajner s podpisom CAdES alebo taký, v ktorom podpis klienta pokrýva aj zoznam súborov, Chevron7 odmietne, lebo doložku by doň nevložil bez narušenia podpisu.
+
 <details>
 <summary><strong>Stavy podpisu a dôveryhodnosti</strong></summary>
 
