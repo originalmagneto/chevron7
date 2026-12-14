@@ -30,13 +30,26 @@ final class SigningSessionStore {
 
     /// The QTS switch. With the card it also puts a qualified timestamp inside the signed data
     /// (§ 23 ods. 1 písm. b) zákona č. 305/2013 Z. z.), see `addsContentTimestamp(viaMobile:)`.
-    var includeQualifiedTimestamp = true
-    var includeVisibleSignature = false
+    /// This and the format, stamp and PDF/A choices below are remembered in
+    /// `AppSettings.signingPreferences` whenever the person changes them.
+    var includeQualifiedTimestamp = true {
+        didSet { rememberPreferences { $0.qualifiedTimestamp = includeQualifiedTimestamp } }
+    }
+    var includeVisibleSignature = false {
+        didSet { rememberPreferences { $0.visibleSignature = includeVisibleSignature } }
+    }
     /// Set when a card signature needs a PIN nobody entered; the window asks for it in a sheet.
     var isAskingForSigningPIN = false
     var selectedVisualAppearanceID = VisualSignatureAppearance.textID
-    var convertToPDFA = false
-    var outputFormat: SigningOutputFormat = .attachedASIC
+    var convertToPDFA = false {
+        didSet { rememberPreferences { $0.convertToPDFA = convertToPDFA } }
+    }
+    var outputFormat: SigningOutputFormat = .attachedASIC {
+        didSet { rememberPreferences { $0.format = .init(outputFormat) } }
+    }
+    /// Set while the source document, not the person, changes a choice above: a signed PDF
+    /// forcing PAdES, a container forcing ASiC-E, a stamp that cannot be drawn on it.
+    @ObservationIgnored private var appliesSourceConstraint = false
     var signingPIN = "" {
         didSet {
             guard oldValue != signingPIN, batchPhase == .ready else { return }
@@ -319,6 +332,64 @@ final class SigningSessionStore {
         self.settingsStore = settingsStore
         self.recentDocumentStore = recentDocumentStore
         self.mobileSigning = MobileSigningCoordinator(settingsStore: settingsStore)
+        let preferences = settingsStore.settings.signingPreferences
+        includeQualifiedTimestamp = preferences.qualifiedTimestamp
+        includeVisibleSignature = preferences.visibleSignature
+        convertToPDFA = preferences.convertToPDFA
+        outputFormat = preferences.format.outputFormat
+    }
+
+    /// Stores a choice the person made; one the source forces is left out.
+    private func rememberPreferences(_ change: (inout AppSettings.SigningPreferences) -> Void) {
+        guard !appliesSourceConstraint else { return }
+        var preferences = settingsStore.settings.signingPreferences
+        change(&preferences)
+        guard preferences != settingsStore.settings.signingPreferences else { return }
+        var next = settingsStore.settings
+        next.signingPreferences = preferences
+        settingsStore.settings = next
+    }
+
+    /// Changes a choice for the loaded source only, leaving the remembered one alone.
+    func applySourceConstraint(_ change: () -> Void) {
+        let wasApplying = appliesSourceConstraint
+        appliesSourceConstraint = true
+        defer { appliesSourceConstraint = wasApplying }
+        change()
+    }
+
+    /// An unsigned PDF starts from the remembered choices again, also after a signed PDF
+    /// or a container forced another format or switched the stamp off.
+    private func restoreRememberedChoices() {
+        let preferences = settings.signingPreferences
+        applySourceConstraint {
+            outputFormat = preferences.format.outputFormat
+            includeVisibleSignature = preferences.visibleSignature
+        }
+    }
+
+    /// The certificate picked by hand in the signing window, remembered for the next time
+    /// its card is read.
+    func chooseIdentity(_ id: String) {
+        selectedIdentityID = id
+        rememberPreferences { $0.certificateID = id }
+    }
+
+    /// The remembered certificate when the card offers it, else the mandate certificate,
+    /// else the first one.
+    func defaultIdentityID(in identities: [SigningIdentityInfo]) -> String? {
+        if let remembered = settings.signingPreferences.certificateID,
+           identities.contains(where: { $0.id == remembered }) {
+            return remembered
+        }
+        return identities.first(where: { $0.isMandateCertificate })?.id ?? identities.first?.id
+    }
+
+    /// A batch stamps only where a document's preview placed the stamp: a remembered stamp
+    /// switch with nothing placed yet (a batch opened right after launch) leaves it off
+    /// instead of blocking the batch.
+    var batchTakesVisibleSignature: Bool {
+        includeVisibleSignature && visualPlacement != nil
     }
 
     /// Use the order of this selection, even for files already in the queue.
@@ -410,10 +481,10 @@ final class SigningSessionStore {
         self.sourceURL = item.url
         sourceSignatureKind = ExistingSignatureGuard.classify(fileName: item.url.lastPathComponent, data: bytes)
         switch sourceSignatureKind {
-        case .asicContainer: outputFormat = .attachedASIC
+        case .asicContainer: applySourceConstraint { outputFormat = .attachedASIC }
         // A further PAdES signature sits next to the existing one in the same PDF.
-        case .signedPDF: outputFormat = .embeddedPAdES
-        case .unsignedPDF: break
+        case .signedPDF: applySourceConstraint { outputFormat = .embeddedPAdES }
+        case .unsignedPDF: restoreRememberedChoices()
         }
         if item.status == .signed, item.signedOutputURL != nil {
             step = .done
@@ -515,8 +586,7 @@ final class SigningSessionStore {
         }
         if let resolved, !resolved.isEmpty {
             identities = resolved
-            selectedIdentityID = resolved.first(where: { $0.isMandateCertificate })?.id
-                ?? resolved.first?.id
+            selectedIdentityID = defaultIdentityID(in: resolved)
             certificateLoadError = nil
         } else {
             certificateLoadError = (signingProvider as? EngineBridgeSigningProvider)?.lastResolveError
@@ -546,8 +616,7 @@ final class SigningSessionStore {
             return
         }
         if selectedIdentityID == nil || !identities.contains(where: { $0.id == selectedIdentityID }) {
-            selectedIdentityID = identities.first(where: { $0.isMandateCertificate })?.id
-                ?? identities.first?.id
+            selectedIdentityID = defaultIdentityID(in: identities)
         }
     }
 
@@ -712,7 +781,7 @@ final class SigningSessionStore {
         }
         // The panel switches this off too; a stamp that cannot be drawn must not
         // make signing wait for the card's certificate.
-        if bakedVisualStampIsBlocked { includeVisibleSignature = false }
+        if bakedVisualStampIsBlocked { applySourceConstraint { includeVisibleSignature = false } }
         lastError = nil
         isSigning = true
         isSigningViaMobile = viaMobile
@@ -751,7 +820,7 @@ final class SigningSessionStore {
                 guard signingProvider.addsSignatureToExistingContainer else {
                     throw SigningError.signingFailed(Self.containerNeedsEngineMessage)
                 }
-                outputFormat = .attachedASIC
+                applySourceConstraint { outputFormat = .attachedASIC }
             }
             var visualStampWasPreapplied = false
             // The card path lets the Java engine draw the PAdES appearance; the AVM server
@@ -1072,8 +1141,7 @@ final class SigningSessionStore {
         guard batchGeneration == generation else { return }
         identities = discovered
         if selectedIdentityID == nil {
-            selectedIdentityID = discovered.first(where: { $0.isMandateCertificate })?.id
-                ?? discovered.first?.id
+            selectedIdentityID = defaultIdentityID(in: discovered)
         }
         guard batchGeneration == generation else { return }
         guard let discoveredIdentityID = selectedIdentityID,
@@ -1126,8 +1194,8 @@ final class SigningSessionStore {
                     identity = matching
                 } else if discoveredIdentityID.hasPrefix(
                     EngineBridgeSigningProvider.syntheticIdentityIDPrefix) {
-                    guard let authoritative = resolved.first(where: { $0.isMandateCertificate })
-                        ?? resolved.first else {
+                    guard let authoritativeID = defaultIdentityID(in: resolved),
+                          let authoritative = resolved.first(where: { $0.id == authoritativeID }) else {
                         blockingErrors.append("Po overení PIN nie je dostupný podpisový certifikát.")
                         finishBatchPreflight(blockingErrors: blockingErrors)
                         return
@@ -1168,7 +1236,7 @@ final class SigningSessionStore {
             selectedIdentityID: identityID,
             identityLabel: identity.label,
             identityIsQualified: identity.isQualified,
-            includeVisibleSignature: includeVisibleSignature,
+            includeVisibleSignature: batchTakesVisibleSignature,
             selectedVisualAppearanceID: selectedVisualAppearanceID,
             visualArtworkOverride: visualArtworkOverride,
             visualPlacement: visualPlacement,

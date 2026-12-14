@@ -313,7 +313,7 @@ struct SigningPrepareView: View {
             store.visualSignatureLayout = layout ?? .detailed
         }
         .onChange(of: store.bakedVisualStampIsBlocked, initial: true) { _, blocked in
-            if blocked { store.includeVisibleSignature = false }
+            if blocked { store.applySourceConstraint { store.includeVisibleSignature = false } }
         }
         .onChange(of: store.includeVisibleSignature) { _, enabled in
             guard let visualState else { return }
@@ -567,7 +567,7 @@ struct SigningPrepareView: View {
                         IdentityRow(
                             identity: identity,
                             isSelected: store.selectedIdentityID == identity.id,
-                            onSelect: { store.selectedIdentityID = identity.id }
+                            onSelect: { store.chooseIdentity(identity.id) }
                         )
                     }
 
@@ -1394,7 +1394,7 @@ struct SigningBatchView: View {
     }
 
     private var visualStampSummary: String {
-        let enabled = store.batchSettingsSnapshot?.includeVisibleSignature ?? store.includeVisibleSignature
+        let enabled = store.batchSettingsSnapshot?.includeVisibleSignature ?? store.batchTakesVisibleSignature
         return enabled
             ? "Zapnutá, na mieste zvolenom v náhľade dokumentu"
             : "Vypnutá (nastavuje sa v náhľade dokumentu)"
