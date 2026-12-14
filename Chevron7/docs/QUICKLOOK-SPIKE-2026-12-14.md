@@ -38,15 +38,28 @@ Nothing is wired into `build_app.sh`, the release scripts or the shipped app.
 The first launch under a new signature also made `secinitd` ask for consent to reuse the
 sandbox container; a changed signer can show the person a system prompt.
 
+5. A minimal Xcode project made from the same parts as Xcode's "Quick Look Preview Extension"
+   template (host app plus an embedded appex, Apple Development signing, a provider that only
+   returns plain text, no Chevron7Kit) aborts in exactly the same place. The hand assembly is
+   therefore not the cause.
+
 ## Not established
 
-- Whether the abort is a property of a hand-assembled appex (Xcode adds keys such as
-  `DTPlatformName`, `DTSDKName` and `BuildMachineOSBuild`, and embeds the extension differently),
-  of `qlmanage -p -o` with a data-based provider, or of this macOS build. The next experiment
-  is a minimal Xcode Quick Look Preview Extension target with the same provider, tested with
-  `qlmanage -p` and in Finder. Each failed run leaves a `qlmanage` crash report.
+- Whether the abort belongs to `qlmanage -p -o` launched from a command line session or to
+  macOS 27.3 itself. The decisive test is Finder: register the Xcode host, select a synthetic
+  `.asice` and press the space bar. Each failed `qlmanage` run leaves a crash report.
 - Finder behaviour, thumbnails, and a Developer ID signed and notarized build. Only that last
   one is proof for users (see the Safari extension findings).
+
+## Signed PDFs (PAdES)
+
+The same summary would help for PDFs with PAdES signatures, but Quick Look cannot validate
+either kind: validation needs the DSS engine, trust lists and revocation checks over the
+network, while the extension is sandboxed, offline and must answer within a second. A preview
+for PDFs would also replace Apple's PDF preview for every PDF on the Mac, if macOS lets a third
+party extension win for `com.adobe.pdf` at all. If it does, a thin strip above the pages
+("2 podpisy · s časovou pečiatkou · neoverené") is the most that fits. "Overiť v Chevron7" in
+Finder's Services menu already validates a PDF in one step.
 
 ## Decisions for a real implementation
 
@@ -58,5 +71,3 @@ sandbox container; a changed signer can show the person a system prompt.
 - A stored result from the app ("overené v Chevron7 dňa …") needs an App Group shared between
   the app and the sandboxed extension, which needs the Developer ID team's entitlements.
 - Thumbnails need a separate `com.apple.quicklook.thumbnail` extension.
-- Taking over `com.adobe.pdf` to show signatures inside PDFs would replace the system PDF preview
-  for every PDF; not worth it.
