@@ -60,4 +60,25 @@ final class AppSettingsLearningTests: XCTestCase {
         let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
         XCTAssertEqual(decoded.batchASiCPackaging, .combined)
     }
+
+    func testSigningPreferencesRoundTripAndDecodeEachFieldOnItsOwn() throws {
+        XCTAssertEqual(AppSettings().signingPreferences, AppSettings.SigningPreferences())
+        let legacy = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(legacy.signingPreferences, AppSettings.SigningPreferences())
+
+        var settings = AppSettings()
+        settings.signingPreferences = AppSettings.SigningPreferences(
+            format: .pades, qualifiedTimestamp: false, visibleSignature: true,
+            convertToPDFA: true, certificateID: "engine-cert:1")
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(decoded.signingPreferences, settings.signingPreferences)
+
+        // A format a later version may add falls back alone; the other choices stay.
+        let future = try JSONDecoder().decode(AppSettings.SigningPreferences.self, from: Data(
+            #"{"format":"cades","qualifiedTimestamp":false,"convertToPDFA":true}"#.utf8))
+        XCTAssertEqual(future, AppSettings.SigningPreferences(
+            format: .asice, qualifiedTimestamp: false, convertToPDFA: true))
+        XCTAssertEqual(AppSettings.SigningPreferences.Format(.embeddedPAdES).outputFormat, .embeddedPAdES)
+        XCTAssertEqual(AppSettings.SigningPreferences.Format(.attachedASIC).outputFormat, .attachedASIC)
+    }
 }
