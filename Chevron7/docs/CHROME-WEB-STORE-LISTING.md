@@ -222,7 +222,7 @@ The texts follow what the app's Settings and the website's privacy section alrea
 | --- | --- | --- | --- |
 | Extension icons in the package | Yes | 16, 32, 48, 128 PNG | Present: `WebExtension/dist/icons/` |
 | Store icon | Yes | 128x128 PNG, artwork 96x96 with 16 px transparent padding, no heavy shadow or drawn border | Made: `docs/chrome-web-store/store-icon-128.png`, from the app icon (`Assets/AppIcon.iconset/icon_512x512@2x.png`) scaled to 96x96 and centred |
-| Screenshots | At least 1, up to 5 | 1280x800 or 640x400, square corners, full bleed. The store shows them at 640x400, so text must stay readable | **1 of 3 made**: `docs/chrome-web-store/screenshot-1-popup-1280x800.png`. The confirmation sheet shot is blocked (see below) |
+| Screenshots | At least 1, up to 5 | 1280x800 or 640x400, square corners, full bleed. The store shows them at 640x400, so text must stay readable | **2 of 3 made**: `docs/chrome-web-store/screenshot-1-popup-1280x800.png` and `screenshot-2-confirmation-1280x800.png`. Shot 2 must be retaken once the panel names Chrome (see below) |
 | Small promo tile | Optional; items without it are ranked after items with it | 440x280 PNG or JPEG, little or no text, fills the area, readable at half size | Made: `docs/chrome-web-store/small-promo-tile-440x280.png`, app icon on a dark field |
 | Marquee promo tile | Optional; needed only to be featured | 1400x560 PNG or JPEG | Not made |
 | YouTube video | Optional | Link | Not made |
@@ -230,7 +230,7 @@ The texts follow what the app's Settings and the website's privacy section alrea
 Shot list, all with synthetic documents, dark appearance, names blurred, window size left as is:
 
 1. **Made.** The toolbar popup with the per-site switch on, over a synthetic portal page: [`screenshot-1-popup-1280x800.png`](chrome-web-store/screenshot-1-popup-1280x800.png).
-2. **Blocked.** A synthetic test page in Chrome with the Chevron7 confirmation sheet over it, showing a synthetic PDF.
+2. **Made, retake later.** The Chevron7 confirmation panel for a request from Chrome, showing a synthetic PDF: [`screenshot-2-confirmation-1280x800.png`](chrome-web-store/screenshot-2-confirmation-1280x800.png).
 3. **Later.** The Chevron7 app's browser settings, once the Chromium host has a setting there.
 
 ![Toolbar popup over a synthetic portal page](chrome-web-store/screenshot-1-popup-1280x800.png)
@@ -243,7 +243,16 @@ How shot 1 was made (2026-12-14):
 - The omnibox shows "Not Secure" because the test page is served over http. A real portal is https.
 - Captured at 2560x1600, the window's rounded corners filled with the adjacent colour, scaled to 1280x800, saved as PNG without alpha.
 
-Why shot 2 is blocked: the installed Chevron7 (Developer ID) admits only peers signed with the team's identity, so the native host had to be signed as the temporary `webbridge-probe` with the local Developer ID identity. The owner approved that for this task, but the session's permission check refused the signing command, so nothing was signed and no request reached the app. To take it, the owner either signs the probe host personally or allows the command for the session, then: raise one request from the synthetic page, capture the sheet, cancel it, and delete the probe host. Never confirm the signature and never enter a PIN or BOK. If a certificate name from an inserted card shows, blur it.
+![Chevron7 confirmation panel for a request from Chrome](chrome-web-store/screenshot-2-confirmation-1280x800.png)
+
+How shot 2 was made (2026-12-14):
+
+- The owner signed the probe host as `webbridge-probe` with the Developer ID identity. The Chrome for Testing profile above held a `NativeMessagingHosts` manifest pointing at it. The installed Chevron7 1.25.0 answered `status` through it, then raised its panel for one `sign` request (`splnomocnenie-vzor.pdf`, a synthetic one-page PDF, XAdES BASELINE B in ASiC-E).
+- The panel was captured alone (`screencapture -l`), scaled to half and centred on a 1280x800 field in the test page's background colour. It is not composited over the Chrome window: the panel opens near the browser window and moved to the other display when the Chrome window moved.
+- The card row shows only "Občiansky preukaz (eID klient)", so there was no certificate name to blur.
+- The request was not cancelled from this session: someone at the Mac pressed Podpísať and entered the PIN in the eID client, so a real signature over the synthetic PDF went back to the test page. The page kept only whether the reply was `ok`; the signed container stayed in the page's memory and was discarded when the browser quit.
+
+**Retake before listing.** The panel labels the source "rozšírenie Safari" for a request that came from Chrome. The app needs to tell the Chromium host from the Safari appex (for example a source field the host adds, or the peer's identifier) and say "rozšírenie Chrome" or the browser's name. Retake shot 2 after that change, with a Developer ID build that contains the host.
 
 ## 5. Extension ID plan
 
@@ -273,7 +282,7 @@ Why shot 2 is blocked: the installed Chevron7 (Developer ID) admits only peers s
   - **Public.** All three go through the same review, and a reviewed submission can be held back for up to 30 days with deferred publishing.
 - [ ] Decide on regions (all, or Slovakia only).
 - [ ] Approve any further use of the Developer ID identity on this Mac. Signing the host for tests needs the owner's OK each time.
-- [ ] Unblock the confirmation sheet screenshot (section 4, shot 2): sign the probe host personally, or allow the signing command for the session that takes it.
+- [ ] Retake the confirmation panel screenshot (section 4, shot 2) once the panel names Chrome instead of Safari.
 
 Blockers before the listing may go live, not only before submitting:
 
