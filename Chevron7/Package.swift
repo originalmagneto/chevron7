@@ -73,6 +73,10 @@ let package = Package(
             dependencies: ["Chevron7WebBridge", "Chevron7Identity"]
         ),
         .executableTarget(
+            name: "chevron7-browser-host",
+            dependencies: ["Chevron7WebBridge", "Chevron7Identity"]
+        ),
+        .executableTarget(
             name: "webbridge-probe",
             dependencies: ["Chevron7WebBridge"]
         ),

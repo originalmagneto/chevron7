@@ -114,7 +114,7 @@ final class WebBridgeListener: NSObject, NSXPCListenerDelegate, @unchecked Senda
             connection.invalidationHandler = { service.cancelRequests() }
             connection.interruptionHandler = { service.cancelRequests() }
         } else {
-            let requirement = WebBridgeCodeRequirement.requirement(for: [.webExtension, .probe])
+            let requirement = WebBridgeCodeRequirement.requirement(for: [.webExtension, .probe, .browserHost])
             guard WebBridgeCodeRequirement.process(connection.processIdentifier, satisfies: requirement) else { return false }
             connection.setCodeSigningRequirement(requirement)
             connection.exportedInterface = NSXPCInterface(with: WebSigningBridgeProtocol.self)

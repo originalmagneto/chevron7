@@ -13,6 +13,9 @@ public enum WebBridgePeer: CaseIterable, Sendable {
     /// `webbridge-probe`, the developer tool that stands in for Safari.
     case probe
     case integrationClient
+    /// The Chromium native messaging host, which Chrome, Edge, Brave and Arc start
+    /// for the Chevron7 browser extension. It relays like the Safari appex.
+    case browserHost
 
     public var signingIdentifier: String {
         switch self {
@@ -21,6 +24,7 @@ public enum WebBridgePeer: CaseIterable, Sendable {
         case .agent: ProductIdentity.webBridgeAgentIdentifier
         case .probe: ProductIdentity.webBridgeProbeIdentifier
         case .integrationClient: ProductIdentity.integrationIdentifier
+        case .browserHost: ProductIdentity.browserHostIdentifier
         }
     }
 }
@@ -31,13 +35,13 @@ public enum WebBridgePeer: CaseIterable, Sendable {
 public enum WebBridgeCallerRole: CaseIterable, Sendable {
     /// The Chevron7 app: may publish its endpoint (`registerApp`).
     case app
-    /// The Safari extension or the probe: may ask for the app's endpoint (`appEndpoint`).
+    /// The Safari extension, the Chromium host, the CLI or the probe: may ask for the app's endpoint (`appEndpoint`).
     case endpointClient
 
     public var peers: [WebBridgePeer] {
         switch self {
         case .app: [.app]
-        case .endpointClient: [.webExtension, .probe, .integrationClient]
+        case .endpointClient: [.webExtension, .probe, .integrationClient, .browserHost]
         }
     }
 
