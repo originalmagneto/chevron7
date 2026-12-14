@@ -3,6 +3,7 @@
 
 import SwiftUI
 import Chevron7Kit
+import Chevron7WebBridge
 
 /// Confirmation for a signing request that arrived from a state portal.
 ///
@@ -14,7 +15,8 @@ struct WebSigningSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            WebSigningBrandHeader(host: coordinator.pending?.request.pageHost, integration: coordinator.isIntegrationRequest)
+            WebSigningBrandHeader(host: coordinator.pending?.request.pageHost, integration: coordinator.isIntegrationRequest,
+                                  browser: coordinator.requestBrowser)
 
             VStack(alignment: .leading, spacing: 16) {
                 if let banner = coordinator.signatureCheck.bannerModel {
@@ -444,13 +446,14 @@ struct WebSigningSheet: View {
 }
 
 /// The panel's top band: the app icon on its midnight ground, so a prompt that
-/// appears over Safari is recognisably Chevron7's, and the page that asked.
+/// appears over the browser is recognisably Chevron7's, and the page that asked.
 ///
 /// It runs under the transparent title bar, so the window title stays for
 /// Mission Control and VoiceOver without being drawn twice.
 struct WebSigningBrandHeader: View {
     let host: String?
     var integration = false
+    var browser: WebSignBrowser = .safari
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -495,11 +498,11 @@ struct WebSigningBrandHeader: View {
 
     private var originPill: some View {
         HStack(spacing: 5) {
-            Image(systemName: integration ? "app.connected.to.app.below.fill" : "safari")
+            Image(systemName: integration ? "app.connected.to.app.below.fill" : browser.symbolName)
             Text(integration ? "Lokálna integrácia" : (host ?? "webový portál"))
                 .fontWeight(.medium)
                 .foregroundStyle(Chevron7Brand.signalWhite)
-            Text(integration ? "· potvrdenie podpisu" : "· rozšírenie Safari")
+            Text(integration ? "· potvrdenie podpisu" : "· \(browser.extensionLabel)")
         }
         .font(.caption)
         .foregroundStyle(Chevron7Brand.haze)
@@ -507,6 +510,6 @@ struct WebSigningBrandHeader: View {
         .padding(.vertical, 4)
         .background(Color.white.opacity(0.08), in: Capsule())
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-        .accessibilityLabel(integration ? "Pôvod: lokálna integrácia" : "Pôvod: \(host ?? "webový portál") cez rozšírenie Safari")
+        .accessibilityLabel(integration ? "Pôvod: lokálna integrácia" : "Pôvod: \(host ?? "webový portál") cez \(browser.extensionLabel)")
     }
 }
