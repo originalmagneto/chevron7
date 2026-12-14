@@ -344,6 +344,15 @@ fi
 mkdir -p "$CONTENTS/Helpers"
 cp "$BIN_DIR/chevron7-cli" "$CONTENTS/Helpers/chevron7"
 codesign --force --sign - --identifier chevron7 "$CONTENTS/Helpers/chevron7"
+# Chromium native messaging host (spike). Chrome, Edge, Brave and Arc start it for
+# the Chevron7 browser extension; it relays like the Safari appex, and the agent and
+# the app admit it by this identifier (WebBridgePeer.browserHost).
+BROWSER_HOST_BIN="$BIN_DIR/chevron7-browser-host"
+if [[ -x "$BROWSER_HOST_BIN" ]]; then
+    cp "$BROWSER_HOST_BIN" "$CONTENTS/Helpers/chevron7-browser-host"
+    codesign --force --sign - --identifier chevron7-browser-host "$CONTENTS/Helpers/chevron7-browser-host" >/dev/null 2>&1 \
+        || echo "  (upozornenie: hostiteľa pre Chromium sa nepodarilo podpísať)"
+fi
 AGENT_BIN="$BIN_DIR/chevron7-webbridge-agent"
 if [[ -x "$AGENT_BIN" ]]; then
     cp "$AGENT_BIN" "$CONTENTS/Helpers/chevron7-webbridge-agent" 2>/dev/null \

@@ -2,14 +2,27 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import CoreGraphics
+import Chevron7WebBridge
 
-/// Where the web signing panel goes: centered over Safari's front window, or on the
-/// screen under the mouse when no Safari window is found. Pure, so it is tested
-/// with plain rectangles instead of real windows.
+/// Where the web signing panel goes: centered over the requesting browser's front
+/// window, or on the screen under the mouse when no such window is found. Pure, so
+/// it is tested with plain rectangles instead of real windows.
 enum WebSigningPanelPlacement {
     struct Screen: Equatable {
         let frame: CGRect
         let visibleFrame: CGRect
+    }
+
+    /// The processes whose front window the panel sits over. The app in front when
+    /// the request arrived, when it is the browser that asked: with Chrome and Edge
+    /// both open, the one with the portal wins. Otherwise every running app of that browser.
+    static func windowOwners(browser: WebSignBrowser, requester: WebSigningFocusReturn.App?,
+                             running: [WebSigningFocusReturn.App]) -> Set<pid_t> {
+        let candidates = running.filter { !$0.isTerminated && browser.isApp(bundleIdentifier: $0.bundleIdentifier) }
+        if let requester, candidates.contains(where: { $0.processIdentifier == requester.processIdentifier }) {
+            return [requester.processIdentifier]
+        }
+        return Set(candidates.map(\.processIdentifier))
     }
 
     /// - Parameters:
