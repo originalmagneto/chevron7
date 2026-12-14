@@ -71,6 +71,10 @@ final class ZakoCloudConsentTests: XCTestCase {
                        "192.168.1.20")
         XCTAssertEqual(ZakoSessionStore.remoteAIDestination(for: settings(.omlxLocal, url: "https://GPU.example.com/v1")),
                        "gpu.example.com")
+        XCTAssertNil(ZakoSessionStore.remoteAIDestination(for: settings(.ollamaLocal, url: "http://127.0.5.1:11434")))
+        // A name that merely starts like a loopback address is someone else's server.
+        XCTAssertEqual(ZakoSessionStore.remoteAIDestination(for: settings(.ollamaLocal, url: "http://127.example.com")),
+                       "127.example.com")
     }
 
     func testAModeThatIsNotReadySendsNothing() {

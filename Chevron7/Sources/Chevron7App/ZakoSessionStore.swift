@@ -107,8 +107,10 @@ final class ZakoSessionStore {
         }
         guard let host = URL(string: endpoint)?.host(percentEncoded: false)?.lowercased(), !host.isEmpty
         else { return nil }
+        let octets = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        let loopbackIPv4 = octets.count == 4 && !octets.contains(nil) && octets.first == 127
         let loopback = host == "localhost" || host.hasSuffix(".localhost")
-            || host == "::1" || host == "[::1]" || host.hasPrefix("127.")
+            || host == "::1" || host == "[::1]" || loopbackIPv4
         return loopback ? nil : host
     }
 
