@@ -33,6 +33,12 @@ struct ZakoFlowView: View {
                 ZakoCardPromptSheet(store: store, prompt: prompt)
                     .interactiveDismissDisabled()
             }
+            .alert(cloudConsentTitle, isPresented: cloudConsentShown, presenting: store.cloudConsentRequest) { request in
+                Button("Odoslať na \(request.host)") { store.answerCloudConsent(allow: true) }
+                Button("Len v tomto Macu", role: .cancel) { store.answerCloudConsent(allow: false) }
+            } message: { request in
+                Text("Režim AI v Nastaveniach posiela obrázky strán na server \(request.host). Ide o dokument klienta. Bez súhlasu prebehne detekcia len v tomto Macu. Bezpečnostné prvky vždy kontrolujete vy.")
+            }
             .toolbar {
                 if store.step != .intake {
                     ToolbarItem(placement: .navigation) {
@@ -47,6 +53,20 @@ struct ZakoFlowView: View {
                     }
             }
         }
+    }
+
+    private var cloudConsentTitle: String {
+        "Odoslať strany dokumentu na \(store.cloudConsentRequest?.host ?? "server")?"
+    }
+
+    /// Closing the alert any other way is a refusal: nothing leaves the Mac.
+    private var cloudConsentShown: Binding<Bool> {
+        Binding(
+            get: { store.cloudConsentRequest != nil },
+            set: { shown in
+                guard !shown, store.cloudConsentRequest != nil else { return }
+                store.answerCloudConsent(allow: false)
+            })
     }
 
     /// The card prompts that need a sheet: the PIN and "Vložte kartu". "Kontrolujem kartu…"
@@ -258,6 +278,14 @@ struct IntakeView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .tint(.indigo)
+
+                if !isElectronic {
+                    ContinuityCameraButton(title: "Z iPhonu…") { pdf in
+                        Task { await store.importScan(pdfData: pdf) }
+                    }
+                    .fixedSize()
+                    .accessibilityLabel("Naskenovať listinu iPhonom alebo iPadom")
+                }
             }
 
             HStack(spacing: 16) {

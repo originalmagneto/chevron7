@@ -118,6 +118,8 @@ Rozšírenie Chevron7 pre Safari podpisuje priamo na slovensko.sk (schránka aj 
   <img src="diagrams/process-zako.svg" alt="Proces zaručenej konverzie" width="100%">
 </p>
 
+Listinu môžete naskenovať aj iPhonom alebo iPadom prihláseným do toho istého Apple účtu: pri listinnom origináli kliknite na **Z iPhonu…** a zvoľte **Naskenovať dokumenty**. Sken sa otvorí ako vybraný PDF súbor. Na zaručenú konverziu ho skenujte farebne a v dostatočnom rozlíšení, aby boli pečiatky a podpisy čitateľné.
+
 ### Bezpečnostné prvky
 
 - Katalóg má 16 druhov. Rýchly výber obsahuje pečiatku, podpis, slepotlač, parafu, šnúrku a pásku či štítok; ďalšie možnosti sú v ponuke.
@@ -149,7 +151,7 @@ Technické podrobnosti: [EZZK-INTEGRATION.md](../Chevron7/docs/EZZK-INTEGRATION.
 
 ## Detekcia bezpečnostných prvkov a učenie
 
-Vstavaná detekcia beží na Macu a skladá sa z troch vrstiev. Listina ani jej časť neodchádza na server; externé modely sa použijú, len ak ich výslovne zapnete v **Nastavenia ▸ AI a učenie**.
+Vstavaná detekcia beží na Macu a skladá sa z troch vrstiev. Listina ani jej časť neodchádza na server; externé modely sa použijú, len ak ich výslovne zapnete v **Nastavenia ▸ AI a učenie**. Ak zvolený model beží mimo tohto Macu, Chevron7 sa pri každom dokumente pred analýzou spýta, či môže strany odoslať, a pomenuje server. Bez súhlasu prebehne detekcia len v Macu.
 
 <p align="center">
   <img src="diagrams/ai-vision.svg" alt="AI Vision: strana, kandidáti, klasifikácia, kontrola a učenie" width="100%">
