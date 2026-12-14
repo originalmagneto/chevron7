@@ -4,8 +4,38 @@
 import AppKit
 import Foundation
 
+/// Finder's "Overiť podpisy v Chevron7" (`NSServices` in the app's Info.plist): the files
+/// open like "Open With", in the signing section, which reads and validates their
+/// signature tree.
+final class FinderServicesProvider: NSObject {
+    @MainActor static let shared = FinderServicesProvider()
+
+    @MainActor @objc func verifySignatures(
+        _ pasteboard: NSPasteboard,
+        userData: String?,
+        error: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
+        let urls = Self.fileURLs(on: pasteboard)
+        guard !ExternalDocumentOpen.acceptedURLs(urls).isEmpty else {
+            error.pointee = "Chevron7 overuje podpisy v PDF a kontajneroch ASiC-E." as NSString
+            return
+        }
+        AppDelegate.openFromFinder(urls)
+    }
+
+    static func fileURLs(on pasteboard: NSPasteboard) -> [URL] {
+        pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+            as? [URL] ?? []
+    }
+}
+
+/// The Quick Action "Podpísať v Chevron7": a workflow installed in ~/Library/Services
+/// whose script opens the selected PDFs in Chevron7 (one for review, several as a batch).
 enum FinderQuickActionService {
-    static let menuTitle = "Podpísať s QES + QTS (Chevron7)"
+    static let menuTitle = "Podpísať v Chevron7"
+    /// The title before the Quick Action opened the app instead of signing in dialogs.
+    /// Finder keeps the person's choice under the title, so it moves to the new one.
+    static let previousMenuTitles = ["Podpísať s QES + QTS (Chevron7)"]
     static let workflowResourceName = "Chevron7 Finder Quick Action"
     static let workflowInstallName = "Chevron7 Finder Quick Action.workflow"
 
@@ -112,6 +142,13 @@ enum FinderQuickActionService {
     ) -> [String: Any] {
         var statuses = statuses
         let key = statusKey(menuTitle)
+        for previous in previousMenuTitles.map(statusKey) {
+            if (statuses[key] as? [String: Any])?["presentation_modes"] == nil,
+               let carried = (statuses[previous] as? [String: Any])?["presentation_modes"] {
+                statuses[key] = ["presentation_modes": carried]
+            }
+            statuses[previous] = nil
+        }
         let current = statuses[key] as? [String: Any]
         if current?["presentation_modes"] == nil {
             statuses[key] = ["presentation_modes": [

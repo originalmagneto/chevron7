@@ -134,7 +134,7 @@ if [[ -n "$LEGACY_CONTENTS" \
     ditto "$LEGACY_CONTENTS/app/dependency-jars" "$CONTENTS/app/dependency-jars"
     ditto "$LEGACY_CONTENTS/runtime" "$CONTENTS/runtime"
 else
-    echo "Warning: signing engine not found. Run scripts/build-engine.sh first; without it KEP signing falls back to Keychain/DEMO and the Finder Quick Action cannot sign." >&2
+    echo "Warning: signing engine not found. Run scripts/build-engine.sh first; without it KEP signing falls back to Keychain/DEMO." >&2
 fi
 cat > "$CONTENTS/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -244,6 +244,28 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
             <key>CFBundleTypeMIMETypes</key>
             <array>
                 <string>application/vnd.etsi.asic-e+zip</string>
+            </array>
+        </dict>
+    </array>
+    <!-- Finder's Services: the files open in the signing section, where the signature
+         tree is read and validated (FinderServicesProvider.verifySignatures). The Quick
+         Action "Podpísať v Chevron7" is the workflow in Resources. -->
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Overiť podpisy v Chevron7</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>verifySignatures</string>
+            <key>NSPortName</key>
+            <string>Chevron7</string>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>com.adobe.pdf</string>
+                <string>org.autogram.asice</string>
             </array>
         </dict>
     </array>

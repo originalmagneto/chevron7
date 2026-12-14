@@ -105,7 +105,7 @@ Register and EZZK tools are hidden and refused unless the process is started wit
 
 See [the reference Node/Electron client](chevron7-client.mjs). It uses argument arrays, captures bounded JSON, retains the caller's idempotency key and polls a non-consuming job. It deliberately does not change LAWOSS, register an MCP server, or sign anything by itself. Integrate it into the existing document action after the host has selected the permitted client root and output. Verify the returned hash before attaching the delivered file to a case.
 
-An older Quick Action integration can only report that control returned. It must not be presented as the same API contract or infer a successful signature from exit zero.
+The Finder Quick Action does not sign: it opens the selected PDFs in the app, where the person reviews and signs them. It is not an integration API and its exit status says nothing about a signature.
 
 ## Build and isolated protocol checks
 
