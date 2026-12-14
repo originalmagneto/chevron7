@@ -13,7 +13,14 @@ final class SigningSessionStore {
     enum Step: Int, CaseIterable { case intake = 0, prepare = 1, done = 2 }
 
     var step: Step = .intake
-    var sourceURL: URL?
+    var sourceURL: URL? {
+        // A clause belongs to the container it was chosen for.
+        didSet { if oldValue != sourceURL { authorizationClause = nil } }
+    }
+    /// The SAK clause (uznesenie P SAK č. 20/6/2026, čl. 8 písm. b) the advocate adds to the
+    /// open container: it joins the client's signed files and the advocate's signature covers
+    /// them all. Held in memory; the client's file is never rewritten.
+    private(set) var authorizationClause: AuthorizationContainer.Clause?
     private var reviewedDigest: SHA256.Digest?
     var document: PDFDocument? {
         didSet { documentGeneration &+= 1 }
@@ -448,6 +455,38 @@ final class SigningSessionStore {
         await loadDocument(at: url)
     }
 
+    /// Adds the clause the SAK register generated; a container that cannot take it safely says why.
+    func addAuthorizationClause(from url: URL) {
+        guard sourceSignatureKind == .asicContainer, let sourceURL else { return }
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let clause = try AuthorizationContainer.Clause(fileName: url.lastPathComponent, data: Data(contentsOf: url))
+            // Checked against the container now, so a refusal shows before the card is asked.
+            let sourceSecured = sourceURL.startAccessingSecurityScopedResource()
+            defer { if sourceSecured { sourceURL.stopAccessingSecurityScopedResource() } }
+            _ = try AuthorizationContainer.adding(clause, to: Self.reviewedBytes(at: sourceURL, matching: reviewedDigest))
+            authorizationClause = clause
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func removeAuthorizationClause() {
+        authorizationClause = nil
+    }
+
+    /// The PDF the client signed, as the container holds it: the register must generate the
+    /// clause for these bytes. A portal may have rewritten the PDF before the client signed.
+    func signedPDFInContainer() -> AuthorizationContainer.Entry? {
+        guard sourceSignatureKind == .asicContainer, let sourceURL else { return nil }
+        let secured = sourceURL.startAccessingSecurityScopedResource()
+        defer { if secured { sourceURL.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Self.reviewedBytes(at: sourceURL, matching: reviewedDigest) else { return nil }
+        return try? AuthorizationContainer.signedPDF(in: data)
+    }
+
     func failImport(_ message: String) {
         guard canOpenDocuments else { return }
         batchItems = []
@@ -822,6 +861,13 @@ final class SigningSessionStore {
                 }
                 applySourceConstraint { outputFormat = .attachedASIC }
             }
+            // The clause joins the container here, after the client's bytes were checked
+            // against the reviewed ones; the PDF/A and stamp steps below never touch a container.
+            let authorization = sourceKind == .asicContainer ? authorizationClause : nil
+            if let authorization {
+                pdfData = try AuthorizationContainer.adding(authorization, to: pdfData)
+            }
+            let authorizationRepack = authorization == nil ? nil : pdfData
             var visualStampWasPreapplied = false
             // The card path lets the Java engine draw the PAdES appearance; the AVM server
             // cannot, so signing with mobile bakes the stamp into the PDF like the ASiC-E path.
@@ -998,8 +1044,16 @@ final class SigningSessionStore {
             if !viaMobile, timestamped, let verdict = signed.timestampQualification {
                 timestampQualificationByAuthority[authorityURL] = verdict
             }
+            if let authorization, let authorizationRepack {
+                guard let container = signed.asicData else {
+                    throw SigningError.signingFailed("Podpisová služba nevytvorila kontajner ASiC-E.")
+                }
+                try AuthorizationContainer.verifySigned(container, from: authorizationRepack, clause: authorization)
+            }
             statusText = "Ukladám…"
-            let saved = try saveOutput(signed, for: inputURL, format: outputFormat)
+            let saved = try saveOutput(
+                signed, for: inputURL, format: outputFormat,
+                stem: authorization == nil ? nil : inputURL.deletingPathExtension().lastPathComponent + "_autorizovane")
             // Demo can also return a companion container for a PDF.
             if outputFormat == .embeddedPAdES, signed.asicData != nil {
                 _ = try saveOutput(signed, for: inputURL, format: .attachedASIC)

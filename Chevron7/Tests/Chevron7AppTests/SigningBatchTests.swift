@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
+import CryptoKit
 import Foundation
 import UniformTypeIdentifiers
 import PDFKit
@@ -1313,6 +1314,120 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertTrue(store.lastError?.contains(SigningSessionStore.containerNeedsEngineMessage) == true)
     }
 
+    // MARK: - SAK authorization
+
+    /// The register's clause joins the client's container in memory; the engine gets the
+    /// repacked container, the client's file stays as it was, and the result is saved next to it.
+    func testAuthorizationClauseIsSignedInsideTheClientsContainer() async throws {
+        let provider = RecordingSigningProvider(addsSignatureToExistingContainer: true,
+                                                containerSigner: { try Self.advocateSigned($0, covering: nil) })
+        let store = makeStore(provider: provider)
+        let source = try makeClientSignedContainer(named: "zmluva.asice")
+        let original = try Data(contentsOf: source)
+        await store.addDocuments(at: [source], selectLast: true)
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        XCTAssertEqual(store.signedPDFInContainer()?.name, "Zmluva o prevode.pdf")
+
+        store.addAuthorizationClause(from: try makeClause(named: "Doložka autorizácie.pdf"))
+        XCTAssertNil(store.lastError)
+        XCTAssertEqual(store.authorizationClause?.fileName, "Doložka autorizácie.pdf")
+        await store.sign()
+
+        XCTAssertNil(store.lastError)
+        let recorded = await provider.recordedRequests()
+        let request = try XCTUnwrap(recorded.first)
+        XCTAssertEqual(request.outputFormat, .attachedASIC)
+        XCTAssertTrue(request.includeTimestamp)
+        let sent = try XCTUnwrap(ASiCEContainerVerifier.readEntries(request.pdfData)).map(\.name)
+        XCTAssertTrue(sent.contains("Doložka autorizácie.pdf"), sent.description)
+        XCTAssertEqual(try Data(contentsOf: source), original)
+        let output = try XCTUnwrap(store.signedOutputURL)
+        XCTAssertEqual(output.lastPathComponent, "zmluva_autorizovane.asice")
+        XCTAssertEqual(output.deletingLastPathComponent().standardizedFileURL,
+                       source.deletingLastPathComponent().standardizedFileURL)
+    }
+
+    /// A signature that leaves the clause out is no authorization: nothing is saved.
+    func testAuthorizationIsNotSavedWhenTheNewSignatureMissesTheClause() async throws {
+        let provider = RecordingSigningProvider(addsSignatureToExistingContainer: true,
+                                                containerSigner: { try Self.advocateSigned($0, covering: ["Zmluva o prevode.pdf"]) })
+        let store = makeStore(provider: provider)
+        let source = try makeClientSignedContainer(named: "zmluva.asice")
+        await store.addDocuments(at: [source], selectLast: true)
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        store.addAuthorizationClause(from: try makeClause(named: "Doložka.pdf"))
+
+        await store.sign()
+
+        XCTAssertEqual(store.lastError, AuthorizationContainer.Failure.notCovered("Doložka.pdf").errorDescription)
+        XCTAssertNil(store.signedOutputURL)
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: source.deletingLastPathComponent().path)
+        XCTAssertFalse(siblings.contains { $0.contains("autorizovane") }, siblings.description)
+    }
+
+    func testAClauseIsRefusedForAContainerWithoutASignatureAndDroppedWithItsDocument() async throws {
+        let provider = RecordingSigningProvider(addsSignatureToExistingContainer: true)
+        let store = makeStore(provider: provider)
+        await store.addDocuments(at: [try makeContainer(named: "nepodpisany.asice")], selectLast: true)
+        store.addAuthorizationClause(from: try makeClause(named: "Doložka.pdf"))
+        XCTAssertNil(store.authorizationClause)
+        XCTAssertEqual(store.lastError, AuthorizationContainer.Failure.unsigned.errorDescription)
+
+        await store.addDocuments(at: [try makeClientSignedContainer(named: "zmluva.asice")], selectLast: true)
+        store.addAuthorizationClause(from: try makeClause(named: "Doložka.pdf"))
+        XCTAssertNotNil(store.authorizationClause)
+        await store.addDocuments(at: [makePDF(named: "iny.pdf")], selectLast: true)
+        XCTAssertNil(store.authorizationClause)
+    }
+
+    private func makeClientSignedContainer(named name: String) throws -> URL {
+        let pdfURL = makePDF(named: "Zmluva o prevode.pdf")
+        let pdf = try Data(contentsOf: pdfURL)
+        let entries = [
+            ASiCEPackager.Entry(path: "mimetype", data: Data(ASiCEPackager.asicMimeType.utf8), storeUncompressed: true),
+            ASiCEPackager.Entry(path: "Zmluva o prevode.pdf", data: pdf),
+            ASiCEPackager.Entry(path: "META-INF/manifest.xml", data: Data(ASiCEPackager.manifestXML(
+                entries: [(path: "Zmluva o prevode.pdf", mediaType: "application/pdf")]).utf8)),
+            ASiCEPackager.Entry(path: "META-INF/signatures001.xml",
+                                data: Self.signatureXML(covering: [("Zmluva o prevode.pdf", pdf)])),
+        ]
+        let url = pdfURL.deletingLastPathComponent().appendingPathComponent(name)
+        try ASiCEPackager().package(files: entries).write(to: url)
+        return url
+    }
+
+    private func makeClause(named name: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SigningBatchTests-\(UUID().uuidString)").appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("%PDF-1.7 doložka".utf8).write(to: url)
+        return url
+    }
+
+    /// What the engine returns: the container with one more signature over the named documents,
+    /// or over every document when `covering` is nil.
+    nonisolated private static func advocateSigned(_ container: Data, covering names: [String]?) throws -> Data {
+        let entries = try XCTUnwrap(ASiCEContainerVerifier.readEntries(container))
+        let documents = entries.filter { $0.name != "mimetype" && !$0.name.hasPrefix("META-INF/") }
+            .filter { names?.contains($0.name) ?? true }
+        var files = entries.map { ASiCEPackager.Entry(path: $0.name, data: $0.data, storeUncompressed: $0.name == "mimetype") }
+        files.append(ASiCEPackager.Entry(path: "META-INF/signatures002.xml",
+                                         data: signatureXML(covering: documents.map { ($0.name, $0.data) })))
+        return try ASiCEPackager().package(files: files)
+    }
+
+    nonisolated private static func signatureXML(covering documents: [(String, Data)]) -> Data {
+        let references = documents.map { name, data in
+            "<ds:Reference URI=\"\(name.replacingOccurrences(of: " ", with: "%20"))\"><ds:DigestValue>"
+                + Data(SHA256.hash(data: data)).base64EncodedString() + "</ds:DigestValue></ds:Reference>"
+        }.joined()
+        return Data(("<asic:XAdESSignatures xmlns:asic=\"http://uri.etsi.org/02918/v1.2.1#\" "
+            + "xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:Signature><ds:SignedInfo>"
+            + references + "</ds:SignedInfo></ds:Signature></asic:XAdESSignatures>").utf8)
+    }
+
     func testFurtherSignatureOpensTheSignedOutputAsItsOwnDocument() async throws {
         let provider = RecordingSigningProvider()
         let store = makeStore(provider: provider)
@@ -1785,6 +1900,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
     private let identityAvailable: Bool
     private let returnsContainer: Bool
     nonisolated let addsSignatureToExistingContainer: Bool
+    private let containerSigner: (@Sendable (Data) throws -> Data)?
     nonisolated let alwaysAddsQualifiedTimestamp: Bool
     nonisolated let addsContentTimestamp: Bool
     private var attempts: [String: Int] = [:]
@@ -1805,9 +1921,11 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
         inputInspectionByName: [String: InputSignatureInspectionResult] = [:],
         addsSignatureToExistingContainer: Bool = false,
         alwaysAddsQualifiedTimestamp: Bool = false,
-        addsContentTimestamp: Bool = false
+        addsContentTimestamp: Bool = false,
+        containerSigner: (@Sendable (Data) throws -> Data)? = nil
     ) {
         self.addsSignatureToExistingContainer = addsSignatureToExistingContainer
+        self.containerSigner = containerSigner
         self.alwaysAddsQualifiedTimestamp = alwaysAddsQualifiedTimestamp
         self.addsContentTimestamp = addsContentTimestamp
         let identity = availableIdentity ?? SigningIdentityInfo(
@@ -1867,6 +1985,10 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
         }
         if failingNames.contains(name) {
             throw SigningError.signingFailed("Test failure")
+        }
+        if let containerSigner, request.outputFormat == .attachedASIC {
+            return SignedConversionResult(pdfData: request.pdfData, asicData: try containerSigner(request.pdfData),
+                                          signedAt: Date(), signatureLabel: "Test signature", isLegallyBinding: false)
         }
         return SignedConversionResult(
             pdfData: request.pdfData,

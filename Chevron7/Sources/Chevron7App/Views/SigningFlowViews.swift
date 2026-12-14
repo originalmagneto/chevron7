@@ -224,6 +224,7 @@ struct SigningPrepareView: View {
     @FocusState private var signingPINFocused: Bool
     @State private var bridgePlacement: VisibleSignaturePlacement?
     @State private var isInspectorPresented = true
+    @State private var isChoosingAuthorizationClause = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -487,9 +488,78 @@ struct SigningPrepareView: View {
         }
     }
 
+    /// SAK authorization (uznesenie P SAK č. 20/6/2026, čl. 8 písm. b): the register's clause
+    /// joins the client's container and the advocate's signature with QTS covers both.
+    private var authorizationCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Autorizácia SAK", systemImage: "checkmark.seal")
+                .font(.headline)
+            Text("Register autorizácií vygeneruje doložku k PDF, ktoré klient podpísal. Nahrajte doň PDF uložené z tohto kontajnera, pretože portál ho pred podpisom mohol zmeniť.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Uložiť PDF z kontajnera…", systemImage: "square.and.arrow.down") {
+                saveSignedPDFFromContainer()
+            }
+            .disabled(store.isSigning)
+            Divider().opacity(0.5)
+            if let clause = store.authorizationClause {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(clause.fileName, systemImage: "doc.badge.plus")
+                        .font(.callout)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                    Text("SHA-256 \(clause.sha256Hex)")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .lineLimit(2)
+                    Text("Váš podpis pokryje dokument aj doložku a dostane kvalifikovanú časovú pečiatku. Výsledok nahrajte do registra v deň autorizácie.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button("Odstrániť doložku", systemImage: "minus.circle", role: .destructive) {
+                    store.removeAuthorizationClause()
+                }
+                .disabled(store.isSigning)
+            } else {
+                Button("Pridať doložku autorizácie…", systemImage: "doc.badge.plus") {
+                    isChoosingAuthorizationClause = true
+                }
+                .disabled(store.isSigning)
+            }
+        }
+        .inspectorCard(cornerRadius: 12, padding: 12)
+        .fileImporter(isPresented: $isChoosingAuthorizationClause, allowedContentTypes: [.pdf]) { result in
+            if case let .success(url) = result {
+                store.addAuthorizationClause(from: url)
+            }
+        }
+    }
+
+    private func saveSignedPDFFromContainer() {
+        guard let pdf = store.signedPDFInContainer() else {
+            store.lastError = "V kontajneri sa nenašlo PDF."
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = (pdf.name as NSString).lastPathComponent
+        panel.directoryURL = store.sourceURL?.deletingLastPathComponent()
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try pdf.data.write(to: url, options: [.atomic])
+        } catch {
+            store.lastError = "PDF sa nepodarilo uložiť: \(error.localizedDescription)"
+        }
+    }
+
     /// How the chosen format treats the signatures the document already has.
     private var existingSignatureFormatNote: String? {
         switch (store.sourceSignatureKind, store.outputFormat) {
+        case (.asicContainer, _) where store.authorizationClause != nil:
+            "Doložka sa pridá do kontajnera a váš podpis pokryje dokument aj doložku. Podpisy klienta zostanú bez zmeny."
         case (.asicContainer, _):
             "Podpis sa pridá do tohto kontajnera ASiC-E popri existujúcich podpisoch."
         case (.signedPDF, .embeddedPAdES):
@@ -761,6 +831,10 @@ struct SigningPrepareView: View {
                 }
             }
             .inspectorCard(cornerRadius: 12, padding: 12)
+
+            if store.sourceSignatureKind == .asicContainer {
+                authorizationCard
+            }
 
             // Section 3: Vizuálna pečiatka podpisu
             VStack(alignment: .leading, spacing: 12) {
