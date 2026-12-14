@@ -113,6 +113,7 @@ Recommendation: keep developer mode for the owner's testing and decide on a Chro
 | Same check in branded Google Chrome 158 (temporary profile, mock keychain) | The extension did not load: `--load-extension` is ignored, and Chrome logged that `--disable-extensions-except` is not allowed |
 | Same check in Brave (temporary profile, a host that exits at once) | The extension loaded and `window.ditec` existed, but Brave reported "Specified native messaging host not found": it does not read `NativeMessagingHosts` in the temporary profile. Chrome for Testing with the same host reported "Native host has exited", so it found it. Brave's own folder was not tried |
 | `swift build --build-tests`; 23 tests across `ChromiumNativeHostTests` (7 of them), `WebBridgeCodeRequirementTests` and `ProductIdentityTests` | Passed |
+| Full `swift test` | Passed: Kit 1,048, App 803, Integration 22, CLI 7 (1,880 tests, 21 skipped, 0 failures) |
 | `ditec-harness.mjs`, `background-harness.mjs` | All green (`dist` unchanged) |
 | `check-rename-boundary.sh`, plain and `--strict` | One failure, in `engine/docs/dss-upgrade-checklist.md`, which this branch does not touch (last changed in #153) |
 
