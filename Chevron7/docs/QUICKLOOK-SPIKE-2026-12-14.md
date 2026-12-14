@@ -43,13 +43,23 @@ sandbox container; a changed signer can show the person a system prompt.
    returns plain text, no Chevron7Kit) aborts in exactly the same place. The hand assembly is
    therefore not the cause.
 
+6. Finder works. With the Xcode host registered, the space bar on the synthetic `.asice` showed
+   the extension's text. With the hand-assembled `Chevron7QuickLook` appex (SwiftPM, all of
+   Chevron7Kit, Apple Development signing, sandboxed) Finder showed the real preview: the summary
+   page with the file, the signer, the claimed time, "bez časovej pečiatky", the orange
+   "Neoverené" line, and the page of the inner PDF. The abort belongs only to `qlmanage`
+   started from a command line, so `scripts/quicklook-spike.sh` now takes
+   `CHEVRON7_QL_RENDER=0 CHEVRON7_QL_KEEP=1` for a Finder check.
+
+The "Open with …" button in the Quick Look window names the default app for the type, which on
+this Mac is Podpisuj. Quick Look does not choose it; Chevron7 can only offer to become the
+default (`NSWorkspace.setDefaultApplication(at:toOpenContentType:)`, which asks the person) for
+both `.asice` identifiers.
+
 ## Not established
 
-- Whether the abort belongs to `qlmanage -p -o` launched from a command line session or to
-  macOS 27.3 itself. The decisive test is Finder: register the Xcode host, select a synthetic
-  `.asice` and press the space bar. Each failed `qlmanage` run leaves a crash report.
-- Finder behaviour, thumbnails, and a Developer ID signed and notarized build. Only that last
-  one is proof for users (see the Safari extension findings).
+- Thumbnails, `.sce`/`.asics`/`.p7m`, and a Developer ID signed and notarized build inside the
+  real app bundle. Only that last one is proof for users (see the Safari extension findings).
 
 ## Signed PDFs (PAdES)
 

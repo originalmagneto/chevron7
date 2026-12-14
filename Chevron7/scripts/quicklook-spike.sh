@@ -11,7 +11,8 @@
 #
 # Usage: scripts/quicklook-spike.sh <container.asice> [output-dir]
 #   CHEVRON7_QL_KEEP=1 keeps the host app registered for a manual look with the space bar;
-#   run the script again without it to clean up.
+#   run the script again without it to clean up. CHEVRON7_QL_RENDER=0 skips qlmanage.
+#   CHEVRON7_QL_IDENTITY names the signing identity (default: ad hoc).
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -129,6 +130,14 @@ done
 pluginkit -m -v -p com.apple.quicklook.preview -i app.slovensko.chevron7.qlspike.Preview || true
 qlmanage -r >/dev/null 2>&1 || true
 
+if [[ "${CHEVRON7_QL_RENDER:-1}" == 0 ]]; then
+    echo "▸ Registered; press the space bar on the container in Finder."
+    exit 0
+fi
+
+# qlmanage aborts while connecting to any preview extension on macOS 27.3, also to an
+# Xcode-built one; Finder shows the same extension. Prefer CHEVRON7_QL_RENDER=0 with
+# CHEVRON7_QL_KEEP=1 and the space bar in Finder.
 echo "▸ Type of the container: $(mdls -raw -name kMDItemContentType "$CONTAINER" 2>/dev/null || echo '?')"
 echo "▸ Rendering with qlmanage -p -o $OUT"
 qlmanage -p -o "$OUT" "$CONTAINER" 2>&1 | tail -5
