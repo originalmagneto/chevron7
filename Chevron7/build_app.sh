@@ -6,11 +6,11 @@ set -euo pipefail
 # Chevron7.app build script - assembly of a macOS app bundle.
 #
 # Usage:
-#   ./build_app.sh                    # debug build (fast); no Safari extension in the product
-#   ./build_app.sh --release          # release build; no Safari extension in the product
+#   ./build_app.sh                    # debug build (fast); no extensions in the product
+#   ./build_app.sh --release          # release build; no extensions in the product
 #   ./build_app.sh install            # debug build and install into /Applications
 #   ./build_app.sh --release install  # release build and install into /Applications
-#   ./build_app.sh --release package  # release build for the DMG; keeps the Safari extension
+#   ./build_app.sh --release package  # release build for the DMG; keeps the Safari and Quick Look extensions
 
 MODE="debug"
 INSTALL=false
@@ -453,6 +453,78 @@ APPEXPLIST
     echo "▸ Safari rozšírenie: $APPEX"
 fi
 
+# Quick Look preview of signed containers (space bar in Finder): files, what each
+# signature claims about itself and the inner PDFs, marked "Neoverené". Sandboxed and
+# offline; it never validates. Data-based, so it needs no view controller. Finder shows
+# it; `qlmanage -p` aborts while connecting to any preview extension on macOS 27.3
+# (docs/QUICKLOOK-SPIKE-2026-12-14.md). The .asice type is whichever installed app
+# declared it first, so both identifiers are listed.
+QUICKLOOK_BIN="$BIN_DIR/Chevron7QuickLook"
+if [[ -x "$QUICKLOOK_BIN" ]]; then
+    QL_APPEX="$CONTENTS/PlugIns/Chevron7QuickLook.appex"
+    rm -rf "$QL_APPEX"
+    mkdir -p "$QL_APPEX/Contents/MacOS"
+    cp "$QUICKLOOK_BIN" "$QL_APPEX/Contents/MacOS/Chevron7QuickLook"
+    cat > "$QL_APPEX/Contents/Info.plist" <<'QLPLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Chevron7 Quick Look</string>
+    <key>CFBundleDisplayName</key>
+    <string>Chevron7</string>
+    <key>CFBundleIdentifier</key>
+    <string>app.slovensko.chevron7.QuickLook</string>
+    <key>CFBundleExecutable</key>
+    <string>Chevron7QuickLook</string>
+    <key>CFBundlePackageType</key>
+    <string>XPC!</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>sk</string>
+    <key>CFBundleSupportedPlatforms</key>
+    <array>
+        <string>MacOSX</string>
+    </array>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key>
+        <string>com.apple.quicklook.preview</string>
+        <key>NSExtensionPrincipalClass</key>
+        <string>Chevron7QuickLookPreview</string>
+        <key>NSExtensionAttributes</key>
+        <dict>
+            <key>QLIsDataBasedPreview</key>
+            <true/>
+            <key>QLSupportsSearchableItems</key>
+            <false/>
+            <key>QLSupportedContentTypes</key>
+            <array>
+                <string>org.autogram.asice</string>
+                <string>com.archimetes.podpisuj.desktopapp.podpisuj.asice</string>
+            </array>
+        </dict>
+    </dict>
+</dict>
+</plist>
+QLPLIST
+    /usr/libexec/PlistBuddy \
+        -c "Set :CFBundleVersion $VERSION" \
+        -c "Set :CFBundleShortVersionString $VERSION" \
+        "$QL_APPEX/Contents/Info.plist"
+    codesign --force --sign - --entitlements "Config/Chevron7QuickLook.entitlements" "$QL_APPEX" >/dev/null 2>&1 \
+        || echo "  (upozornenie: náhľad Quick Look sa nepodarilo podpísať)"
+    echo "▸ Náhľad Quick Look: $QL_APPEX"
+fi
+
 # The app's own entitlements (Config/Chevron7App.entitlements): CryptoTokenKit slot
 # access for the missing card driver hint.
 APP_ENTITLEMENTS="Config/Chevron7App.entitlements"
@@ -462,10 +534,11 @@ echo "✔ Hotovo: $APP_DIR ($VERSION)"
 echo "  Spustenie: open \"$APP_DIR\""
 
 # pluginkit -r does not stick while the appex file remains: discovery adds it
-# back. Dev builds drop it. `package` keeps it so the DMG can ship it.
+# back. Dev builds drop the extensions. `package` keeps them so the DMG can ship them.
 strip_build_product_extension() {
     local lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
     pluginkit -r "$APP_DIR/Contents/PlugIns/Chevron7WebExtension.appex" >/dev/null 2>&1 || true
+    pluginkit -r "$APP_DIR/Contents/PlugIns/Chevron7QuickLook.appex" >/dev/null 2>&1 || true
     rm -rf "$APP_DIR/Contents/PlugIns"
     codesign --force --sign - --entitlements "$APP_ENTITLEMENTS" "$APP_DIR" >/dev/null 2>&1 || true
     "$lsregister" -u "$APP_DIR" >/dev/null 2>&1 || true
@@ -520,6 +593,10 @@ if [[ "$INSTALL" == true ]]; then
         else
             echo "▸ Safari rozšírenie zaregistrované"
         fi
+    fi
+    # The installed app checks this again at every launch (QuickLookExtensionRegistration).
+    if [[ -d "$INSTALL_DIR/Contents/PlugIns/Chevron7QuickLook.appex" ]]; then
+        pluginkit -a "$INSTALL_DIR/Contents/PlugIns/Chevron7QuickLook.appex" >/dev/null 2>&1 || true
     fi
     echo "✔ Nainštalované: $INSTALL_DIR"
     if pgrep -x Safari >/dev/null 2>&1; then

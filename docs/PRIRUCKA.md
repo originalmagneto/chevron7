@@ -24,6 +24,17 @@ Podpísané PDF aj kontajner `.asice` alebo `.sce` otvoríte z Findera dvojkliko
 
 K už podpísanému dokumentu pridáte ďalší podpis tlačidlom **Pridať ďalší podpis**. Podpísané PDF ani kontajner sa pritom nemenia: PDF sa nekonvertuje do PDF/A ani sa doň nevpaľuje pečiatka a kontajner sa rozšíri o nový podpis, aby pôvodné podpisy ostali platné. Kontajner rozšíri iba podpis kartou, nie mobilom.
 
+### Autorizácia SAK
+
+Pri elektronickej autorizácii podľa uznesenia Predsedníctva SAK č. 20/6/2026 (čl. 8 písm. b) a čl. 10 ods. 2) otvorte kontajner ASiC-E, ktorý podpísal klient. V inšpektore sa ukáže karta **Autorizácia SAK**:
+
+1. **Uložiť PDF z kontajnera…** uloží presne to PDF, ktoré klient podpísal. Ak je v kontajneri viac PDF, vyberiete si, ktoré. Do registra autorizácií nahrajte toto PDF, nie pôvodný súbor, pretože portál ho pred podpisom mohol zmeniť (slovensko.sk ho napríklad prevádza na PDF 1.4) a register by doložku vygeneroval k inému súboru.
+2. Doložku z registra pridáte tlačidlom **Pridať doložku autorizácie…**. Karta ukáže jej názov a SHA-256, ktorý môžete porovnať so záznamom v registri.
+3. Podpíšte kartou. Doložka sa pridá do kontajnera popri dokumentoch klienta, ktoré ostanú bajt po bajte rovnaké aj s podpisom klienta. Váš podpis pokryje dokument aj doložku a dostane kvalifikovanú časovú pečiatku.
+4. Chevron7 pred uložením overí, že nový podpis pokrýva každý dokument aj doložku, má časovú pečiatku a že podpisy klienta sa nezmenili. Výsledok neuloží, ak niečo z toho neplatí alebo ak autorita z Nastavení nevydala kvalifikovanú pečiatku. Kontajner `<názov>_autorizovane.asice` uloží vedľa pôvodného, ktorý nezmení. Ten nahrajte do registra v deň autorizácie.
+
+Do registra sa Chevron7 nepripája, pretože SAK nezverejnila rozhranie pre iné aplikácie. Doložku si stiahnete a výsledok nahráte v aplikácii SAK sami. Autorizácia potrebuje podpis kartou. Kontajner s podpisom CAdES alebo taký, v ktorom podpis klienta pokrýva aj zoznam súborov, Chevron7 odmietne, lebo doložku by doň nevložil bez narušenia podpisu.
+
 <details>
 <summary><strong>Stavy podpisu a dôveryhodnosti</strong></summary>
 
@@ -84,6 +95,10 @@ Bez čítačky podpíšete dokument občianskym preukazom s NFC a iPhonom. Tlač
 
 Označte vo Finderi jedno alebo viac PDF, prípadne priečinok, a v kontextovej ponuke zvoľte **Rýchle akcie ▸ Podpísať v Chevron7**. Chevron7 ich otvorí v časti Podpisovanie: jedno PDF na kontrolu, viac PDF ako dávku. Platia vaše zapamätané nastavenia a podpísať môžete kartou aj mobilom, rovnako ako pri otvorení súboru v aplikácii. Podpisy v PDF alebo kontajneri ASiC-E overíte cez **Služby ▸ Overiť podpisy v Chevron7** v tej istej ponuke. Ak rýchlu akciu vo Finderi nevidíte, **Nastavenia ▸ Prehliadač a Finder** ukážu, či ju Finder zobrazuje, a cez **Ako aktivovať vo Findere…** vás prevedú zapnutím.
 
+### Náhľad kontajnera medzerníkom
+
+Označte vo Finderi kontajner .asice a stlačte medzerník. Náhľad ukáže súbory v kontajneri, každý podpis s menom podpisujúceho, časom, ktorý podpis uvádza, a informáciou, či má časovú pečiatku, a pod tým strany vložených PDF. Náhľad podpisy neoveruje: certifikáty, pečiatky ani zmeny nekontroluje a hlási to oranžovým riadkom **Neoverené**. Overenie získate otvorením kontajnera v Chevron7. Tlačidlo vpravo hore v náhľade otvára kontajner v aplikácii, ktorú má Mac pre súbory .asice nastavenú ako predvolenú. Ak to nie je Chevron7, aplikácia sa po inštalácii a po každej aktualizácii raz opýta, či ich má otvárať ona, a zmeniť to môžete v **Nastavenia ▸ Prehliadač a Finder**.
+
 ## Podpisovanie na štátnych weboch
 
 Rozšírenie Chevron7 pre Safari podpisuje priamo na slovensko.sk (schránka aj nove.slovensko.sk), financnasprava.sk, sluzby.orsr.sk, eformulare.socpoist.sk, obcan.justice.sk, rpvs.gov.sk, konto.bratislava.sk, eform.esluzbykosice.sk a www.esluzbykosice.sk (na www.esluzbykosice.sk zatiaľ bez odoslaného podania). Portál zavolá svoj obvyklý podpisovač a Chevron7 ho obslúži namiesto neho. Prehliadač a aplikácia sa spoja priamo v Macu, bez otvoreného portu a bez internetu.
@@ -118,6 +133,8 @@ Rozšírenie Chevron7 pre Safari podpisuje priamo na slovensko.sk (schránka aj 
   <img src="diagrams/process-zako.svg" alt="Proces zaručenej konverzie" width="100%">
 </p>
 
+Listinu môžete naskenovať aj iPhonom alebo iPadom prihláseným do toho istého Apple účtu: pri listinnom origináli kliknite na **Z iPhonu…** a zvoľte **Naskenovať dokumenty**. Sken sa otvorí ako vybraný PDF súbor. Na zaručenú konverziu ho skenujte farebne a v dostatočnom rozlíšení, aby boli pečiatky a podpisy čitateľné.
+
 ### Bezpečnostné prvky
 
 - Katalóg má 16 druhov. Rýchly výber obsahuje pečiatku, podpis, slepotlač, parafu, šnúrku a pásku či štítok; ďalšie možnosti sú v ponuke.
@@ -149,7 +166,7 @@ Technické podrobnosti: [EZZK-INTEGRATION.md](../Chevron7/docs/EZZK-INTEGRATION.
 
 ## Detekcia bezpečnostných prvkov a učenie
 
-Vstavaná detekcia beží na Macu a skladá sa z troch vrstiev. Listina ani jej časť neodchádza na server; externé modely sa použijú, len ak ich výslovne zapnete v **Nastavenia ▸ AI a učenie**.
+Vstavaná detekcia beží na Macu a skladá sa z troch vrstiev. Listina ani jej časť neodchádza na server; externé modely sa použijú, len ak ich výslovne zapnete v **Nastavenia ▸ AI a učenie**. Ak zvolený model beží mimo tohto Macu, Chevron7 sa pri každom dokumente pred analýzou spýta, či môže strany odoslať, a pomenuje server. Bez súhlasu prebehne detekcia len v Macu.
 
 <p align="center">
   <img src="diagrams/ai-vision.svg" alt="AI Vision: strana, kandidáti, klasifikácia, kontrola a učenie" width="100%">

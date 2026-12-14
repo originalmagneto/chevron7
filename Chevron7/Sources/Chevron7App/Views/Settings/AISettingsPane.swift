@@ -277,7 +277,7 @@ struct AISettingsPane: View {
             }
         } footer: {
             Text(settingsStore.settings.aiMode == .customAPIKey
-                 ? "Obrázky strán dokumentov sa pri detekcii posielajú na tento server (cloud). Kľúč sa ukladá výhradne do Keychainu tohto Macu."
+                 ? "Obrázky strán dokumentov sa pri detekcii posielajú na tento server (cloud). Zaručená konverzia sa na to pri každom dokumente opýta. Kľúč sa ukladá výhradne do Keychainu tohto Macu."
                  : "Kľúč sa ukladá výhradne do Keychainu tohto Macu.")
         }
     }

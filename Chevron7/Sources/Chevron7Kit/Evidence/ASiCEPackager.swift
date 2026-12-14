@@ -85,11 +85,13 @@ public struct ASiCEPackager: Sendable {
             let nameBytes = Data(entry.path.utf8)
             let crc = CRC32.of(entry.data)
             let localHeaderOffset = offset
+            // Bit 11: the name is UTF-8, so a reader does not take "Doložka" for CP437.
+            let flags: UInt16 = entry.path.utf8.contains { $0 >= 0x80 } ? 0x0800 : 0
 
             var header = Data()
             header.appendLE(UInt32(0x04034b50))
             header.appendLE(UInt16(20))
-            header.appendLE(UInt16(0))
+            header.appendLE(flags)
             header.appendLE(UInt16(0))
             header.appendLE(dosTime)
             header.appendLE(dosDate)
@@ -106,7 +108,7 @@ public struct ASiCEPackager: Sendable {
             central.appendLE(UInt32(0x02014b50))
             central.appendLE(UInt16(20))
             central.appendLE(UInt16(20))
-            central.appendLE(UInt16(0))
+            central.appendLE(flags)
             central.appendLE(UInt16(0))
             central.appendLE(dosTime)
             central.appendLE(dosDate)

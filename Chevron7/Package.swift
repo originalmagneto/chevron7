@@ -63,6 +63,11 @@ let package = Package(
             name: "Chevron7WebExtensionHandler",
             dependencies: ["Chevron7WebBridge"]
         ),
+        // Quick Look preview extension for containers, assembled into an .appex by build_app.sh.
+        .executableTarget(
+            name: "Chevron7QuickLook",
+            dependencies: ["Chevron7Kit"]
+        ),
         .executableTarget(
             name: "chevron7-webbridge-agent",
             dependencies: ["Chevron7WebBridge", "Chevron7Identity"]
