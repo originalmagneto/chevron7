@@ -128,6 +128,13 @@ jobs:
           cache: maven
           cache-dependency-path: engine/pom.xml
 
+      # build_app.sh assembles the Chrome extension with Node.
+      - name: Set up Node.js
+        if: steps.version.outputs.version != ''
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
       - name: Build the signing engine
         if: steps.version.outputs.version != ''
         run: AUTOGRAM_JAVA_HOME="$JAVA_HOME" Chevron7/scripts/build-engine.sh

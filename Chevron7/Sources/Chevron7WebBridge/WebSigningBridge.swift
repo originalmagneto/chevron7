@@ -192,11 +192,16 @@ public struct WebSignRequest: Codable, Sendable, Equatable {
     /// Host of the page that asked, set by the extension's content script from its
     /// own `location`, which the page cannot overwrite.
     public let pageHost: String?
+    /// The Chromium browser that started the native messaging host, a
+    /// `ChromiumBrowser` raw value. The host writes it over whatever the page sent;
+    /// the app reads it only from a connection signed as that host
+    /// (`WebSignBrowser`), so through the Safari extension it means nothing.
+    public let browser: String?
 
     public init(requestID: String, filename: String, content: String, payloadMimeType: String,
                 signatureLevel: String, container: String? = nil,
                 eform: EFormSigningAttributes? = nil, pageHost: String? = nil,
-                attachments: [WebSignAttachment]? = nil) {
+                attachments: [WebSignAttachment]? = nil, browser: String? = nil) {
         self.requestID = requestID
         self.filename = filename
         self.content = content
@@ -206,6 +211,7 @@ public struct WebSignRequest: Codable, Sendable, Equatable {
         self.eform = eform
         self.pageHost = pageHost
         self.attachments = attachments
+        self.browser = browser
     }
 
     /// True when the payload mime type carries the `;base64` marker the AVM and

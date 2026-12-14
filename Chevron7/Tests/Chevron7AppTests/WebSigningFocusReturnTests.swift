@@ -64,7 +64,7 @@ final class WebSigningFocusReturnTests: XCTestCase {
     func testFallsBackToChromeForARequestFromChrome() {
         let chrome = WebSigningFocusReturn.App(processIdentifier: 500, bundleIdentifier: "com.google.Chrome")
         let target = WebSigningFocusReturn.target(requester: chevron7, running: [chevron7, safari, chrome],
-                                                  ownProcessIdentifier: own, isActive: true, browser: .chrome)
+                                                  ownProcessIdentifier: own, isActive: true, browser: .chromium(.chrome))
         XCTAssertEqual(target, chrome.processIdentifier)
     }
 }

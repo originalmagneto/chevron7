@@ -119,13 +119,12 @@ final class WebBridgeListener: NSObject, NSXPCListenerDelegate, @unchecked Senda
             let requirement = WebBridgeCodeRequirement.requirement(for: [.webExtension, .probe, .browserHost])
             guard WebBridgeCodeRequirement.process(connection.processIdentifier, satisfies: requirement) else { return false }
             connection.setCodeSigningRequirement(requirement)
-            // The pinned requirement admits all three, so the browser is decided
-            // here, once, from the same signature check.
+            // The pinned requirement admits all three, so whether this is the
+            // Chromium host is decided here, once, from the same signature check.
             let browserHost = WebBridgeCodeRequirement.requirement(for: [.browserHost])
-            let browser = WebBridgeCodeRequirement.process(connection.processIdentifier, satisfies: browserHost)
-                ? WebSignBrowser(peer: .browserHost) : .safari
+            let fromChromiumHost = WebBridgeCodeRequirement.process(connection.processIdentifier, satisfies: browserHost)
             connection.exportedInterface = NSXPCInterface(with: WebSigningBridgeProtocol.self)
-            connection.exportedObject = WebSigningConnection(listener: self, browser: browser)
+            connection.exportedObject = WebSigningConnection(listener: self, fromChromiumHost: fromChromiumHost)
         }
         connection.resume()
         return true
@@ -142,14 +141,15 @@ private final class ReplyBox: @unchecked Sendable {
     }
 }
 
-/// The web signing interface of one connection, which knows the browser it serves.
+/// The web signing interface of one connection, which knows whether it serves the
+/// Safari extension or the Chromium host.
 private final class WebSigningConnection: NSObject, WebSigningBridgeProtocol, @unchecked Sendable {
     let listener: WebBridgeListener
-    let browser: WebSignBrowser
+    let fromChromiumHost: Bool
 
-    init(listener: WebBridgeListener, browser: WebSignBrowser) {
+    init(listener: WebBridgeListener, fromChromiumHost: Bool) {
         self.listener = listener
-        self.browser = browser
+        self.fromChromiumHost = fromChromiumHost
     }
 
     func status(reply: @escaping (Bool, String) -> Void) {
@@ -157,11 +157,11 @@ private final class WebSigningConnection: NSObject, WebSigningBridgeProtocol, @u
     }
 
     func sign(request: Data, reply: @escaping (Data?, String?) -> Void) {
-        listener.sign(request: request, browser: browser, reply: reply)
+        listener.sign(request: request, fromChromiumHost: fromChromiumHost, reply: reply)
     }
 
     func beginSign(request: Data, reply: @escaping (String?, String?) -> Void) {
-        listener.beginSign(request: request, browser: browser, reply: reply)
+        listener.beginSign(request: request, fromChromiumHost: fromChromiumHost, reply: reply)
     }
 
     func signResult(jobID: String, reply: @escaping (Bool, Data?, String?) -> Void) {
@@ -180,7 +180,7 @@ extension WebBridgeListener {
         reply(ready, version)
     }
 
-    func sign(request: Data, browser: WebSignBrowser, reply: @escaping (Data?, String?) -> Void) {
+    func sign(request: Data, fromChromiumHost: Bool, reply: @escaping (Data?, String?) -> Void) {
         let decoded: (handler: @Sendable (WebSignRequest, WebSignBrowser) async throws -> WebSignResponse, request: WebSignRequest)
         switch accept(request) {
         case .success(let accepted): decoded = accepted
@@ -194,6 +194,7 @@ extension WebBridgeListener {
         let sendableReply = ReplyBox(reply)
         Task {
             do {
+                let browser = WebSignBrowser(fromChromiumHost: fromChromiumHost, named: decoded.request.browser)
                 let response = try await decoded.handler(decoded.request, browser)
                 sendableReply.value(try JSONEncoder().encode(response), nil)
             } catch {
@@ -202,7 +203,7 @@ extension WebBridgeListener {
         }
     }
 
-    func beginSign(request: Data, browser: WebSignBrowser, reply: @escaping (String?, String?) -> Void) {
+    func beginSign(request: Data, fromChromiumHost: Bool, reply: @escaping (String?, String?) -> Void) {
         let decoded: (handler: @Sendable (WebSignRequest, WebSignBrowser) async throws -> WebSignResponse, request: WebSignRequest)
         switch accept(request) {
         case .success(let accepted): decoded = accepted
@@ -215,6 +216,7 @@ extension WebBridgeListener {
         let jobs = self.jobs
         Task {
             do {
+                let browser = WebSignBrowser(fromChromiumHost: fromChromiumHost, named: decoded.request.browser)
                 let response = try await decoded.handler(decoded.request, browser)
                 jobs.finish(jobID, response: try JSONEncoder().encode(response), error: nil)
             } catch {

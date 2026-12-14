@@ -87,7 +87,8 @@ enum SettingsStatus {
     static func browserFinder(agent: WebBridgeAgentService.Status,
                               quickAction: QuickActionVisibility,
                               otherCopies: Int = 0,
-                              safariExtension: SafariExtensionStatus = .unknown) -> [StatusPillModel] {
+                              safariExtension: SafariExtensionStatus = .unknown,
+                              chromium: ChromiumIntegration.Summary = .noBrowser) -> [StatusPillModel] {
         let safari: StatusPillModel = switch agent {
         case .enabled: StatusPillModel(tone: .ok, text: "Safari prepojené")
         case .unsignedBuild: StatusPillModel(tone: .off, text: "Safari: vývojárska zostava")
@@ -99,6 +100,12 @@ enum SettingsStatus {
         case .notInstalled: StatusPillModel(tone: .attention, text: "Quick Action nenainštalovaná")
         }
         var pills = [safari, finder]
+        // Chrome is opt-in: shown once set up, never as a gap to fill.
+        switch chromium {
+        case .installed: pills.insert(StatusPillModel(tone: .ok, text: "Chrome prepojené"), at: 1)
+        case .needsUpdate: pills.insert(StatusPillModel(tone: .attention, text: "Prepojenie s Chrome treba obnoviť"), at: 1)
+        case .noBrowser, .notInstalled: break
+        }
         if safariExtension == .disabled {
             pills.insert(StatusPillModel(tone: .attention, text: "Rozšírenie v Safari vypnuté"), at: 0)
         }

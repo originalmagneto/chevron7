@@ -35,23 +35,60 @@ final class ChromiumNativeHostTests: XCTestCase {
         XCTAssertEqual(object["allowed_origins"] as? [String], ["chrome-extension://abc/"])
     }
 
-    func testWritesOnlyForBrowsersThatExistAndLeavesAnUnchangedFile() throws {
+    func testWritesNothingForABrowserThatIsNotInstalled() throws {
+        let installer = ChromiumNativeHostInstaller(applicationSupport: root)
+        XCTAssertEqual(try installer.install(hostExecutable: host), [])
+        XCTAssertEqual(installer.status(hostExecutable: host), [])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+    }
+
+    func testInstallsForEachChannelThatExistsAndReportsIt() throws {
+        for folder in ["Google/Chrome", "Google/Chrome Beta", "BraveSoftware/Brave-Browser"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        let installer = ChromiumNativeHostInstaller(applicationSupport: root)
+        XCTAssertEqual(installer.status(hostExecutable: host).map(\.state), [.missing, .missing, .missing])
+
+        let written = try installer.install(hostExecutable: host)
+        XCTAssertEqual(written.map(\.path), [
+            installer.manifestURL(userDataPath: "Google/Chrome").path,
+            installer.manifestURL(userDataPath: "Google/Chrome Beta").path,
+            installer.manifestURL(userDataPath: "BraveSoftware/Brave-Browser").path,
+        ])
+        let status = installer.status(hostExecutable: host)
+        XCTAssertEqual(status.map(\.browser), [.chrome, .chrome, .brave])
+        XCTAssertEqual(status.map(\.state), [.installed, .installed, .installed])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Microsoft Edge").path))
+    }
+
+    func testAMovedAppShowsTheManifestAsStaleUntilInstalledAgain() throws {
         try FileManager.default.createDirectory(at: root.appendingPathComponent("Google/Chrome"), withIntermediateDirectories: true)
         let installer = ChromiumNativeHostInstaller(applicationSupport: root)
-
-        let first = try installer.install(hostExecutable: host, browsers: [.chrome, .brave])
-        let chromeManifest = installer.manifestURL(for: .chrome)
-        XCTAssertEqual(first, [.written(chromeManifest), .browserAbsent(.brave)])
-        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("BraveSoftware").path))
-
-        let second = try installer.install(hostExecutable: host, browsers: [.chrome])
-        XCTAssertEqual(second, [.unchanged(chromeManifest)])
+        try installer.install(hostExecutable: host)
+        let manifest = installer.manifestURL(userDataPath: "Google/Chrome")
+        let before = try Data(contentsOf: manifest)
+        try installer.install(hostExecutable: host)
+        XCTAssertEqual(try Data(contentsOf: manifest), before)
 
         let moved = URL(fileURLWithPath: "/Users/someone/Apps/Chevron7.app/Contents/Helpers/chevron7-browser-host")
-        let third = try installer.install(hostExecutable: moved, browsers: [.chrome])
-        XCTAssertEqual(third, [.written(chromeManifest)])
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: chromeManifest)) as? [String: Any])
-        XCTAssertEqual(object["path"] as? String, moved.path)
+        XCTAssertEqual(installer.status(hostExecutable: moved).map(\.state), [.stale(path: host.path)])
+        try installer.install(hostExecutable: moved)
+        XCTAssertEqual(installer.status(hostExecutable: moved).map(\.state), [.installed])
+    }
+
+    func testRemoveTakesOnlyThisHostsManifest() throws {
+        let hosts = root.appendingPathComponent("Google/Chrome/NativeMessagingHosts")
+        try FileManager.default.createDirectory(at: hosts, withIntermediateDirectories: true)
+        let other = hosts.appendingPathComponent("com.example.other.json")
+        try Data("{}".utf8).write(to: other)
+        let installer = ChromiumNativeHostInstaller(applicationSupport: root)
+        try installer.install(hostExecutable: host)
+
+        let removed = try installer.remove()
+        XCTAssertEqual(removed.map(\.lastPathComponent), ["app.slovensko.chevron7.chromium.json"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+        XCTAssertEqual(installer.status(hostExecutable: host).map(\.state), [.missing])
+        XCTAssertEqual(try installer.remove(), [])
     }
 
     func testRefusesABundleThatWillNotStay() {

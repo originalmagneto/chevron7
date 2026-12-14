@@ -55,15 +55,17 @@ final class WebSigningPanelPlacementTests: XCTestCase {
     /// The panel jumped to the screen under the mouse for a request from Chrome (2026-12-14).
     func testARequestFromChromeSitsOverChrome() {
         let running = [app(1, "com.apple.Safari"), app(2, "com.google.Chrome"), app(3, "com.apple.mail")]
-        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .chrome, requester: app(3, "com.apple.mail"),
+        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .chromium(.chrome), requester: app(3, "com.apple.mail"),
                                                              running: running), [2])
         XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .safari, requester: nil, running: running), [1])
     }
 
-    func testTheChromiumBrowserInFrontWinsOverAnotherOne() {
+    func testARequestFromEdgeSitsOverEdgeNotChrome() {
         let edge = app(4, "com.microsoft.edgemac")
-        let running = [app(2, "com.google.Chrome"), edge, app(5, "com.google.chrome.for.testing")]
-        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .chrome, requester: edge, running: running), [4])
-        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .chrome, requester: nil, running: running), [2, 4, 5])
+        let running = [app(2, "com.google.Chrome"), edge, app(5, "com.google.Chrome.canary")]
+        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .chromium(.edge), requester: edge, running: running), [4])
+        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .chromium(.edge), requester: app(2, "com.google.Chrome"),
+                                                             running: running), [4])
+        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .chromium(.chrome), requester: nil, running: running), [2, 5])
     }
 }

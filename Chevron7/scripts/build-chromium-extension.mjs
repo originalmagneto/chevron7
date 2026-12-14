@@ -2,15 +2,17 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
-// Assembles the Chromium build of the Chevron7 extension (spike) from the
-// Safari sources in WebExtension/dist, which it never changes.
+// Assembles the Chromium build of the Chevron7 extension from the Safari
+// sources in WebExtension/dist, which it never changes.
 //
 //   node scripts/build-chromium-extension.mjs [--dev] [--out DIR] [--version X.Y.Z]
 //
 // Output (default .build/chromium-extension) is an unpacked extension for
 // chrome://extensions > Load unpacked, or for Chrome for Testing's
-// --load-extension. --dev adds the developer key (a fixed extension ID) and the
-// 127.0.0.1 origin the status check page uses; never ship a --dev build.
+// --load-extension. build_app.sh puts it in Contents/Resources/ChromeExtension.
+// Every build carries the key in WebExtension/chromium/key.json, which fixes the
+// extension ID the native messaging host admits. --dev adds the 127.0.0.1 origin
+// the status check page uses; never ship a --dev build.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -28,6 +30,8 @@ const valueOf = (flag) => {
 };
 const out = path.resolve(valueOf("--out") ?? path.join(packageRoot, ".build", "chromium-extension"));
 const version = valueOf("--version");
+// Chrome takes one to four dot-separated integers.
+if (version !== undefined && !/^\d+(\.\d+){0,3}$/.test(version)) throw new Error(`not a Chrome version: ${version}`);
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
@@ -64,9 +68,10 @@ if (isolated.length !== 1 || !isolated[0].js.includes("content.js")) {
 }
 isolated[0].js = ["compat.js", ...isolated[0].js];
 
+manifest.key = JSON.parse(fs.readFileSync(path.join(overlay, "key.json"), "utf8")).key;
+
 if (dev) {
   const devOverlay = JSON.parse(fs.readFileSync(path.join(overlay, "dev-overlay.json"), "utf8"));
-  manifest.key = devOverlay.key;
   for (const script of manifest.content_scripts) script.matches.push(...devOverlay.extraMatches);
   for (const resource of manifest.web_accessible_resources) resource.matches.push(...devOverlay.extraMatches);
   manifest.name = `${manifest.name} (vývoj)`;

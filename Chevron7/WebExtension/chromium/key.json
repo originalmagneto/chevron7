@@ -1,0 +1,4 @@
+{
+  "comment": "Public key that pins the extension ID to cgiicmpglpgfkfajfgekfmojomkaajch (ProductIdentity.chromiumExtensionIDs), so the native messaging host manifest can name it in allowed_origins and the ID survives every app update. Its private half was never kept: Chrome needs none to load an unpacked extension. A Chrome Web Store listing would get its own ID and must not carry this key.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq4K2tSh/7RIp4XEX54Yehnu2K/FCPIF1x642wts1L3Mt+d79Iw2RQuF33N8ojqGnJ5agrVffhjOdH84PMUjSoG4nvkXmoN4oT4sgeAjPU0I4TYFpeptRA8EsPQz7FCpa+gm7q9wifn5f6wj8nvPPGdbgMBMZRQvmM21abgiRr/laZZWtxqTaF/qHs6dAVg6mL0iUanEQCH2IiTOub/kcYWpWVEXVIwynQvoU6mEmzuD6hw69hQcoVmKODrxyKPHLdNltaxvT3BzrKtMhpPYAGMMEkieFU/2mNS2gj7jx1MhnnabovV5fu/WvSX9ioRg5+ZkdlJEYsdgid3TXOIWq9QIDAQAB"
+}
