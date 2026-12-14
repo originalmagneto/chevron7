@@ -27,6 +27,27 @@ public enum WebSignBrowser: Sendable, Equatable {
         }
     }
 
+    /// Bundle identifiers of the apps this browser can be, lowercased. The panel
+    /// sits over their front window and hands the keyboard back to them.
+    public var bundleIdentifiers: Set<String> {
+        switch self {
+        case .safari:
+            ["com.apple.safari"]
+        case .chrome:
+            ["com.google.chrome", "com.google.chrome.beta", "com.google.chrome.dev",
+             "com.google.chrome.canary", "com.google.chrome.for.testing", "org.chromium.chromium",
+             "com.microsoft.edgemac", "com.microsoft.edgemac.beta", "com.microsoft.edgemac.dev",
+             "com.microsoft.edgemac.canary", "com.brave.browser", "com.brave.browser.beta",
+             "com.brave.browser.nightly", "com.vivaldi.vivaldi", "company.thebrowser.browser"]
+        }
+    }
+
+    /// Whether an app with this bundle identifier is one of this browser's apps.
+    public func isApp(bundleIdentifier: String?) -> Bool {
+        guard let bundleIdentifier else { return false }
+        return bundleIdentifiers.contains(bundleIdentifier.lowercased())
+    }
+
     /// SF Symbol for the origin pill. Chrome's logo is not a system symbol.
     public var symbolName: String {
         switch self {

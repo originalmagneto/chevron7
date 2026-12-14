@@ -3,6 +3,7 @@
 
 import AppKit
 import Chevron7Identity
+import Chevron7WebBridge
 import SwiftUI
 import os
 
@@ -50,13 +51,15 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
     /// Its own handoff: the panel orders itself beneath the BOK window and hands
     /// activation to the browser when it closes, never back to this app.
     private let keyboardHandoff = EIDKeyboardHandoff(reclaimsActivation: false)
-    /// The app in front when the request arrived, normally Safari; it gets the
+    /// The app in front when the request arrived, normally the browser that asked; it gets the
     /// keyboard back when the panel closes (`WebSigningFocusReturn`).
     private var requester: NSRunningApplication?
     private var isIntegration = false
+    private var browser: WebSignBrowser = .safari
 
     func show(coordinator: WebSigningCoordinator) {
         isIntegration = coordinator.isIntegrationRequest
+        browser = coordinator.requestBrowser
         if let panel {
             place(panel)
             panel.orderFrontRegardless()
@@ -102,7 +105,8 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
             WebSigningPanelPlacement.Screen(frame: $0.frame, visibleFrame: $0.visibleFrame)
         }
         let processIDs = isIntegration ? Set([requester?.processIdentifier].compactMap { $0 })
-            : Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").map(\.processIdentifier))
+            : WebSigningPanelPlacement.windowOwners(browser: browser, requester: requester.map(Self.snapshot),
+                                                    running: NSWorkspace.shared.runningApplications.map(Self.snapshot))
         let origin = WebSigningPanelPlacement.origin(panelSize: panel.frame.size,
                                                      safariQuartzBounds: Self.frontWindowBounds(ownedBy: processIDs),
                                                      screens: screens,
@@ -191,7 +195,8 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
         let pid = WebSigningFocusReturn.target(requester: requester.map(Self.snapshot),
                                                running: running.map(Self.snapshot),
                                                ownProcessIdentifier: NSRunningApplication.current.processIdentifier,
-                                               isActive: NSApp.isActive)
+                                               isActive: NSApp.isActive,
+                                               browser: browser)
         guard let pid, let app = running.first(where: { $0.processIdentifier == pid }) else { return }
         NSApp.yieldActivation(to: app)
         let accepted = app.activate(from: .current, options: [])

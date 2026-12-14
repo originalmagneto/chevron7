@@ -248,7 +248,7 @@ How shot 1 was made (2026-12-14):
 How shot 2 was made (2026-12-14):
 
 - The owner signed the probe host as `webbridge-probe` with the Developer ID identity. The Chrome for Testing profile above held a `NativeMessagingHosts` manifest pointing at it. The installed Chevron7 1.25.0 answered `status` through it, then raised its panel for one `sign` request (`splnomocnenie-vzor.pdf`, a synthetic one-page PDF, XAdES BASELINE B in ASiC-E).
-- The panel was captured alone (`screencapture -l`), scaled to half and centred on a 1280x800 field in the test page's background colour. It is not composited over the Chrome window: the panel opens near the browser window and moved to the other display when the Chrome window moved.
+- The panel was captured alone (`screencapture -l`), scaled to half and centred on a 1280x800 field in the test page's background colour. It is not composited over the Chrome window: 1.25.0 looks only for Safari's window, so for Chrome it opened on the screen under the mouse. This branch centres it over the Chrome window, so the retake can show both together.
 - The card row shows only "Občiansky preukaz (eID klient)", so there was no certificate name to blur.
 - The request was not cancelled from this session: someone at the Mac pressed Podpísať and entered the PIN in the eID client, so a real signature over the synthetic PDF went back to the test page. The page kept only whether the reply was `ok`; the signed container stayed in the page's memory and was discarded when the browser quit.
 
