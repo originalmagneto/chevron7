@@ -17,6 +17,9 @@ struct BrowserFinderSettingsPane: View {
     @State private var trashingCopy: AppCopy.ID?
     @State private var extensionStatus: SafariExtensionStatus = .unknown
     @State private var extensionMessage: String?
+    @State private var containerHandler: String?
+    @State private var containerIsDefault = false
+    @State private var containerMessage: String?
 
     private var resolvedFolder: String {
         let configured = settingsStore.settings.webSigningOutputPath.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -66,10 +69,21 @@ struct BrowserFinderSettingsPane: View {
                 if let finderMessage {
                     Text(finderMessage).font(.callout).foregroundStyle(.secondary)
                 }
+                LabeledContent("Kontajnery .asice otvára") {
+                    HStack {
+                        Text(containerHandler ?? "žiadna aplikácia").foregroundStyle(.secondary)
+                        if !containerIsDefault {
+                            Button("Otvárať v Chevron7") { makeContainerDefault() }
+                        }
+                    }
+                }
+                if let containerMessage {
+                    Text(containerMessage).font(.callout).foregroundStyle(.secondary)
+                }
             } header: {
                 Label("Finder", systemImage: "folder")
             } footer: {
-                Text("Otvorí označené PDF v Chevron7: jedno na kontrolu, viac ako dávku, s vašimi nastaveniami podpisu. Podpisy overíte cez Služby ▸ Overiť podpisy v Chevron7.")
+                Text("Otvorí označené PDF v Chevron7: jedno na kontrolu, viac ako dávku, s vašimi nastaveniami podpisu. Podpisy overíte cez Služby ▸ Overiť podpisy v Chevron7. Medzerník na kontajneri ukáže jeho súbory a podpisy bez overenia.")
             }
 
             if showAdvanced || folderActive || retentionActive {
@@ -113,9 +127,13 @@ struct BrowserFinderSettingsPane: View {
                 }
             }
         }
-        .task { await refreshExtensionStatus() }
+        .task {
+            refreshContainerHandler()
+            await refreshExtensionStatus()
+        }
         // Back from Safari's settings: the person may have switched the extension on.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshContainerHandler()
             Task { await refreshExtensionStatus() }
         }
         .onAppear {
@@ -176,6 +194,23 @@ struct BrowserFinderSettingsPane: View {
         case .visible: "Zobrazená v kontextovej ponuke"
         case .hiddenInFinder: "Nainštalovaná, ale vo Findere vypnutá"
         case .notInstalled: "Nenainštalovaná"
+        }
+    }
+
+    private func refreshContainerHandler() {
+        containerHandler = ContainerDefaultApp.currentHandlerName()
+        containerIsDefault = ContainerDefaultApp.isDefault()
+    }
+
+    private func makeContainerDefault() {
+        Task {
+            do {
+                try await ContainerDefaultApp.makeDefault()
+                containerMessage = nil
+            } catch {
+                containerMessage = "Predvolenú aplikáciu sa nepodarilo zmeniť: \(error.localizedDescription)"
+            }
+            refreshContainerHandler()
         }
     }
 

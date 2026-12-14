@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 Marián Čuprík
+// SPDX-License-Identifier: EUPL-1.2
+
+@testable import Chevron7App
+import XCTest
+
+final class ContainerIntegrationTests: XCTestCase {
+    private let installed = "/Applications/Chevron7.app/Contents/PlugIns/Chevron7QuickLook.appex"
+
+    func testPluginkitLinesGiveTheRegisteredPaths() {
+        let output = """
+            +    app.slovensko.chevron7.QuickLook(1.26.0)\tD8E97039-482A-41DC-97B7-4E090737305F\t2026-12-14 17:50:45 +0000\t\(installed)
+                 app.slovensko.chevron7.QuickLook(1.21.6)\t11111111-482A-41DC-97B7-4E090737305F\t2026-11-02 09:00:00 +0000\t/Volumes/Chevron7 1.21.6/Chevron7.app/Contents/PlugIns/Chevron7QuickLook.appex
+                 app.slovensko.chevron7.QuickLookOther(1.0)\t22222222-482A-41DC-97B7-4E090737305F\t2026-11-02 09:00:00 +0000\t/tmp/Other.appex
+             (2 plug-ins)
+            """
+        XCTAssertEqual(QuickLookExtensionRegistration.registeredPaths(pluginkitOutput: output), [
+            installed,
+            "/Volumes/Chevron7 1.21.6/Chevron7.app/Contents/PlugIns/Chevron7QuickLook.appex",
+        ])
+        XCTAssertEqual(QuickLookExtensionRegistration.registeredPaths(pluginkitOutput: " (no matches)\n"), [])
+    }
+
+    func testRegistersTheInstalledCopyAndDropsOnlyCopiesThatAreGone() {
+        let gone = "/private/var/folders/xy/T/chevron7-dmg.Ab12/Chevron7.app/Contents/PlugIns/Chevron7QuickLook.appex"
+        let other = "/Users/someone/Desktop/Chevron7 2.app/Contents/PlugIns/Chevron7QuickLook.appex"
+        let exists: (String) -> Bool = { $0 == other || $0 == self.installed }
+
+        let missing = QuickLookExtensionRegistration.plan(registered: [gone, other, gone], own: installed, exists: exists)
+        XCTAssertEqual(missing, .init(register: true, remove: [gone]))
+
+        let present = QuickLookExtensionRegistration.plan(registered: [installed, other], own: installed, exists: exists)
+        XCTAssertEqual(present, .init(register: false, remove: []))
+    }
+
+    func testDefaultOnlyWhenChevron7OpensEveryAsiceType() {
+        let own = "app.slovensko.chevron7"
+        XCTAssertTrue(ContainerDefaultApp.isDefault(handlerIdentifiers: [own, own], own: own))
+        XCTAssertFalse(ContainerDefaultApp.isDefault(handlerIdentifiers: [own, "com.archimetes.podpisuj"], own: own))
+        XCTAssertFalse(ContainerDefaultApp.isDefault(handlerIdentifiers: [own, nil], own: own))
+        XCTAssertFalse(ContainerDefaultApp.isDefault(handlerIdentifiers: [], own: own))
+    }
+
+    func testAsksOnceAfterInstallAndOnceAfterEachUpdate() {
+        func offer(isDefault: Bool = false, regular: Bool = true, installed: Bool = true,
+                   declined: Bool = false, offered: String? = nil, version: String? = "1.27.0") -> Bool {
+            ContainerDefaultApp.shouldOffer(isDefault: isDefault, isRegularLaunch: regular, isInstalledCopy: installed,
+                                            declined: declined, offeredVersion: offered, version: version)
+        }
+        XCTAssertTrue(offer(), "first launch after installing")
+        XCTAssertFalse(offer(offered: "1.27.0"), "asked already for this version")
+        XCTAssertTrue(offer(offered: "1.26.0"), "after an update another app still opens containers")
+        XCTAssertFalse(offer(isDefault: true), "Chevron7 already opens them")
+        XCTAssertFalse(offer(declined: true), "the person said not to ask again")
+        XCTAssertFalse(offer(regular: false), "a portal launch shows no question")
+        XCTAssertFalse(offer(installed: false), "a development build or a copy on a disk image")
+        XCTAssertFalse(offer(version: nil))
+    }
+
+    func testQuestionNamesTheCurrentApp() {
+        let text = ContainerDefaultApp.question(currentHandler: "Podpisuj")
+        XCTAssertEqual(text.title, "Otvárať kontajnery ASiC-E v Chevron7?")
+        XCTAssertTrue(text.detail.hasPrefix("Súbory .asice teraz otvára Podpisuj. "))
+        XCTAssertFalse(ContainerDefaultApp.question(currentHandler: nil).detail.contains("teraz otvára"))
+    }
+}

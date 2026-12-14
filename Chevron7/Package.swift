@@ -63,8 +63,7 @@ let package = Package(
             name: "Chevron7WebExtensionHandler",
             dependencies: ["Chevron7WebBridge"]
         ),
-        // Quick Look preview extension for containers, assembled into an .appex by
-        // scripts/quicklook-spike.sh (not yet shipped in the app).
+        // Quick Look preview extension for containers, assembled into an .appex by build_app.sh.
         .executableTarget(
             name: "Chevron7QuickLook",
             dependencies: ["Chevron7Kit"]

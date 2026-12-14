@@ -328,6 +328,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WebBridgeAgentService.ensureRegistered()
         WebBridgeListener.shared.start()
         DuplicateAppCopyMonitor.shared.refresh()
+        // After installing and after each update: the space bar preview of containers, and
+        // which app opens them. A portal launch does neither.
+        QuickLookExtensionRegistration.ensureRegistered()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            await ContainerDefaultApp.offerIfNeeded()
+        }
     }
 
     /// Finder's "Open With", a double click or a drop on the Dock icon: the

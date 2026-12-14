@@ -32,6 +32,7 @@ is_macho() {
 }
 
 appex="$app/Contents/PlugIns/Chevron7WebExtension.appex"
+quicklook_appex="$app/Contents/PlugIns/Chevron7QuickLook.appex"
 main_executable="$app/Contents/MacOS/Chevron7"
 sparkle="$app/Contents/Frameworks/Sparkle.framework"
 
@@ -73,12 +74,12 @@ if [[ -d "$sparkle" ]]; then
     echo "▸ Sparkle.framework signed"
 fi
 
-# 3. Every loose Mach-O except the appex and the main executable, which their
+# 3. Every loose Mach-O except the appexes and the main executable, which their
 #    bundles sign. The JVM and pkcs11-helper load card drivers signed by other
 #    teams, and the JVM needs JIT, so they get their own entitlements.
 while IFS= read -r -d '' file_path; do
     case "$file_path" in
-        "$appex"/*|"$sparkle"/*|"$main_executable") continue ;;
+        "$appex"/*|"$quicklook_appex"/*|"$sparkle"/*|"$main_executable") continue ;;
     esac
     is_macho "$file_path" || continue
     case "$file_path" in
@@ -99,6 +100,11 @@ done < <(find "$app/Contents" -type f -print0)
 # 4. The Safari extension keeps its sandbox and Mach lookup exception.
 if [[ -d "$appex" ]]; then
     sign --entitlements "$config/Chevron7WebExtension.entitlements" "$appex"
+fi
+
+# 4b. The Quick Look preview runs sandboxed: it reads only the file Finder hands it.
+if [[ -d "$quicklook_appex" ]]; then
+    sign --entitlements "$config/Chevron7QuickLook.entitlements" "$quicklook_appex"
 fi
 
 # 5. The app bundle last; do not use --deep, it would drop the entitlements above.

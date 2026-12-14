@@ -18,7 +18,11 @@ Quick Look never validates: it is sandboxed, offline and must not suggest "platn
   `qlmanage -p -o` and unregisters and deletes everything afterwards. The installed Chevron7
   is never touched.
 
-Nothing is wired into `build_app.sh`, the release scripts or the shipped app.
+Since then the extension ships: `build_app.sh` assembles it next to the Safari extension (dev
+builds strip both), `scripts/sign-release.sh` signs it with its sandbox entitlement and
+`scripts/package-release.sh` checks it. The app keeps it registered at each launch
+(`QuickLookExtensionRegistration`) and asks once after installing and after each update whether
+it should open `.asice` (`ContainerDefaultApp`).
 
 ## What happened (macOS 27.3, Xcode 27 release toolchain)
 
@@ -56,10 +60,20 @@ this Mac is Podpisuj. Quick Look does not choose it; Chevron7 can only offer to 
 default (`NSWorkspace.setDefaultApplication(at:toOpenContentType:)`, which asks the person) for
 both `.asice` identifiers.
 
+7. An ad hoc signed appex (no Team ID), as `build_app.sh install` produces, also shows the
+   preview in Finder.
+
+## Size
+
+The release binary is 10 MB, because it links all of Chevron7Kit. The app also carries a Java runtime,
+which is far larger, so this is a small addition. A target with only the ZIP reader and
+`ContainerPreview` would make it smaller.
+
 ## Not established
 
 - Thumbnails, `.sce`/`.asics`/`.p7m`, and a Developer ID signed and notarized build inside the
-  real app bundle. Only that last one is proof for users (see the Safari extension findings).
+  real app bundle, including the first launch question and the registration after a Sparkle
+  update. Only that build is proof for users (see the Safari extension findings).
 
 ## Signed PDFs (PAdES)
 
@@ -76,8 +90,6 @@ Finder's Services menu already validates a PDF in one step.
 - Types: list `org.autogram.asice` and the Podpisuj identifier, or declare the preview for
   `public.zip-archive` and decline non-containers. `.sce`, `.asics`, `.p7m` and `.p7s` resolve to
   dynamic types (`.asics` to Podpisuj's type) until Chevron7 imports a declaration for them.
-- Size: the debug binary links all of Chevron7Kit (14 MB). A small target with the ZIP reader
-  and `ContainerPreview` would keep the appex lean.
 - A stored result from the app ("overené v Chevron7 dňa …") needs an App Group shared between
   the app and the sandboxed extension, which needs the Developer ID team's entitlements.
 - Thumbnails need a separate `com.apple.quicklook.thumbnail` extension.
