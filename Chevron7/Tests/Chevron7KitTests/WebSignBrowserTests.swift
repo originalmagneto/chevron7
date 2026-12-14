@@ -18,4 +18,13 @@ final class WebSignBrowserTests: XCTestCase {
         XCTAssertEqual(WebSignBrowser.safari.symbolName, "safari")
         XCTAssertNotEqual(WebSignBrowser.chrome.symbolName, "safari")
     }
+
+    func testBundleIdentifiersMatchWithoutCase() {
+        XCTAssertTrue(WebSignBrowser.chrome.isApp(bundleIdentifier: "com.google.Chrome"))
+        XCTAssertTrue(WebSignBrowser.chrome.isApp(bundleIdentifier: "com.brave.Browser"))
+        XCTAssertTrue(WebSignBrowser.chrome.isApp(bundleIdentifier: "com.google.chrome.for.testing"))
+        XCTAssertFalse(WebSignBrowser.chrome.isApp(bundleIdentifier: "com.apple.Safari"))
+        XCTAssertTrue(WebSignBrowser.safari.isApp(bundleIdentifier: "com.apple.Safari"))
+        XCTAssertFalse(WebSignBrowser.safari.isApp(bundleIdentifier: nil))
+    }
 }

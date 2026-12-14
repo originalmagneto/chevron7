@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
+import Chevron7WebBridge
 
 /// Which app takes the keyboard back when the web signing panel closes.
 ///
@@ -26,17 +27,17 @@ enum WebSigningFocusReturn {
         }
     }
 
-    static let browserBundleIdentifier = "com.apple.Safari"
-
     /// - Parameters:
     ///   - requester: the app that was frontmost when the request arrived.
     ///   - running: the running apps now, `requester` as it is now among them.
     ///   - ownProcessIdentifier: this app's pid.
     ///   - isActive: whether this app holds activation now. Only then does the
     ///     browser need it back; otherwise whatever the person switched to keeps it.
+    ///   - browser: the browser the request came through, the fallback when the
+    ///     requester quit or was the eID keyboard.
     /// - Returns: the pid to activate, or nil to leave activation alone.
     static func target(requester: App?, running: [App], ownProcessIdentifier: pid_t,
-                       isActive: Bool) -> pid_t? {
+                       isActive: Bool, browser: WebSignBrowser = .safari) -> pid_t? {
         guard isActive else { return nil }
         let alive = running.filter { !$0.isTerminated && $0.processIdentifier != ownProcessIdentifier }
         if let requester,
@@ -44,6 +45,6 @@ enum WebSigningFocusReturn {
            !EIDKeyboardHandoff.isEIDKeyboard(executableURL: current.executableURL) {
             return current.processIdentifier
         }
-        return alive.first { $0.bundleIdentifier == browserBundleIdentifier }?.processIdentifier
+        return alive.first { browser.isApp(bundleIdentifier: $0.bundleIdentifier) }?.processIdentifier
     }
 }

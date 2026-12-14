@@ -59,4 +59,12 @@ final class WebSigningFocusReturnTests: XCTestCase {
                                                   ownProcessIdentifier: own, isActive: true)
         XCTAssertNil(target)
     }
+
+    /// A request through the Chromium host goes back to Chrome when the requester is gone.
+    func testFallsBackToChromeForARequestFromChrome() {
+        let chrome = WebSigningFocusReturn.App(processIdentifier: 500, bundleIdentifier: "com.google.Chrome")
+        let target = WebSigningFocusReturn.target(requester: chevron7, running: [chevron7, safari, chrome],
+                                                  ownProcessIdentifier: own, isActive: true, browser: .chrome)
+        XCTAssertEqual(target, chrome.processIdentifier)
+    }
 }
