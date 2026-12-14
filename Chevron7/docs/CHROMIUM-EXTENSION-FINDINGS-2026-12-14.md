@@ -57,6 +57,8 @@ stdout carries frames only. Diagnostics go to stderr, which Chrome writes to its
 
 The installed agent and app admit a caller by code signature. For the host to be admitted under its own identity, the agent and the app must list it. This branch adds `WebBridgePeer.browserHost` to `WebBridgeCallerRole.endpointClient` and to the app listener's portal set. The installed 1.25.0 does not know it yet. So the live test signed the host binary as `webbridge-probe` with the local Developer ID Application identity, as the `WebBridgeCodeRequirement` comment documents for the probe. The new identity is covered by unit tests only.
 
+The app's panel names the browser from the same check. The listener exports one object per connection and records `WebSignBrowser.chrome` when the peer satisfies the `browserHost` requirement, else `.safari`. The panel then reads "rozšírenie Chrome" or "rozšírenie Safari". The request JSON has no say, because the page builds it. Edge, Brave and Arc also show as Chrome until the host checks which browser started it. A host signed as `webbridge-probe`, as in the live test, still shows as Safari. The 1.25.0 panel said "rozšírenie Safari" for the Chrome request in the screenshot test (2026-12-14).
+
 ### Who installs the host manifest
 
 Chrome looks for the host in `~/Library/Application Support/<browser>/NativeMessagingHosts/app.slovensko.chevron7.chromium.json`. The app should write this file itself at launch, as other vendors' apps do. `ChromiumNativeHostInstaller` does that:

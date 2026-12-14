@@ -119,12 +119,13 @@ final class Chevron7AppModel {
             appUpdater.startIfNeeded()
         }
 
-        // Browser requests reach the app through the Safari extension and the
-        // launchd rendezvous; nothing signs without the sheet this raises.
+        // Browser requests reach the app through the Safari extension or the
+        // Chromium host and the launchd rendezvous; nothing signs without the
+        // sheet this raises.
         let coordinator = webSigning
-        WebBridgeListener.shared.setSignHandler { request in
+        WebBridgeListener.shared.setSignHandler { request, browser in
             guard await !integrations.isBusy else { throw WebSigningCoordinator.Failure.busy }
-            return try await coordinator.handle(request)
+            return try await coordinator.handle(request, browser: browser)
         }
         WebBridgeListener.shared.setIntegrationHandler { data in
             await integrations.execute(data)

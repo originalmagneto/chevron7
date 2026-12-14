@@ -8,13 +8,14 @@ import Chevron7WebBridge
 import Chevron7Integration
 import os
 
-/// Publishes the Mach service the Safari web extension handler connects to.
+/// Publishes the endpoint the Safari web extension handler and the Chromium
+/// native messaging host connect to.
 ///
 /// The handler is sandboxed and can do nothing useful on its own, so everything
 /// it receives from a state portal arrives here. The anonymous endpoint is handed
 /// out only by the agent, but any process of the same user could otherwise reach
-/// it, so the listener admits only the extension (and `webbridge-probe`) by code
-/// signing requirement, and talks only to the agent it expects
+/// it, so the listener admits only the extension, the Chromium host (and
+/// `webbridge-probe`) by code signing requirement, and talks only to the agent it expects
 /// (`WebBridgeCodeRequirement`).
 final class WebBridgeListener: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
     static let shared = WebBridgeListener()
@@ -23,7 +24,7 @@ final class WebBridgeListener: NSObject, NSXPCListenerDelegate, @unchecked Senda
     private var listener: NSXPCListener?
     private var rendezvous: NSXPCConnection?
     private let lock = NSLock()
-    private var signHandler: (@Sendable (WebSignRequest) async throws -> WebSignResponse)?
+    private var signHandler: (@Sendable (WebSignRequest, WebSignBrowser) async throws -> WebSignResponse)?
     private let jobs = WebSignJobStore()
     private var integrationHandler: (@Sendable (Data) async -> Data)?
 
@@ -35,7 +36,8 @@ final class WebBridgeListener: NSObject, NSXPCListenerDelegate, @unchecked Senda
 
     /// Installs the handler that turns a portal request into a real signature.
     /// Kept injectable so the transport can be exercised without the signing UI.
-    func setSignHandler(_ handler: @escaping @Sendable (WebSignRequest) async throws -> WebSignResponse) {
+    /// The browser comes from the caller's code signature (`WebSignBrowser`).
+    func setSignHandler(_ handler: @escaping @Sendable (WebSignRequest, WebSignBrowser) async throws -> WebSignResponse) {
         lock.lock()
         defer { lock.unlock() }
         signHandler = handler
@@ -117,8 +119,13 @@ final class WebBridgeListener: NSObject, NSXPCListenerDelegate, @unchecked Senda
             let requirement = WebBridgeCodeRequirement.requirement(for: [.webExtension, .probe, .browserHost])
             guard WebBridgeCodeRequirement.process(connection.processIdentifier, satisfies: requirement) else { return false }
             connection.setCodeSigningRequirement(requirement)
+            // The pinned requirement admits all three, so the browser is decided
+            // here, once, from the same signature check.
+            let browserHost = WebBridgeCodeRequirement.requirement(for: [.browserHost])
+            let browser = WebBridgeCodeRequirement.process(connection.processIdentifier, satisfies: browserHost)
+                ? WebSignBrowser(peer: .browserHost) : .safari
             connection.exportedInterface = NSXPCInterface(with: WebSigningBridgeProtocol.self)
-            connection.exportedObject = self
+            connection.exportedObject = WebSigningConnection(listener: self, browser: browser)
         }
         connection.resume()
         return true
@@ -135,7 +142,34 @@ private final class ReplyBox: @unchecked Sendable {
     }
 }
 
-extension WebBridgeListener: WebSigningBridgeProtocol {
+/// The web signing interface of one connection, which knows the browser it serves.
+private final class WebSigningConnection: NSObject, WebSigningBridgeProtocol, @unchecked Sendable {
+    let listener: WebBridgeListener
+    let browser: WebSignBrowser
+
+    init(listener: WebBridgeListener, browser: WebSignBrowser) {
+        self.listener = listener
+        self.browser = browser
+    }
+
+    func status(reply: @escaping (Bool, String) -> Void) {
+        listener.status(reply: reply)
+    }
+
+    func sign(request: Data, reply: @escaping (Data?, String?) -> Void) {
+        listener.sign(request: request, browser: browser, reply: reply)
+    }
+
+    func beginSign(request: Data, reply: @escaping (String?, String?) -> Void) {
+        listener.beginSign(request: request, browser: browser, reply: reply)
+    }
+
+    func signResult(jobID: String, reply: @escaping (Bool, Data?, String?) -> Void) {
+        listener.signResult(jobID: jobID, reply: reply)
+    }
+}
+
+extension WebBridgeListener {
     func status(reply: @escaping (Bool, String) -> Void) {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
             ?? Bundle.main.infoDictionary?["CFBundleVersion"] as? String
@@ -146,8 +180,8 @@ extension WebBridgeListener: WebSigningBridgeProtocol {
         reply(ready, version)
     }
 
-    func sign(request: Data, reply: @escaping (Data?, String?) -> Void) {
-        let decoded: (handler: @Sendable (WebSignRequest) async throws -> WebSignResponse, request: WebSignRequest)
+    func sign(request: Data, browser: WebSignBrowser, reply: @escaping (Data?, String?) -> Void) {
+        let decoded: (handler: @Sendable (WebSignRequest, WebSignBrowser) async throws -> WebSignResponse, request: WebSignRequest)
         switch accept(request) {
         case .success(let accepted): decoded = accepted
         case .failure(let message):
@@ -160,7 +194,7 @@ extension WebBridgeListener: WebSigningBridgeProtocol {
         let sendableReply = ReplyBox(reply)
         Task {
             do {
-                let response = try await decoded.handler(decoded.request)
+                let response = try await decoded.handler(decoded.request, browser)
                 sendableReply.value(try JSONEncoder().encode(response), nil)
             } catch {
                 sendableReply.value(nil, error.localizedDescription)
@@ -168,8 +202,8 @@ extension WebBridgeListener: WebSigningBridgeProtocol {
         }
     }
 
-    func beginSign(request: Data, reply: @escaping (String?, String?) -> Void) {
-        let decoded: (handler: @Sendable (WebSignRequest) async throws -> WebSignResponse, request: WebSignRequest)
+    func beginSign(request: Data, browser: WebSignBrowser, reply: @escaping (String?, String?) -> Void) {
+        let decoded: (handler: @Sendable (WebSignRequest, WebSignBrowser) async throws -> WebSignResponse, request: WebSignRequest)
         switch accept(request) {
         case .success(let accepted): decoded = accepted
         case .failure(let message):
@@ -181,7 +215,7 @@ extension WebBridgeListener: WebSigningBridgeProtocol {
         let jobs = self.jobs
         Task {
             do {
-                let response = try await decoded.handler(decoded.request)
+                let response = try await decoded.handler(decoded.request, browser)
                 jobs.finish(jobID, response: try JSONEncoder().encode(response), error: nil)
             } catch {
                 jobs.finish(jobID, response: nil, error: error.localizedDescription)
@@ -207,7 +241,7 @@ extension WebBridgeListener: WebSigningBridgeProtocol {
 
     /// Decodes a request from the extension and pairs it with the installed handler.
     private func accept(_ request: Data)
-        -> Result<(handler: @Sendable (WebSignRequest) async throws -> WebSignResponse, request: WebSignRequest), RejectedRequest> {
+        -> Result<(handler: @Sendable (WebSignRequest, WebSignBrowser) async throws -> WebSignResponse, request: WebSignRequest), RejectedRequest> {
         lock.lock()
         let handler = signHandler
         lock.unlock()

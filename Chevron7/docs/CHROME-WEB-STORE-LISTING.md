@@ -222,7 +222,7 @@ The texts follow what the app's Settings and the website's privacy section alrea
 | --- | --- | --- | --- |
 | Extension icons in the package | Yes | 16, 32, 48, 128 PNG | Present: `WebExtension/dist/icons/` |
 | Store icon | Yes | 128x128 PNG, artwork 96x96 with 16 px transparent padding, no heavy shadow or drawn border | Made: `docs/chrome-web-store/store-icon-128.png`, from the app icon (`Assets/AppIcon.iconset/icon_512x512@2x.png`) scaled to 96x96 and centred |
-| Screenshots | At least 1, up to 5 | 1280x800 or 640x400, square corners, full bleed. The store shows them at 640x400, so text must stay readable | **2 of 3 made**: `docs/chrome-web-store/screenshot-1-popup-1280x800.png` and `screenshot-2-confirmation-1280x800.png`. Shot 2 must be retaken once the panel names Chrome (see below) |
+| Screenshots | At least 1, up to 5 | 1280x800 or 640x400, square corners, full bleed. The store shows them at 640x400, so text must stay readable | **2 of 3 made**: `docs/chrome-web-store/screenshot-1-popup-1280x800.png` and `screenshot-2-confirmation-1280x800.png`. Shot 2 must be retaken with a build that names Chrome (see below) |
 | Small promo tile | Optional; items without it are ranked after items with it | 440x280 PNG or JPEG, little or no text, fills the area, readable at half size | Made: `docs/chrome-web-store/small-promo-tile-440x280.png`, app icon on a dark field |
 | Marquee promo tile | Optional; needed only to be featured | 1400x560 PNG or JPEG | Not made |
 | YouTube video | Optional | Link | Not made |
@@ -252,7 +252,7 @@ How shot 2 was made (2026-12-14):
 - The card row shows only "Občiansky preukaz (eID klient)", so there was no certificate name to blur.
 - The request was not cancelled from this session: someone at the Mac pressed Podpísať and entered the PIN in the eID client, so a real signature over the synthetic PDF went back to the test page. The page kept only whether the reply was `ok`; the signed container stayed in the page's memory and was discarded when the browser quit.
 
-**Retake before listing.** The panel labels the source "rozšírenie Safari" for a request that came from Chrome. The app needs to tell the Chromium host from the Safari appex (for example a source field the host adds, or the peer's identifier) and say "rozšírenie Chrome" or the browser's name. Retake shot 2 after that change, with a Developer ID build that contains the host.
+**Retake before listing.** In 1.25.0 the panel labels the source "rozšírenie Safari" for a request that came from Chrome. This branch makes the app decide the browser from the connecting process's code signature, so a request through `chevron7-browser-host` shows "rozšírenie Chrome" (see the findings note, section 2). Retake shot 2 with a Developer ID build that contains this change and the host, signed under its own identifier: a host signed as `webbridge-probe` still shows as Safari.
 
 ## 5. Extension ID plan
 
@@ -282,7 +282,7 @@ How shot 2 was made (2026-12-14):
   - **Public.** All three go through the same review, and a reviewed submission can be held back for up to 30 days with deferred publishing.
 - [ ] Decide on regions (all, or Slovakia only).
 - [ ] Approve any further use of the Developer ID identity on this Mac. Signing the host for tests needs the owner's OK each time.
-- [ ] Retake the confirmation panel screenshot (section 4, shot 2) once the panel names Chrome instead of Safari.
+- [ ] Retake the confirmation panel screenshot (section 4, shot 2) with a Developer ID build of this branch, where the panel names Chrome.
 
 Blockers before the listing may go live, not only before submitting:
 
