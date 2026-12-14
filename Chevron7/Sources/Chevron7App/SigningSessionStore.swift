@@ -479,12 +479,12 @@ final class SigningSessionStore {
 
     /// The PDF the client signed, as the container holds it: the register must generate the
     /// clause for these bytes. A portal may have rewritten the PDF before the client signed.
-    func signedPDFInContainer() -> AuthorizationContainer.Entry? {
-        guard sourceSignatureKind == .asicContainer, let sourceURL else { return nil }
+    func signedPDFsInContainer() -> [AuthorizationContainer.Entry] {
+        guard sourceSignatureKind == .asicContainer, let sourceURL else { return [] }
         let secured = sourceURL.startAccessingSecurityScopedResource()
         defer { if secured { sourceURL.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Self.reviewedBytes(at: sourceURL, matching: reviewedDigest) else { return nil }
-        return try? AuthorizationContainer.signedPDF(in: data)
+        guard let data = try? Self.reviewedBytes(at: sourceURL, matching: reviewedDigest) else { return [] }
+        return (try? AuthorizationContainer.signedPDFs(in: data)) ?? []
     }
 
     func failImport(_ message: String) {
@@ -1049,6 +1049,10 @@ final class SigningSessionStore {
                     throw SigningError.signingFailed("Podpisová služba nevytvorila kontajner ASiC-E.")
                 }
                 try AuthorizationContainer.verifySigned(container, from: authorizationRepack, clause: authorization)
+                // Čl. 8 písm. b) asks for a qualified timestamp; an unverified one is shown on the done screen.
+                if signed.timestampQualification == .notQualified {
+                    throw AuthorizationContainer.Failure.timestampNotQualified
+                }
             }
             statusText = "Ukladám…"
             let saved = try saveOutput(

@@ -25,7 +25,10 @@ public enum AuthorizationContainer {
 
         public init(fileName: String, data: Data) throws {
             guard data.starts(with: Data("%PDF-".utf8)) else { throw Failure.clauseNotPDF }
+            // NFC, because Finder hands out decomposed names and the ZIP name and the signature's
+            // reference must be the same bytes.
             let name = ASiCEPackager.sanitizedFileName((fileName as NSString).lastPathComponent)
+                .precomposedStringWithCanonicalMapping
             self.fileName = name.lowercased().hasSuffix(".pdf") ? name : name + ".pdf"
             self.data = data
         }
@@ -43,6 +46,8 @@ public enum AuthorizationContainer {
         case existingEntryChanged(String)
         case clauseChanged
         case signatureMissing
+        case timestampMissing
+        case timestampNotQualified
         case notCovered(String)
 
         public var errorDescription: String? {
@@ -69,6 +74,10 @@ public enum AuthorizationContainer {
                 "Podpísaný kontajner nezachoval doložku bez zmeny. Výsledok sa neuložil."
             case .signatureMissing:
                 "V podpísanom kontajneri chýba nový podpis. Výsledok sa neuložil."
+            case .timestampMissing:
+                "Nový podpis nemá časovú pečiatku, ktorú autorizácia vyžaduje. Výsledok sa neuložil."
+            case .timestampNotQualified:
+                "Časová pečiatka nie je kvalifikovaná, autorizácia vyžaduje kvalifikovanú. Zvoľte v Nastaveniach kvalifikovanú autoritu. Výsledok sa neuložil."
             case let .notCovered(name):
                 "Nový podpis nepokrýva súbor „\(name)“. Výsledok sa neuložil."
             }
@@ -85,8 +94,8 @@ public enum AuthorizationContainer {
 
     /// The PDF the client signed, exactly as stored in the container: the register generates
     /// the clause for these bytes, never for a copy the signing portal started from.
-    public static func signedPDF(in container: Data) throws -> Entry? {
-        try documents(in: container).first { $0.data.starts(with: Data("%PDF-".utf8)) }
+    public static func signedPDFs(in container: Data) throws -> [Entry] {
+        try documents(in: container).filter { $0.data.starts(with: Data("%PDF-".utf8)) }
     }
 
     /// The client's container with the clause added; every existing entry keeps its bytes.
@@ -140,7 +149,12 @@ public enum AuthorizationContainer {
         let beforeNames = Set(before.map(\.name))
         let added = after.filter { isXAdESSignature($0.name) && !beforeNames.contains($0.name) }
         guard added.count == 1, let signature = added.first else { throw Failure.signatureMissing }
-        let references = ASiCEContainerVerifier.parseReferences(xml: String(decoding: signature.data, as: UTF8.self))
+        let xml = String(decoding: signature.data, as: UTF8.self)
+        // Structural: DSS names a timestamped signature Baseline B when it cannot trust the signer.
+        guard xml.range(of: #"<([A-Za-z_][\w.-]*:)?SignatureTimeStamp[\s>]"#, options: .regularExpression) != nil else {
+            throw Failure.timestampMissing
+        }
+        let references = ASiCEContainerVerifier.parseReferences(xml: xml)
         for document in before.filter(isDataObject) {
             let digest = Data(SHA256.hash(data: document.data)).base64EncodedString()
             guard references.contains(where: { decodedURI($0.uri) == document.name && $0.digestBase64 == digest }) else {

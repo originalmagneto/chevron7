@@ -45,9 +45,16 @@ final class AuthorizationContainerTests: XCTestCase {
     }
 
     func testTheSignedPDFIsTheExactBytesInTheContainer() throws {
-        let pdf = try XCTUnwrap(try AuthorizationContainer.signedPDF(in: try clientContainer()))
-        XCTAssertEqual(pdf.name, documentName)
-        XCTAssertEqual(pdf.data, document)
+        let pdfs = try AuthorizationContainer.signedPDFs(in: try clientContainer())
+        XCTAssertEqual(pdfs.map(\.name), [documentName])
+        XCTAssertEqual(pdfs.first?.data, document)
+    }
+
+    /// Finder can hand out a decomposed name; the ZIP name and the reference use NFC bytes.
+    func testAClauseNameIsPrecomposed() throws {
+        let decomposed = "Doloz\u{030C}ka autoriza\u{0301}cie.pdf"
+        let clause = try AuthorizationContainer.Clause(fileName: decomposed, data: clauseBytes)
+        XCTAssertEqual(Array(clause.fileName.utf8), Array("Dolo\u{017E}ka autoriz\u{00E1}cie.pdf".utf8))
     }
 
     func testAContainerItCannotExtendSafelyIsRefused() throws {
@@ -91,10 +98,11 @@ final class AuthorizationContainerTests: XCTestCase {
         let repacked = try AuthorizationContainer.adding(clause, to: try clientContainer())
         let entries = try XCTUnwrap(ASiCEContainerVerifier.readEntries(repacked))
 
-        func signed(_ covered: [(String, Data)], changing: String? = nil) throws -> Data {
+        func signed(_ covered: [(String, Data)], changing: String? = nil, timestamped: Bool = true) throws -> Data {
             var files = entries.map { ASiCEPackager.Entry(path: $0.name, data: $0.name == changing ? Data("x".utf8) : $0.data,
                                                           storeUncompressed: $0.name == "mimetype") }
-            files.append(ASiCEPackager.Entry(path: "META-INF/signatures002.xml", data: signature(covering: covered)))
+            files.append(ASiCEPackager.Entry(path: "META-INF/signatures002.xml",
+                                             data: signature(covering: covered, timestamped: timestamped)))
             return try ASiCEPackager().package(files: files)
         }
 
@@ -115,6 +123,10 @@ final class AuthorizationContainerTests: XCTestCase {
         XCTAssertThrowsError(try AuthorizationContainer.verifySigned(try signed(both, changing: "Doložka autorizácie.pdf"),
                                                                      from: repacked, clause: clause)) {
             XCTAssertEqual($0 as? AuthorizationContainer.Failure, .clauseChanged)
+        }
+        XCTAssertThrowsError(try AuthorizationContainer.verifySigned(try signed(both, timestamped: false),
+                                                                     from: repacked, clause: clause)) {
+            XCTAssertEqual($0 as? AuthorizationContainer.Failure, .timestampMissing)
         }
         XCTAssertThrowsError(try AuthorizationContainer.verifySigned(repacked, from: repacked, clause: clause)) {
             XCTAssertEqual($0 as? AuthorizationContainer.Failure, .signatureMissing)
@@ -144,14 +156,14 @@ final class AuthorizationContainerTests: XCTestCase {
     }
 
     /// A XAdES signature's references as DSS writes them: a space percent-encoded, diacritics kept.
-    private func signature(covering documents: [(String, Data)]) -> Data {
+    private func signature(covering documents: [(String, Data)], timestamped: Bool = false) -> Data {
         let references = documents.map { name, data in
             let uri = name.replacingOccurrences(of: " ", with: "%20")
             let digest = Data(SHA256.hash(data: data)).base64EncodedString()
             return "<ds:Reference URI=\"\(uri)\"><ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"/><ds:DigestValue>\(digest)</ds:DigestValue></ds:Reference>"
         }.joined()
         return Data("""
-            <asic:XAdESSignatures xmlns:asic="http://uri.etsi.org/02918/v1.2.1#" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:Signature Id="s"><ds:SignedInfo>\(references)</ds:SignedInfo></ds:Signature></asic:XAdESSignatures>
+            <asic:XAdESSignatures xmlns:asic="http://uri.etsi.org/02918/v1.2.1#" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:Signature Id="s"><ds:SignedInfo>\(references)</ds:SignedInfo>\(timestamped ? "<ds:Object><xades:QualifyingProperties xmlns:xades=\"http://uri.etsi.org/01903/v1.3.2#\"><xades:UnsignedProperties><xades:UnsignedSignatureProperties><xades:SignatureTimeStamp Id=\"t\"/></xades:UnsignedSignatureProperties></xades:UnsignedProperties></xades:QualifyingProperties></ds:Object>" : "")</ds:Signature></asic:XAdESSignatures>
             """.utf8)
     }
 }

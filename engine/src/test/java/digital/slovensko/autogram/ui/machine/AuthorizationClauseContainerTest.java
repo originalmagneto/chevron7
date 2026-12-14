@@ -32,35 +32,64 @@ class AuthorizationClauseContainerTest {
 
     @Test
     void theAdvocatesSignatureCoversTheDocumentAndTheAddedClause() throws Exception {
-        var document = TestContainers.resource("sample.pdf");
-        var clause = "%PDF-1.7 doložka SAK".getBytes(StandardCharsets.UTF_8);
-        var clientContainer = TestContainers.signedXadesContainer(Map.of("Zmluva o prevode.pdf", document));
-        var before = entries(clientContainer);
+        var clientContainer = TestContainers.signedXadesContainer(
+                Map.of("Zmluva o prevode.pdf", TestContainers.resource("sample.pdf")));
+        var repacked = withAddedEntry(clientContainer, "Doložka autorizácie.pdf",
+                "%PDF-1.7 doložka SAK".getBytes(StandardCharsets.UTF_8), null);
 
-        var repacked = withAddedEntry(clientContainer, "Doložka autorizácie.pdf", clause);
-        var signed = signExistingContainer(repacked);
+        assertAuthorized(repacked, signExistingContainer(repacked));
+    }
+
+    /// The container the app writes (`AuthorizationContainer.adding` in Chevron7Kit): entries
+    /// sorted and stored, the clause's name flagged UTF-8. Made once from a container that
+    /// `TestContainers` signed and the sample PDF, so it holds nothing private.
+    @Test
+    void theContainerTheAppRepacksIsSignedTheSameWay() throws Exception {
+        var repacked = TestContainers.resource("authorization-swift-repacked.asice");
+
+        assertAuthorized(repacked, signExistingContainer(repacked));
+    }
+
+    /// Some writers name the only signature `META-INF/signatures.xml`; the advocate's must
+    /// still be a new entry beside it.
+    @Test
+    void aClientSignatureNamedSignaturesXmlStaysAsItWas() throws Exception {
+        var clientContainer = TestContainers.signedXadesContainer(
+                Map.of("Zmluva o prevode.pdf", TestContainers.resource("sample.pdf")));
+        var repacked = withAddedEntry(clientContainer, "Doložka autorizácie.pdf",
+                "%PDF-1.7 doložka SAK".getBytes(StandardCharsets.UTF_8), "META-INF/signatures.xml");
+        assertTrue(entries(repacked).containsKey("META-INF/signatures.xml"));
+
+        assertAuthorized(repacked, signExistingContainer(repacked));
+    }
+
+    /// Every entry but the manifest keeps its bytes, exactly one signature is new, it covers
+    /// every document, carries a signature timestamp, and DSS finds all signatures intact.
+    private static void assertAuthorized(byte[] repacked, byte[] signed) throws Exception {
+        var before = entries(repacked);
         var after = entries(signed);
-
-        // The client's signature and the document are untouched; the clause is the given bytes.
         for (var entry : before.entrySet()) {
-            if (entry.getKey().startsWith("META-INF/signature") || !entry.getKey().startsWith("META-INF/")) {
+            if (!entry.getKey().equals("META-INF/manifest.xml")) {
                 assertArrayEquals(entry.getValue(), after.get(entry.getKey()), entry.getKey());
             }
         }
-        assertArrayEquals(clause, after.get("Doložka autorizácie.pdf"));
-
         var newSignatures = after.keySet().stream()
-                .filter(name -> name.startsWith("META-INF/signature") && !before.containsKey(name)).toList();
+                .filter(name -> name.startsWith("META-INF/") && name.contains("signatures") && !before.containsKey(name))
+                .toList();
         assertEquals(1, newSignatures.size(), after.keySet().toString());
         var advocate = new String(after.get(newSignatures.getFirst()), StandardCharsets.UTF_8);
-        assertTrue(references(advocate, "Zmluva o prevode.pdf"), advocate);
-        assertTrue(references(advocate, "Doložka autorizácie.pdf"), advocate);
+        for (var name : before.keySet()) {
+            if (!name.equals("mimetype") && !name.startsWith("META-INF/")) {
+                assertTrue(references(advocate, name), name + " is not covered: " + advocate);
+            }
+        }
         assertTrue(advocate.contains("SignatureTimeStamp"), "the advocate's signature carries no signature timestamp");
 
         var validator = SignedDocumentValidator.fromDocument(new InMemoryDocument(signed, "autorizacia.asice"));
         validator.setCertificateVerifier(new CommonCertificateVerifier());
         var diagnostic = validator.validateDocument().getDiagnosticData();
-        assertEquals(2, diagnostic.getSignatures().size());
+        assertEquals(before.keySet().stream().filter(name -> name.startsWith("META-INF/") && name.contains("signatures")).count() + 1,
+                diagnostic.getSignatures().size());
         for (var signature : diagnostic.getSignatures()) {
             assertTrue(signature.isSignatureIntact(), signature.getId());
             assertTrue(signature.isSignatureValid(), signature.getId());
@@ -113,7 +142,7 @@ class AuthorizationClauseContainerTest {
 
     /// The repack the app does: every entry with its bytes, `mimetype` first and stored, the
     /// clause added and named in the manifest.
-    static byte[] withAddedEntry(byte[] container, String name, byte[] content) throws Exception {
+    static byte[] withAddedEntry(byte[] container, String name, byte[] content, String signatureName) throws Exception {
         var existing = entries(container);
         var output = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(output)) {
@@ -125,7 +154,9 @@ class AuthorizationClauseContainerTest {
                                     + "\" manifest:media-type=\"application/pdf\"/></manifest:manifest>");
                     bytes = manifest.getBytes(StandardCharsets.UTF_8);
                 }
-                put(zip, entry.getKey(), bytes, entry.getKey().equals("mimetype"));
+                var entryName = signatureName != null && entry.getKey().startsWith("META-INF/signatures")
+                        ? signatureName : entry.getKey();
+                put(zip, entryName, bytes, entry.getKey().equals("mimetype"));
             }
             put(zip, name, content, false);
         }

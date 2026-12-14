@@ -498,10 +498,25 @@ struct SigningPrepareView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Uložiť PDF z kontajnera…", systemImage: "square.and.arrow.down") {
-                saveSignedPDFFromContainer()
+            let pdfs = store.signedPDFsInContainer()
+            if pdfs.count > 1 {
+                Menu("Uložiť PDF z kontajnera", systemImage: "square.and.arrow.down") {
+                    ForEach(pdfs.indices, id: \.self) { index in
+                        Button(pdfs[index].name + "…") { saveSignedPDF(pdfs[index]) }
+                    }
+                }
+                .fixedSize()
+                .disabled(store.isSigning)
+            } else {
+                Button("Uložiť PDF z kontajnera…", systemImage: "square.and.arrow.down") {
+                    if let pdf = pdfs.first {
+                        saveSignedPDF(pdf)
+                    } else {
+                        store.lastError = "V kontajneri sa nenašlo PDF."
+                    }
+                }
+                .disabled(store.isSigning)
             }
-            .disabled(store.isSigning)
             Divider().opacity(0.5)
             if let clause = store.authorizationClause {
                 VStack(alignment: .leading, spacing: 4) {
@@ -513,8 +528,8 @@ struct SigningPrepareView: View {
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
-                        .lineLimit(2)
-                    Text("Váš podpis pokryje dokument aj doložku a dostane kvalifikovanú časovú pečiatku. Výsledok nahrajte do registra v deň autorizácie.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Váš podpis pokryje dokument aj doložku a dostane časovú pečiatku autority z Nastavení, ktorá musí byť kvalifikovaná. Výsledok nahrajte do registra v deň autorizácie.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -538,11 +553,7 @@ struct SigningPrepareView: View {
         }
     }
 
-    private func saveSignedPDFFromContainer() {
-        guard let pdf = store.signedPDFInContainer() else {
-            store.lastError = "V kontajneri sa nenašlo PDF."
-            return
-        }
+    private func saveSignedPDF(_ pdf: AuthorizationContainer.Entry) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = (pdf.name as NSString).lastPathComponent
