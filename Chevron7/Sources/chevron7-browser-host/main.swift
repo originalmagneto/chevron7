@@ -66,9 +66,11 @@ func signature(ofProcess pid: pid_t?) -> (code: SecCode, signature: ChromiumPare
 func verifiedParentBrowser() -> (browser: ChromiumBrowser?, description: String) {
     let pid = getppid()
     guard let parent = signature(ofProcess: pid) else { return (nil, "pid \(pid), signature unreadable") }
-    let own = signature(ofProcess: nil)?.signature.teamIdentifier
+    // An unreadable own signature must not pass for a development build, which
+    // would accept an ad hoc parent.
+    guard let own = signature(ofProcess: nil)?.signature else { return (nil, "own signature unreadable") }
     let description = "pid \(pid), \(parent.signature.identifier ?? "?"), team \(parent.signature.teamIdentifier ?? "none")"
-    guard let browser = ChromiumParentCheck.browser(parent: parent.signature, hostTeamIdentifier: own),
+    guard let browser = ChromiumParentCheck.browser(parent: parent.signature, hostTeamIdentifier: own.teamIdentifier),
           let identifier = parent.signature.identifier else {
         return (nil, description)
     }

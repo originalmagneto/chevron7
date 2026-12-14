@@ -40,7 +40,10 @@ NOTARY_KEYCHAIN_PROFILE=chevron7 scripts/notarize-release.sh .build/release-dist
 | `Contents/runtime/bin/java` | `Config/Chevron7Java.entitlements`: `allow-jit`, `allow-unsigned-executable-memory`, `disable-library-validation` | The JVM compiles at run time, and SunPKCS11 loads card drivers (eID client, I.CA, Disig) signed by other teams. `AutogramCLI-arm64` only `execv`s this binary, so the launcher needs nothing. |
 | `Contents/MacOS/pkcs11-helper` | `Config/Chevron7PKCS11Helper.entitlements`: `disable-library-validation` | It `dlopen`s the same card drivers. |
 | `Chevron7WebExtension.appex` | `Config/Chevron7WebExtension.entitlements`: sandbox and the Mach lookup exception for `app.slovensko.chevron7.webbridge` | Safari requires a sandboxed extension; the exception lets it reach the web bridge agent. |
+| `Contents/Helpers/chevron7-browser-host` | none, identifier `chevron7-browser-host` | The Chromium native messaging host. The agent and the app admit it by this identifier and the team. |
 | Every other Mach-O, then the app bundle | none | Hardened runtime and a secure timestamp. |
+
+`build_app.sh --release` needs Node.js for the Chrome extension in `Contents/Resources/ChromeExtension`; the release workflow sets up Node 22. `package-release.sh` refuses a build whose host has another identifier or whose extension has another ID, another version than the app, or the developer origin.
 
 Missing library validation entitlements do not fail notarization; they fail at run time as "no card found". Before publishing a newly signed build, sign once with an eID card and once with an I.CA card, through the main window, the Safari extension and the Finder Quick Action.
 

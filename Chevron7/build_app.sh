@@ -357,8 +357,9 @@ elif [[ "$MODE" == "release" ]]; then
     echo "Chýba $BROWSER_HOST_BIN" >&2; exit 1
 fi
 # The unpacked Chromium extension, loaded once through chrome://extensions. It
-# stays at the same path across Sparkle updates, so Chrome picks up each new
-# version at its next start. Its version is the app's.
+# stays at the same path across Sparkle updates, so the loaded extension keeps
+# pointing at the current files; the guide asks for a reload after an update.
+# Its version is the app's.
 rm -rf "$CONTENTS/Resources/ChromeExtension"
 if command -v node >/dev/null 2>&1; then
     CHROME_EXTENSION_VERSION="$VERSION"

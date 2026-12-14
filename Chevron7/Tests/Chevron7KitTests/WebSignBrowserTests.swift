@@ -35,4 +35,17 @@ final class WebSignBrowserTests: XCTestCase {
         XCTAssertFalse(WebSignBrowser.chromium(.chrome).isApp(bundleIdentifier: "com.apple.Safari"))
         XCTAssertFalse(WebSignBrowser.safari.isApp(bundleIdentifier: nil))
     }
+
+    /// The host's rewrite, decoded the way the app decodes a request, names Edge.
+    func testARequestRewrittenByTheHostReachesTheAppAsEdge() throws {
+        let page = WebSignRequest(requestID: "1", filename: "a.pdf", content: "QQ==", payloadMimeType: "application/pdf",
+                                  signatureLevel: "PAdES_BASELINE_B", pageHost: "example.sk", browser: "safari")
+        let text = try XCTUnwrap(String(data: JSONEncoder().encode(page), encoding: .utf8))
+        let rewritten = ChromiumParentCheck.message(["kind": "sign", "request": text], naming: .edge)
+        let data = Data(try XCTUnwrap(rewritten["request"] as? String).utf8)
+        let request = try JSONDecoder().decode(WebSignRequest.self, from: data)
+        XCTAssertEqual(request.pageHost, "example.sk")
+        XCTAssertEqual(WebSignBrowser(fromChromiumHost: true, named: request.browser), .chromium(.edge))
+        XCTAssertEqual(WebSignBrowser(fromChromiumHost: false, named: request.browser), .safari)
+    }
 }

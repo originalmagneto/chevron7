@@ -466,7 +466,7 @@ struct ChromeGuideSheet: View {
                 Section("Čo uvidíte v prehliadači") {
                     Text("Rozšírenie funguje, len kým je Režim pre vývojárov zapnutý. Keď ho vypnete, prehliadač rozšírenie vypne. Na stránke rozšírení potom zostanú tlačidlá pre vývojárov a pri Chevron7 odkaz Skontrolovať zobrazenia. Niektoré prehliadače, napríklad Edge, môžu pri spustení upozorniť na rozšírenia v režime pre vývojárov.")
                         .foregroundStyle(.secondary)
-                    Text("Rozšírenie zostáva v aplikácii Chevron7 a aktualizuje sa s ňou. Novú verziu prehliadač načíta pri ďalšom spustení. Ak Chevron7 presuniete, kliknite na Obnoviť prepojenie a rozšírenie pridajte znova.")
+                    Text("Rozšírenie je súčasťou aplikácie, nová verzia teda príde s aktualizáciou Chevron7. Aby ju prehliadač použil, kliknite po aktualizácii na stránke rozšírení pri Chevron7 na ikonu obnovenia (šípka v kruhu). Ak Chevron7 presuniete, kliknite na Obnoviť prepojenie a rozšírenie pridajte znova.")
                         .foregroundStyle(.secondary)
                 }
             }
