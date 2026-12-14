@@ -84,6 +84,47 @@ final class ZakoSessionStore {
 
     var analysisWarning: String?
 
+    /// Asked before the pages of a document leave this Mac: the AI mode in Settings names
+    /// a server that is not this Mac (`remoteAIDestination`). The answer holds for this
+    /// document only; the next one asks again.
+    struct CloudConsentRequest: Equatable {
+        let host: String
+        let recallingReviewedPages: Bool
+    }
+    var cloudConsentRequest: CloudConsentRequest?
+    @ObservationIgnored private var cloudConsent: (recordID: UUID, host: String, allowed: Bool)?
+
+    /// The host that receives page images in the AI mode chosen in Settings, or nil when
+    /// detection stays on this Mac (built-in, disabled, or a model on this Mac's loopback).
+    static func remoteAIDestination(for settings: AppSettings) -> String? {
+        guard case .ready = aiVisionReadiness(for: settings) else { return nil }
+        let endpoint: String
+        switch settings.aiMode {
+        case .omlxLocal: endpoint = settings.omlxURL
+        case .ollamaLocal: endpoint = settings.ollamaURL
+        case .customAPIKey: endpoint = settings.openAICompatibleBaseURL
+        case .builtInOnDevice, .disabled: return nil
+        }
+        guard let host = URL(string: endpoint)?.host(percentEncoded: false)?.lowercased(), !host.isEmpty
+        else { return nil }
+        let octets = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        let loopbackIPv4 = octets.count == 4 && !octets.contains(nil) && octets.first == 127
+        let loopback = host == "localhost" || host.hasSuffix(".localhost")
+            || host == "::1" || host == "[::1]" || loopbackIPv4
+        return loopback ? nil : host
+    }
+
+    /// The person's answer to `cloudConsentRequest`, recorded at once (the alert's own
+    /// dismissal must not count as a second answer); detection then runs, without the
+    /// server when it was refused.
+    @discardableResult
+    func answerCloudConsent(allow: Bool) -> Task<Void, Never>? {
+        guard let request = cloudConsentRequest else { return nil }
+        cloudConsentRequest = nil
+        cloudConsent = (currentRecordID, request.host, allow)
+        return Task { await runAnalysis(recallingReviewedPages: request.recallingReviewedPages) }
+    }
+
     var identities: [SigningIdentityInfo] = []
     var selectedIdentityID: String?
     var includeQualifiedTimestamp = true
@@ -532,6 +573,22 @@ final class ZakoSessionStore {
         }
     }
 
+    /// A scan from an iPhone or iPad (Continuity Camera): it has no file of its own, so it
+    /// is kept as "Sken z iPhonu.pdf" in a temporary folder and opens like a chosen PDF.
+    func importScan(pdfData: Data) async {
+        guard let url = DroppedFileURL.temporaryFile(named: "Sken z iPhonu.pdf") else {
+            lastError = "Sken sa nepodarilo uložiť."
+            return
+        }
+        do {
+            try pdfData.write(to: url)
+        } catch {
+            lastError = "Sken sa nepodarilo uložiť: \(error.localizedDescription)"
+            return
+        }
+        await loadDocument(at: url)
+    }
+
     func loadDocument(at url: URL,
                       outputDirectory: URL? = nil,
                       sourceName: String? = nil) async {
@@ -572,6 +629,12 @@ final class ZakoSessionStore {
     func runAnalysis(recallingReviewedPages: Bool = false) async {
         guard let document else { return }
         let analysisRecordID = currentRecordID
+        let remoteHost = Self.remoteAIDestination(for: settings)
+        if let remoteHost, cloudConsent?.recordID != analysisRecordID || cloudConsent?.host != remoteHost {
+            cloudConsentRequest = CloudConsentRequest(host: remoteHost, recallingReviewedPages: recallingReviewedPages)
+            return
+        }
+        let sendsPagesAway = remoteHost != nil && cloudConsent?.allowed == true
         attestation.noSecurityElementsConfirmed = false
         isAnalyzing = true
         analysisProgressText = "Analyzujem stránky…"
@@ -610,6 +673,9 @@ final class ZakoSessionStore {
                 }
             }
             pipeline = DetectionPipeline(builtin: reporting, llmProvider: pipeline.llmProvider)
+        }
+        if remoteHost != nil, !sendsPagesAway {
+            pipeline = DetectionPipeline(builtin: pipeline.builtin, llmProvider: nil)
         }
         let detectionOutcome = await Task.detached(priority: .userInitiated) { [doc, pipeline] in
             await pipeline.detectWithStatus(in: doc.value, pageAnalyses: baseAnalysis.pageAnalyses)
@@ -2202,6 +2268,7 @@ func resetSession(keepingProfile: Bool) {
         document = nil
         documentData = nil
         analysis = .empty()
+        cloudConsentRequest = nil
         blankPagesWithConfirmedElements = []
         securityElements = []
         reviewedNonEmptyPages = []
