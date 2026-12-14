@@ -73,4 +73,14 @@ final class ContainerIntegrationTests: XCTestCase {
         XCTAssertTrue(text.detail.hasPrefix("Súbory .asice teraz otvára Podpisuj. "))
         XCTAssertFalse(ContainerDefaultApp.question(currentHandler: nil).detail.contains("teraz otvára"))
     }
+
+    func testADeclinedSwitchIsNoFailure() {
+        // What NSWorkspace returned on macOS 27.3 when a switch was refused.
+        let declined = NSError(domain: NSCocoaErrorDomain, code: 256, userInfo: [
+            NSUnderlyingErrorKey: NSError(domain: NSOSStatusErrorDomain, code: -128),
+        ])
+        XCTAssertTrue(ContainerDefaultApp.isCancellation(declined))
+        XCTAssertTrue(ContainerDefaultApp.isCancellation(CocoaError(.userCancelled)))
+        XCTAssertFalse(ContainerDefaultApp.isCancellation(CocoaError(.fileReadNoPermission)))
+    }
 }

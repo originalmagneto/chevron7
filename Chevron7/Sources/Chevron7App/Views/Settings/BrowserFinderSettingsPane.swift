@@ -207,6 +207,8 @@ struct BrowserFinderSettingsPane: View {
             do {
                 try await ContainerDefaultApp.makeDefault()
                 containerMessage = nil
+            } catch where ContainerDefaultApp.isCancellation(error) {
+                containerMessage = nil
             } catch {
                 containerMessage = "Predvolenú aplikáciu sa nepodarilo zmeniť: \(error.localizedDescription)"
             }

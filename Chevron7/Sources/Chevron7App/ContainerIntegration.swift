@@ -167,6 +167,16 @@ enum ContainerDefaultApp {
         return offeredVersion != version
     }
 
+    /// macOS answers a switch the person declined, or one it refuses to make for another app,
+    /// with userCanceledErr (-128) under NSCocoaErrorDomain 256 (seen on macOS 27.3). That is no
+    /// failure to report.
+    static func isCancellation(_ error: Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain, error.code == NSUserCancelledError { return true }
+        if error.domain == NSOSStatusErrorDomain, error.code == Int(userCanceledErr) { return true }
+        return (error.userInfo[NSUnderlyingErrorKey] as? Error).map(isCancellation) ?? false
+    }
+
     @MainActor
     static func makeDefault(bundle: Bundle = .main) async throws {
         for type in contentTypes() {
@@ -216,12 +226,12 @@ enum ContainerDefaultApp {
         guard response == .alertFirstButtonReturn else { return }
         do {
             try await makeDefault(bundle: bundle)
-        } catch {
+        } catch where !isCancellation(error) {
             let failure = NSAlert()
             failure.messageText = "Predvolenú aplikáciu sa nepodarilo zmeniť."
             failure.informativeText = error.localizedDescription
                 + " Skúste to v Nastaveniach, časť Prehliadač a Finder, alebo vo Finderi cez Informácie ▸ Otvoriť v aplikácii."
             _ = await failure.beginSheetModal(for: window)
-        }
+        } catch {}
     }
 }

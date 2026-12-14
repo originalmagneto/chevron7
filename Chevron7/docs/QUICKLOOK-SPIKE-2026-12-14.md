@@ -86,8 +86,13 @@ which is far larger, so this is a small addition. A target with only the ZIP rea
 - Thumbnails, `.sce`/`.asics`/`.p7m`, and a Developer ID signed and notarized build inside the
   real app bundle, including the first launch question and the registration after a Sparkle
   update. Only that build is proof for users (see the Safari extension findings).
-- `NSWorkspace.setDefaultApplication` for Podpisuj's `.asice` type. Chevron7 claims `.asice`
-  by extension, so it is listed in "Open With", but the switch has not run on this Mac.
+- The default-app switch made by Chevron7 itself. A command-line probe on macOS 27.3
+  (2026-12-14) found: setting `/Applications/Podpisuj.app` for both `.asice` types failed with
+  NSCocoaErrorDomain 256 over userCanceledErr (-128) and changed nothing; setting
+  `/Applications/Chevron7.app` returned no error, but it already was the handler. So a process
+  may not hand a type to another app, and whether Chevron7 may take it from Podpisuj is open
+  until a release build asks. The app treats -128 as declined, not failed, and its failure text
+  points to Finder's Get Info.
 - The spike left sandbox containers `app.slovensko.chevron7.qlspike.Preview` and
   `app.slovensko.chevron7.qlxspike.Preview` in `~/Library/Containers`; they hold nothing and
   can be removed by hand.
