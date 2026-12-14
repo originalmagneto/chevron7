@@ -33,7 +33,12 @@ public enum ProductIdentity {
     /// app bundles, pinned by the key in `WebExtension/chromium/key.json`. A Chrome
     /// Web Store or Edge Add-ons listing would add the ID the store assigns. An ID is no secret: Chrome
     /// derives it from a public key, and developer mode loads any manifest with it.
+    /// `ProductIdentityTests` checks that the first ID is the one `key.json` gives,
+    /// so the key swap for the store (see `docs/RELEASING.md`) changes both or fails.
     public static let chromiumExtensionIDs = ["cgiicmpglpgfkfajfgekfmojomkaajch"]
+    /// The extension's Chrome Web Store page, nil until the owner publishes it.
+    /// Settings offers it first and keeps the manual steps as the other way.
+    public static let chromeWebStoreURL: String? = nil
     public static let urlScheme = "chevron7"
     public static let installedAppURL = URL(fileURLWithPath: "/Applications/Chevron7.app", isDirectory: true)
 

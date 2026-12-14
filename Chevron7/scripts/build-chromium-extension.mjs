@@ -5,14 +5,15 @@
 // Assembles the Chromium build of the Chevron7 extension from the Safari
 // sources in WebExtension/dist, which it never changes.
 //
-//   node scripts/build-chromium-extension.mjs [--dev] [--out DIR] [--version X.Y.Z]
+//   node scripts/build-chromium-extension.mjs [--dev | --store] [--out DIR] [--version X.Y.Z]
 //
 // Output (default .build/chromium-extension) is an unpacked extension for
 // chrome://extensions > Load unpacked, or for Chrome for Testing's
 // --load-extension. build_app.sh puts it in Contents/Resources/ChromeExtension.
 // Every build carries the key in WebExtension/chromium/key.json, which fixes the
 // extension ID the native messaging host admits. --dev adds the 127.0.0.1 origin
-// the status check page uses; never ship a --dev build.
+// the status check page uses; never ship a --dev build. --store leaves the key
+// out for an upload to the Chrome Web Store, which keeps the item's key itself.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -24,6 +25,8 @@ const overlay = path.join(packageRoot, "WebExtension", "chromium");
 
 const args = process.argv.slice(2);
 const dev = args.includes("--dev");
+const store = args.includes("--store");
+if (dev && store) throw new Error("--dev and --store exclude each other");
 const valueOf = (flag) => {
   const index = args.indexOf(flag);
   return index >= 0 ? args[index + 1] : undefined;
@@ -68,7 +71,7 @@ if (isolated.length !== 1 || !isolated[0].js.includes("content.js")) {
 }
 isolated[0].js = ["compat.js", ...isolated[0].js];
 
-manifest.key = JSON.parse(fs.readFileSync(path.join(overlay, "key.json"), "utf8")).key;
+if (!store) manifest.key = JSON.parse(fs.readFileSync(path.join(overlay, "key.json"), "utf8")).key;
 
 if (dev) {
   const devOverlay = JSON.parse(fs.readFileSync(path.join(overlay, "dev-overlay.json"), "utf8"));
@@ -78,4 +81,4 @@ if (dev) {
 }
 
 fs.writeFileSync(path.join(out, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-console.log(`Chromium extension${dev ? " (dev)" : ""}: ${out}`);
+console.log(`Chromium extension${dev ? " (dev)" : store ? " (store, no key)" : ""}: ${out}`);

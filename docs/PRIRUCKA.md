@@ -128,6 +128,7 @@ Rovnaké podpisovanie funguje aj v prehliadačoch postavených na Chromiu. Rozš
 | Režim pre vývojárov | Rozšírenie funguje, len kým je zapnutý. Keď ho vypnete, prehliadač rozšírenie vypne. Na stránke rozšírení potom zostanú tlačidlá pre vývojárov a pri Chevron7 odkaz **Skontrolovať zobrazenia**. |
 | Okno podpisu | Otvorí sa nad oknom prehliadača, z ktorého požiadavka prišla, a v hlavičke ukáže jeho názov, napríklad „rozšírenie Edge“. Po podpise sa vrátite do toho prehliadača. |
 | Bezpečnosť | Prepojenie spustí iba podpísaný Chrome, Edge, Brave, Arc alebo Vivaldi. Iný program cez neho o podpis nepožiada. Každý podpis aj tak potvrdzujete v okne Chevron7. |
+| Dve kópie | Ak máte Chevron7 z Internetového obchodu Chrome aj pridaný ručne, nechajte si iba jeden a druhý na stránke rozšírení odstráňte. Na stránke podpisuje vždy len jeden z nich, druhý ostane nečinný. |
 | Aktualizácie | Rozšírenie je súčasťou aplikácie, nová verzia teda príde s aktualizáciou Chevron7. Aby ju prehliadač použil, kliknite po aktualizácii na stránke rozšírení pri Chevron7 na ikonu obnovenia (šípka v kruhu). Ak Chevron7 presuniete, kliknite na **Obnoviť prepojenie** a rozšírenie pridajte znova. |
 
 ### Keď podpisovanie zo Safari nejde

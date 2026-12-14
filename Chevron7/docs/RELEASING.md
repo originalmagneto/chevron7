@@ -49,6 +49,14 @@ Missing library validation entitlements do not fail notarization; they fail at r
 
 When Apple refuses a submission, `notarize-release.sh` prints the notary log, which names every rejected file and the reason.
 
+## Chrome extension key
+
+The app bundles the unpacked Chrome extension with the public key in `WebExtension/chromium/key.json`, which fixes its ID; the host manifest admits only `ProductIdentity.chromiumExtensionIDs`. Until the Chrome Web Store item exists that key is an interim one. Once the owner has uploaded the first, unpublished build (made with `node scripts/build-chromium-extension.mjs --store --version X.Y.Z`, which leaves the key out, then zipped from inside the output folder), the swap is one step in one commit:
+
+1. In the store's developer dashboard, copy the item's public key (Package, View public key) without the PEM header and footer lines into `key` in `key.json`, and put the item ID the dashboard shows first in `ProductIdentity.chromiumExtensionIDs`.
+
+`ProductIdentityTests.testTheChromeExtensionKeyGivesTheAdmittedID` fails if the two disagree, and `package-release.sh` checks the bundled manifest against the same ID. The bundled copy and the store copy then share one ID and one `allowed_origins` entry, so Chrome holds only one of them. Do the swap before a release ships the extension if possible: a copy loaded unpacked under the interim ID stops being admitted, and the person has to remove it and load the folder again. Once the item is public, set `ProductIdentity.chromeWebStoreURL` so Settings offers the store first. Whether the store accepts an upload that still carries `key` was not checked; `--store` avoids the question.
+
 ## Releases from GitHub Actions
 
 `.github/workflows/release.yml` signs and notarizes the app and the DMG when all five Actions secrets below are set, signs ad hoc with a warning when none is set, and fails when only some are set:

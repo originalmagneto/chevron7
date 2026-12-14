@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import AppKit
+import Chevron7Identity
 import Chevron7Kit
 import Chevron7WebBridge
 
@@ -65,6 +66,11 @@ enum ChromiumIntegration {
 
     static var extensionFolder: URL? {
         Bundle.main.resourceURL?.appendingPathComponent("ChromeExtension", isDirectory: true)
+    }
+
+    /// The Chrome Web Store page once the extension is published there.
+    static var storeURL: URL? {
+        ProductIdentity.chromeWebStoreURL.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
     }
 
     static var hasHost: Bool { FileManager.default.isExecutableFile(atPath: hostExecutable.path) }

@@ -48,13 +48,15 @@ host_id="$(codesign -dv "$browser_host" 2>&1 | sed -n 's/^Identifier=//p')"
 [[ "$host_id" == "chevron7-browser-host" ]] || { echo "Unexpected Chromium host identifier: $host_id" >&2; exit 1; }
 chrome_extension="$app/Contents/Resources/ChromeExtension"
 [[ -f "$chrome_extension/manifest.json" ]] || { echo "Missing Chrome extension in $app" >&2; exit 1; }
-/usr/bin/python3 -I - "$chrome_extension/manifest.json" "$version" <<'CHROMECHECK' || exit 1
+expected_extension_id="$(sed -n 's/.*chromiumExtensionIDs = \["\([a-p]\{32\}\)".*/\1/p' Sources/Chevron7Identity/ProductIdentity.swift)"
+[[ -n "$expected_extension_id" ]] || { echo "No Chrome extension ID in ProductIdentity.swift" >&2; exit 1; }
+/usr/bin/python3 -I - "$chrome_extension/manifest.json" "$version" "$expected_extension_id" <<'CHROMECHECK' || exit 1
 import base64, hashlib, json, sys
 manifest = json.load(open(sys.argv[1]))
 digest = hashlib.sha256(base64.b64decode(manifest.get("key", ""))).hexdigest()[:32]
 extension_id = "".join(chr(ord("a") + int(c, 16)) for c in digest)
 problems = []
-if extension_id != "cgiicmpglpgfkfajfgekfmojomkaajch":
+if extension_id != sys.argv[3]:
     problems.append(f"extension ID {extension_id}")
 if manifest.get("version") != sys.argv[2]:
     problems.append(f"version {manifest.get('version')}")

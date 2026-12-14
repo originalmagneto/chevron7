@@ -19,6 +19,14 @@
 //    a reply that does not fit arrives as numbered chunks, joined here. A signed
 //    result is consumed in the app when it is read, so it cannot be asked for again.
 //
+// 4. Two copies of Chevron7 can run in one profile, for instance one from the
+//    Chrome Web Store and one loaded unpacked from an older app before both
+//    shared the store's key. The page-world scripts already leave window.ditec to
+//    the first copy, but every copy's content script would relay the same
+//    request, so the app would get it twice. In a page, the first live copy
+//    claims the relay; a later copy marks its content script as already running,
+//    so content.js leaves at once.
+//
 // The facade carries only what the shared scripts use. It never repeats a
 // request: background.js alone decides that, and only for status.
 (() => {
@@ -26,6 +34,25 @@
   if (!api || !api.runtime) return;
 
   const NATIVE_HOST = "app.slovensko.chevron7.chromium";
+
+  // Only in a content script: the worker has no window and the popup is an
+  // extension page. Events cross the isolated worlds of different extensions,
+  // and a cancelled event reads as cancelled in every world, so the probe needs
+  // no shared object. A copy whose extension was reloaded or removed no longer
+  // has a runtime id and stops answering, so a fresh copy can take over.
+  const RELAY_PROBE = "chevron7-relay-probe";
+  if (typeof window !== "undefined" && typeof location !== "undefined"
+      && location.protocol !== "chrome-extension:" && !globalThis.__chevron7ContentScript) {
+    const taken = !window.dispatchEvent(new CustomEvent(RELAY_PROBE, { cancelable: true }));
+    if (taken) {
+      globalThis.__chevron7ContentScript = true;
+      console.info("[Chevron7] na stránke už beží iná kópia rozšírenia Chevron7, táto ostáva nečinná");
+    } else {
+      window.addEventListener(RELAY_PROBE, (event) => {
+        if (api.runtime && api.runtime.id) event.preventDefault();
+      });
+    }
+  }
 
   function adaptListener(listener) {
     return (message, sender, sendResponse) => {

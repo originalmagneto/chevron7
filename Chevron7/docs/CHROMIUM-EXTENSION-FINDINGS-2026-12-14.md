@@ -153,6 +153,9 @@ Built on `claude/chrome-extension` from 1.26.0.
 - **Bundle.** `build_app.sh` copies the host to `Contents/Helpers/chevron7-browser-host` and builds the extension into `Contents/Resources/ChromeExtension` with the app's version and the key in `WebExtension/chromium/key.json`, which every build carries, so the ID is always `cgiicmpglpgfkfajfgekfmojomkaajch`. A release build fails without the host or Node. `sign-release.sh` signs the host with its identifier. `package-release.sh` checks the identifier, the extension ID derived from the key, the version and the absence of the developer origin. The release workflow sets up Node 22.
 - **Settings.** Prehliadač a Finder has a "Chrome a ďalšie prehliadače" section: status per browser, Install/Refresh and Remove for the host manifest (nothing is written without a click), and a guide with Reveal in Finder and Copy path. The guide offers dragging the folder from Finder onto the extensions page or ⌘⇧G with the copied path, on the expectation that the open panel behind Load unpacked shows `Chevron7.app` as a single file. Neither the panel nor these two routes were tried. After an app update the guide asks for a reload on the extension card instead of promising that Chrome rereads the folder.
 
+- **Store compatibility (owner's decision 2026-12-14: a store listing follows).** The bundled key is interim; replacing it with the store item's public key is one step (`docs/RELEASING.md`, Chrome extension key), after which both copies share one ID. `ProductIdentity.chromeWebStoreURL` switches Settings to offer the store first. `--store` builds the upload without the key.
+- **Two copies in one profile.** Until the swap, a store copy and an unpacked copy have different IDs and both inject. The page-world scripts already leave `window.ditec` to the first copy, but each content script relayed the same request, so the app got it twice. `compat.js` now runs a cancelable `chevron7-relay-probe` event at document_start: the first live copy claims the relay and later copies keep their content script idle. A copy whose extension was reloaded or removed has no runtime id and stops claiming.
+
 ### Checked on this Mac (Google Chrome 158.0.8127.108, temporary profiles only)
 
 - A debug host started from a shell refuses with exit 3 and logs `com.apple.zsh, team none`.
@@ -160,6 +163,8 @@ Built on `claude/chrome-extension` from 1.26.0.
 - Loading the extension gave ID `cgiicmpglpgfkfajfgekfmojomkaajch` with no warnings. Chrome wrote nothing into the extension folder (checksums before and after), so a folder inside the signed bundle stays intact.
 - With Developer mode on, chrome://extensions shows Load unpacked, Pack extension and Update, and the Chevron7 card shows its ID and "Inspect views: service worker". No banner or bubble about developer-mode extensions appeared in that session. Slovak labels (Chrome with `-AppleLanguages (sk)`): "Režim pre vývojárov", "Načítať rozbalené", "Skontrolovať zobrazenia".
 - The developer mode setting survived a restart of the same profile (`extensions.ui.developer_mode` in Secure Preferences).
+
+- Two copies (one keyed, one with another ID) loaded in a temporary profile and a test page on 127.0.0.1: one request got one reply with the probe, two replies with the previous `compat.js`.
 
 ### Not checked
 
