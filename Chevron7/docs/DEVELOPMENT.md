@@ -12,7 +12,7 @@ Building, testing and releasing Chevron7 from source. The user-facing overview i
 
 ## Build and install
 
-The signing engine (the Java fork of Autogram with DSS, machine protocol v1/v2 and the Finder Quick Action runner) lives in `engine/` and is built once, before the app:
+The signing engine (the Java fork of Autogram with DSS, machine protocol v1/v2 and the former Finder Quick Action runner, which the Quick Action no longer calls) lives in `engine/` and is built once, before the app:
 
 ```bash
 cd Chevron7
@@ -20,7 +20,7 @@ scripts/build-engine.sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./build_app.sh --release install
 ```
 
-`build-engine.sh` builds `autogram.jar` and its dependencies with Maven, creates the jlink runtime, compiles the `AutogramCLI-arm64` launcher and the `AutogramQuickActionRunner-arm64` runner and checks the engine through `CAPABILITIES` (output `.build/engine/Contents`). `build_app.sh` bundles all of it into `Contents/{Helpers,app,runtime}`. Without the engine the app still runs, but signing falls back to Keychain or DEMO and the Finder Quick Action cannot sign. `install` puts the app at `/Applications/Chevron7.app`.
+`build-engine.sh` builds `autogram.jar` and its dependencies with Maven, creates the jlink runtime, compiles the `AutogramCLI-arm64` launcher and the `AutogramQuickActionRunner-arm64` runner and checks the engine through `CAPABILITIES` (output `.build/engine/Contents`). `build_app.sh` bundles all of it into `Contents/{Helpers,app,runtime}`. Without the engine the app still runs, but signing falls back to Keychain or DEMO. `install` puts the app at `/Applications/Chevron7.app`.
 
 ### Safari extension on a local build
 

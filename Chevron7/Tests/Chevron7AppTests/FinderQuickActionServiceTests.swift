@@ -141,4 +141,126 @@ final class FinderQuickActionServiceTests: XCTestCase {
     func testHiddenWithoutAModernEntry() {
         XCTAssertEqual(FinderQuickActionService.visibility(workflowInstalled: true, statuses: [:]), .hiddenInFinder)
     }
+    // MARK: - The rename to "Podpísať v Chevron7"
+
+    private let previousKey = "(null) - Podpísať s QES + QTS (Chevron7) - runWorkflowAsService"
+
+    func testAChoiceMadeUnderThePreviousTitleMovesToTheNewOne() {
+        let hidden: [String: Any] = [previousKey: ["presentation_modes": [
+            "ContextMenu": 0, "FinderPreview": 0, "ServicesMenu": 1, "TouchBar": 0
+        ]]]
+
+        let statuses = FinderQuickActionService.servicesStatus(updating: hidden)
+
+        XCTAssertEqual(modes(statuses, chevron7Key)?["ContextMenu"], 0)
+        XCTAssertNil(statuses[previousKey], "Finder would list a title no workflow carries any more")
+    }
+
+    func testAPreviousEntryWithoutAChoiceLeavesTheNewDefault() {
+        let old: [String: Any] = [previousKey: ["enabled_context_menu": 1]]
+
+        let statuses = FinderQuickActionService.servicesStatus(updating: old)
+
+        XCTAssertEqual(modes(statuses, chevron7Key)?["ContextMenu"], 1)
+        XCTAssertNil(statuses[previousKey])
+    }
+
+    func testTheInstalledWorkflowCarriesTheMenuTitle() throws {
+        let plist = repositoryRoot.appendingPathComponent(
+            "Assets/Chevron7 Finder Quick Action.workflow/Contents/Info.plist")
+        let root = try XCTUnwrap(NSDictionary(contentsOf: plist))
+        let services = try XCTUnwrap(root["NSServices"] as? [[String: Any]])
+        let item = try XCTUnwrap(services.first?["NSMenuItem"] as? [String: String])
+        XCTAssertEqual(item["default"], FinderQuickActionService.menuTitle)
+    }
+
+    // MARK: - "Overiť podpisy v Chevron7"
+
+    func testTheServiceReadsTheFilesFinderSends() {
+        let pasteboard = NSPasteboard(name: .init("chevron7-services-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let files = [URL(fileURLWithPath: "/tmp/a.pdf"), URL(fileURLWithPath: "/tmp/b.asice")]
+        pasteboard.clearContents()
+        pasteboard.writeObjects(files as [NSURL])
+
+        XCTAssertEqual(FinderServicesProvider.fileURLs(on: pasteboard), files)
+    }
+
+    @MainActor
+    func testTheAppAnswersTheMessageItsInfoPlistDeclares() throws {
+        let script = try String(contentsOf: repositoryRoot.appendingPathComponent("build_app.sh"), encoding: .utf8)
+        XCTAssertTrue(script.contains("<string>verifySignatures</string>"))
+        XCTAssertTrue(script.contains("<string>Overiť podpisy v Chevron7</string>"))
+        XCTAssertTrue(FinderServicesProvider.shared.responds(to: NSSelectorFromString("verifySignatures:userData:error:")))
+    }
+
+    // MARK: - The Quick Action script
+
+    private var repositoryRoot: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    }
+
+    /// Runs the workflow's script with `open` and the alert replaced by files it writes.
+    private func runQuickAction(_ arguments: [String]) throws -> (opened: [String], alerts: [String], status: Int32) {
+        let openLog = services.appendingPathComponent("open.log")
+        let alertLog = services.appendingPathComponent("alerts.log")
+        let stub = services.appendingPathComponent("open-stub.sh")
+        try Data("#!/bin/bash\nprintf '%s\\n' \"$@\" >> '\(openLog.path)'\n".utf8).write(to: stub)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+
+        let process = Process()
+        process.executableURL = repositoryRoot.appendingPathComponent(
+            "Assets/Chevron7 Finder Quick Action.workflow/Contents/Resources/chevron7-quick-action.sh")
+        process.arguments = arguments
+        process.environment = [
+            "PATH": "/usr/bin:/bin",
+            "CHEVRON7_OPEN": stub.path,
+            "CHEVRON7_QUICK_ACTION_ALERTS": alertLog.path
+        ]
+        try process.run()
+        process.waitUntilExit()
+        func lines(_ url: URL) -> [String] {
+            ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        }
+        return (lines(openLog), lines(alertLog), process.terminationStatus)
+    }
+
+    private func makeFile(_ relativePath: String) throws -> String {
+        let url = services.appendingPathComponent(relativePath)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("%PDF-1.7\n".utf8).write(to: url)
+        return url.path
+    }
+
+    func testSelectedPDFsOpenInChevron7InOneEvent() throws {
+        let first = try makeFile("Zmluva.pdf")
+        let second = try makeFile("Príloha.PDF")
+        let note = try makeFile("poznamka.txt")
+
+        let run = try runQuickAction([first, note, second])
+
+        XCTAssertEqual(run.status, 0)
+        XCTAssertEqual(run.opened, ["-b", "app.slovensko.chevron7", first, second])
+        XCTAssertEqual(run.alerts, [])
+    }
+
+    func testAFolderContributesItsPDFs() throws {
+        let inside = try makeFile("Spis/Podanie.pdf")
+        let nested = try makeFile("Spis/Prílohy/Splnomocnenie.pdf")
+        _ = try makeFile("Spis/scan.jpg")
+
+        let run = try runQuickAction([services.appendingPathComponent("Spis").path])
+
+        XCTAssertEqual(run.opened.first, "-b")
+        XCTAssertEqual(Set(run.opened.dropFirst(2)), [inside, nested])
+    }
+
+    func testASelectionWithoutPDFsOpensNothingAndSaysSo() throws {
+        let run = try runQuickAction([try makeFile("poznamka.txt")])
+
+        XCTAssertEqual(run.status, 0)
+        XCTAssertEqual(run.opened, [])
+        XCTAssertEqual(run.alerts, ["Vo výbere sa nenašlo žiadne PDF."])
+    }
 }

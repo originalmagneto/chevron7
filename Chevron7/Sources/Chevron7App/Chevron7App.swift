@@ -320,6 +320,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Set before anything slow: a Services request that launched the app waits for it.
+        NSApp.servicesProvider = FinderServicesProvider.shared
         FinderQuickActionService.installQuickAction()
         // The listener connects to the agent, so the agent is registered first.
         WebBridgeAgentService.retireAbandonedAgents()
@@ -331,12 +333,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Finder's "Open With", a double click or a drop on the Dock icon: the
     /// documents open in the signing section of the main window.
     func application(_ application: NSApplication, open urls: [URL]) {
-        MainActor.assumeIsolated {
-            guard !ExternalDocumentOpen.acceptedURLs(urls).isEmpty else { return }
-            Self.becomeRegularApp()
-            Self.openMainWindowIfNeeded(bringToFront: true)
-            Self.onOpenURLs?(urls)
-        }
+        MainActor.assumeIsolated { Self.openFromFinder(urls) }
+    }
+
+    /// Finder's open events and its "Overiť podpisy v Chevron7" service.
+    @MainActor static func openFromFinder(_ urls: [URL]) {
+        guard !ExternalDocumentOpen.acceptedURLs(urls).isEmpty else { return }
+        becomeRegularApp()
+        openMainWindowIfNeeded(bringToFront: true)
+        onOpenURLs?(urls)
     }
 
     /// Set by the app model: where documents opened from Finder go.

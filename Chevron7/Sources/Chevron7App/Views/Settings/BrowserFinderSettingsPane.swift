@@ -69,7 +69,7 @@ struct BrowserFinderSettingsPane: View {
             } header: {
                 Label("Finder", systemImage: "folder")
             } footer: {
-                Text("Podpíše označené PDF priamo z Findera (PAdES s kvalifikovanou časovou pečiatkou) bez otvorenia hlavného okna.")
+                Text("Otvorí označené PDF v Chevron7: jedno na kontrolu, viac ako dávku, s vašimi nastaveniami podpisu. Podpisy overíte cez Služby ▸ Overiť podpisy v Chevron7.")
             }
 
             if showAdvanced || folderActive || retentionActive {
@@ -294,7 +294,7 @@ struct FinderGuideSheet: View {
         "Vo Findere otvorte Quick Actions → Customize… a zaškrtnite \(FinderQuickActionService.menuTitle).",
         "Označte jeden alebo viac PDF súborov.",
         "Kliknite pravým tlačidlom a zvoľte Quick Actions → \(FinderQuickActionService.menuTitle).",
-        "Chevron7 vyberie dostupný podpisový certifikát, mandátny uprednostní. PIN alebo BOK zadáte iba počas podpisu.",
+        "Chevron7 otvorí PDF v časti Podpisovanie. Skontrolujte ich a podpíšte; PIN alebo BOK zadáte iba počas podpisu.",
     ]
 
     var body: some View {

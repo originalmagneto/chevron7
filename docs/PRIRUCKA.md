@@ -78,11 +78,11 @@ Bez čítačky podpíšete dokument občianskym preukazom s NFC a iPhonom. Tlač
 | Formát a pečiatka | Rovnaké voľby ako pri karte: podpis v PDF alebo kontajner ASiC-E. Zapnutú časovú pečiatku pridá služba mobilu, nie autorita z Nastavení. |
 | Vizuálny podpis | Vpáli sa do PDF lokálne ešte pred odoslaním. |
 | Zaručená konverzia | Vyžaduje mandátny certifikát, ktorý mobil nemá. Podpis z mobilu bez neho aplikácia odmietne, nič neuloží a evidenciu nezmení. ZaKo mobilom je dostupná len v skúšobnom režime EZZK. |
-| Hranice | Mobil číta len občiansky preukaz, nie kartu SAK. Rýchla akcia vo Finderi podpisuje len kartou. |
+| Hranice | Mobil číta len občiansky preukaz, nie kartu SAK. |
 
 ### Rýchla akcia vo Finderi
 
-Označte PDF vo Finderi a v kontextovej ponuke zvoľte **Rýchle akcie ▸ Podpísať s QES + QTS (Chevron7)**. Výber karty, certifikátu a PIN alebo BOK sa zobrazí bez otvorenia hlavného okna a podpísané PDF sa uloží vedľa pôvodného. Ak rýchlu akciu vo Finderi nevidíte, **Nastavenia ▸ Prehliadač a Finder** ukážu, či ju Finder zobrazuje, a cez **Ako aktivovať vo Findere…** vás prevedú zapnutím.
+Označte vo Finderi jedno alebo viac PDF, prípadne priečinok, a v kontextovej ponuke zvoľte **Rýchle akcie ▸ Podpísať v Chevron7**. Chevron7 ich otvorí v časti Podpisovanie: jedno PDF na kontrolu, viac PDF ako dávku. Platia vaše zapamätané nastavenia a podpísať môžete kartou aj mobilom, rovnako ako pri otvorení súboru v aplikácii. Podpisy v PDF alebo kontajneri ASiC-E overíte cez **Služby ▸ Overiť podpisy v Chevron7** v tej istej ponuke. Ak rýchlu akciu vo Finderi nevidíte, **Nastavenia ▸ Prehliadač a Finder** ukážu, či ju Finder zobrazuje, a cez **Ako aktivovať vo Findere…** vás prevedú zapnutím.
 
 ## Podpisovanie na štátnych weboch
 
