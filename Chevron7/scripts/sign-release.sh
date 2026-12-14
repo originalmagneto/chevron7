@@ -88,6 +88,9 @@ while IFS= read -r -d '' file_path; do
             sign --entitlements "$config/Chevron7PKCS11Helper.entitlements" "$file_path" ;;
         "$app/Contents/Helpers/chevron7")
             sign --identifier chevron7 "$file_path" ;;
+        "$app/Contents/Helpers/chevron7-browser-host")
+            # The agent and the app admit the Chromium host by this identifier.
+            sign --identifier chevron7-browser-host "$file_path" ;;
         "$app/Contents/Helpers/chevron7-webbridge-agent")
             # The app and the extension check the agent by this identifier.
             sign --identifier chevron7-webbridge-agent "$file_path" ;;

@@ -17,6 +17,8 @@ final class ProductIdentityTests: XCTestCase {
         XCTAssertEqual(ProductIdentity.webBridgeServiceName, "app.slovensko.chevron7.webbridge")
         XCTAssertEqual(ProductIdentity.webBridgeAgentIdentifier, "chevron7-webbridge-agent")
         XCTAssertEqual(ProductIdentity.webBridgeProbeIdentifier, "webbridge-probe")
+        XCTAssertEqual(ProductIdentity.browserHostIdentifier, "chevron7-browser-host")
+        XCTAssertEqual(ProductIdentity.chromiumNativeHostName, "app.slovensko.chevron7.chromium")
         XCTAssertEqual(ProductIdentity.urlScheme, "chevron7")
         XCTAssertEqual(ProductIdentity.installedAppURL.path, "/Applications/Chevron7.app")
     }

@@ -22,6 +22,18 @@ public enum ProductIdentity {
     /// Code signing identifier of the `webbridge-probe` developer tool.
     public static let webBridgeProbeIdentifier = "webbridge-probe"
     public static let integrationIdentifier = "chevron7"
+    /// Code signing identifier of the Chromium native messaging host
+    /// (`Contents/Helpers/chevron7-browser-host`). Spike, not shipped.
+    public static let browserHostIdentifier = "chevron7-browser-host"
+    /// Native messaging host name Chrome, Edge, Brave and Arc look up. Chromium
+    /// allows only lowercase letters, digits, dots and underscores, so the Safari
+    /// extension's bundle identifier cannot be reused.
+    public static let chromiumNativeHostName = "app.slovensko.chevron7.chromium"
+    /// Chromium extension IDs the native host answers. Only the spike's developer
+    /// key (`WebExtension/chromium/dev-overlay.json`) for now; a Chrome Web Store or
+    /// Edge Add-ons listing adds the ID the store assigns. An ID is no secret: Chrome
+    /// derives it from a public key, and developer mode loads any manifest with it.
+    public static let chromiumExtensionIDs = ["cgiicmpglpgfkfajfgekfmojomkaajch"]
     public static let urlScheme = "chevron7"
     public static let installedAppURL = URL(fileURLWithPath: "/Applications/Chevron7.app", isDirectory: true)
 
