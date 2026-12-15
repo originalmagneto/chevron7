@@ -222,7 +222,7 @@ The texts follow what the app's Settings and the website's privacy section alrea
 | --- | --- | --- | --- |
 | Extension icons in the package | Yes | 16, 32, 48, 128 PNG | Present: `WebExtension/dist/icons/` |
 | Store icon | Yes | 128x128 PNG, artwork 96x96 with 16 px transparent padding, no heavy shadow or drawn border | Made: `docs/chrome-web-store/store-icon-128.png`, from the app icon (`Assets/AppIcon.iconset/icon_512x512@2x.png`) scaled to 96x96 and centred |
-| Screenshots | At least 1, up to 5 | 1280x800 or 640x400, square corners, full bleed. The store shows them at 640x400, so text must stay readable | **2 of 3 made**: `docs/chrome-web-store/screenshot-1-popup-1280x800.png` and `screenshot-2-confirmation-1280x800.png`. Shot 2 must be retaken with a build that names Chrome (see below) |
+| Screenshots | At least 1, up to 5 | 1280x800 or 640x400, square corners, full bleed. The store shows them at 640x400, so text must stay readable | **2 of 3 made**: `docs/chrome-web-store/screenshot-1-popup-1280x800.png` and `screenshot-2-confirmation-1280x800.png`. Shot 2 retaken 2026-12-15 with the released 1.27.0, where the panel names Chrome |
 | Small promo tile | Optional; items without it are ranked after items with it | 440x280 PNG or JPEG, little or no text, fills the area, readable at half size | Made: `docs/chrome-web-store/small-promo-tile-440x280.png`, app icon on a dark field |
 | Marquee promo tile | Optional; needed only to be featured | 1400x560 PNG or JPEG | Not made |
 | YouTube video | Optional | Link | Not made |
@@ -245,14 +245,15 @@ How shot 1 was made (2026-12-14):
 
 ![Chevron7 confirmation panel for a request from Chrome](chrome-web-store/screenshot-2-confirmation-1280x800.png)
 
-How shot 2 was made (2026-12-14):
+How shot 2 was made (retaken 2026-12-15):
 
-- The owner signed the probe host as `webbridge-probe` with the Developer ID identity. The Chrome for Testing profile above held a `NativeMessagingHosts` manifest pointing at it. The installed Chevron7 1.25.0 answered `status` through it, then raised its panel for one `sign` request (`splnomocnenie-vzor.pdf`, a synthetic one-page PDF, XAdES BASELINE B in ASiC-E).
-- The panel was captured alone (`screencapture -l`), scaled to half and centred on a 1280x800 field in the test page's background colour. It is not composited over the Chrome window: 1.25.0 looks only for Safari's window, so for Chrome it opened on the screen under the mouse. This branch centres it over the Chrome window, so the retake can show both together.
-- The card row shows only "Občiansky preukaz (eID klient)", so there was no certificate name to blur.
-- The request was not cancelled from this session: someone at the Mac pressed Podpísať and entered the PIN in the eID client, so a real signature over the synthetic PDF went back to the test page. The page kept only whether the reply was `ok`; the signed container stayed in the page's memory and was discarded when the browser quit.
-
-**Retake before listing.** In 1.25.0 the panel labels the source "rozšírenie Safari" for a request that came from Chrome. This branch makes the app decide the browser from the connecting process's code signature, so a request through `chevron7-browser-host` shows "rozšírenie Chrome" (see the findings note, section 2). Retake shot 2 with a Developer ID build that contains this change and the host, signed under its own identifier: a host signed as `webbridge-probe` still shows as Safari.
+- Released Chevron7 1.27.0 from `/Applications`, with its Developer ID host `chevron7-browser-host`. The host logged its parent as `com.google.Chrome`, team `EQHXZ8M8AV`, and the app answered `status` with 1.27.0.
+- Branded Google Chrome with a temporary profile (the owner's own profile was not touched). The extension came from `Chevron7.app/Contents/Resources/ChromeExtension` and loaded with the store ID `pkfefeodmhkepdibpjncbgndiacbhgob`. The capture copy added one content-script match, `http://podpis.example.test/*`, because the released manifest runs only on real portal hosts; everything else, the key included, is the bundled file. Chrome for Testing was not used: the Developer ID host admits only browsers with a team.
+- The profile's `NativeMessagingHosts` manifest pointed at `/Applications/Chevron7.app/Contents/Helpers/chevron7-browser-host` with `allowed_origins` for the store ID. It was deleted with the profile afterwards.
+- The page is the same synthetic "Ukážkový portál" at `podpis.example.test`, mapped to `127.0.0.1`. One `sign` request carried `splnomocnenie-vzor.pdf`, a synthetic one-page PDF, at XAdES BASELINE B in ASiC-E.
+- The panel opened centred over the Chrome window and its header reads "Podpísať dokument zo stránky" with "podpis.example.test · rozšírenie Chrome". The region of the Chrome window was captured with `screencapture -R` at 2560x1600, the two certificate holder names were pixelated and blurred, the rounded corners filled, and the image scaled to 1280x800 PNG without alpha.
+- The request was cancelled with Zrušiť; the page got "Podpisovanie ste zrušili." and nothing was signed.
+- Visible caveats: Chrome's warning bar about an unsupported command-line flag (from `--enable-unsafe-extension-debugging`, needed to load the extension in a temporary profile) shows at both edges behind the panel, and the panel is in the Mac's light appearance while the test Chrome was forced dark.
 
 ## 5. Extension ID plan
 
@@ -282,7 +283,7 @@ How shot 2 was made (2026-12-14):
   - **Public.** All three go through the same review, and a reviewed submission can be held back for up to 30 days with deferred publishing.
 - [ ] Decide on regions (all, or Slovakia only).
 - [ ] Approve any further use of the Developer ID identity on this Mac. Signing the host for tests needs the owner's OK each time.
-- [ ] Retake the confirmation panel screenshot (section 4, shot 2) with a Developer ID build of this branch, where the panel names Chrome.
+- [x] Retake the confirmation panel screenshot (section 4, shot 2) with a Developer ID build where the panel names Chrome (1.27.0, 2026-12-15).
 
 Blockers before the listing may go live, not only before submitting:
 
