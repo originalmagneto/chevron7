@@ -58,6 +58,10 @@ fs.writeFileSync(path.join(out, "popup.html"),
 
 const manifest = JSON.parse(fs.readFileSync(path.join(dist, "manifest.json"), "utf8"));
 if (version) manifest.version = version;
+// The Chrome Web Store shows this as the summary. Safari keeps its own text.
+const description = fs.readFileSync(path.join(overlay, "description.txt"), "utf8").trim();
+if (description.length === 0 || description.length > 132) throw new Error(`description.txt must be 1 to 132 characters, is ${description.length}`);
+manifest.description = description;
 // world: "MAIN" content scripts need Chrome 111.
 manifest.minimum_chrome_version = "111";
 manifest.background = { service_worker: "background-chromium.js", type: "module" };
