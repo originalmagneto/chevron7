@@ -1,0 +1,1 @@
+- **Tlačidlo Ukázať vo Finderi pri rozšírení pre Chrome otvorí okno Finderu.** Doteraz Finder priečinok ChromeExtension označil, no jeho okno ostalo schované za Chevron7. Teraz sa ukáže vpredu s označeným priečinkom, ktorý pretiahnete na stránku rozšírení.

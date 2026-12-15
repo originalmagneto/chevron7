@@ -110,8 +110,24 @@ enum ChromiumIntegration {
         }
     }
 
+    /// Shows the bundled extension in Finder, in front, so the person can drag it
+    /// onto the extensions page. The folder sits inside the app bundle, where
+    /// activateFileViewerSelecting selects it but leaves Finder behind Chevron7.
+    /// Opening the parent with activation brings Finder forward; the folder is
+    /// then selected in that window.
     static func revealExtension() {
         guard let folder = extensionFolder else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([folder])
+        let parent = folder.deletingLastPathComponent()
+        guard let finder = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder") else {
+            NSWorkspace.shared.activateFileViewerSelecting([folder])
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open([parent], withApplicationAt: finder, configuration: configuration) { _, _ in
+            Task { @MainActor in
+                NSWorkspace.shared.selectFile(folder.path, inFileViewerRootedAtPath: parent.path)
+            }
+        }
     }
 }
