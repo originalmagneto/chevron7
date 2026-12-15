@@ -1,0 +1,1 @@
+- **Rozšírenie pre Chrome je v Internetovom obchode Chrome.** V **Nastavenia ▸ Prehliadač a Finder** kliknite na **Pridať do Chrome**: Chevron7 nainštaluje prepojenie a otvorí rozšírenie v obchode, kde ho pridáte jedným kliknutím. Režim pre vývojárov už netreba a rozšírenie sa aktualizuje samo. Ak ste ho predtým pridali ručne, najprv ho na stránke rozšírení odstráňte.

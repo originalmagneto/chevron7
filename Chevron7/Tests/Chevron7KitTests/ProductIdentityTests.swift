@@ -74,5 +74,9 @@ final class ProductIdentityTests: XCTestCase {
         XCTAssertEqual(id, ProductIdentity.chromiumExtensionIDs.first)
         XCTAssertNil(ProductIdentity.chromeWebStoreURL.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? nil : $0 },
                      "the store link must be https")
+        if let store = ProductIdentity.chromeWebStoreURL.flatMap(URL.init(string:)) {
+            XCTAssertEqual(store.host, "chromewebstore.google.com")
+            XCTAssertEqual(store.lastPathComponent, id, "the store link must open the item the host admits")
+        }
     }
 }

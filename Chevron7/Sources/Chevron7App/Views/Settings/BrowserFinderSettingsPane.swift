@@ -171,8 +171,8 @@ struct BrowserFinderSettingsPane: View {
                     Label(chromium.text, systemImage: "circle.dashed").foregroundStyle(.secondary)
                 }
                 HStack {
-                    if let store = ChromiumIntegration.storeURL {
-                        Button("Pridať z Internetového obchodu Chrome") { NSWorkspace.shared.open(store) }
+                    if ChromiumIntegration.storeURL != nil {
+                        Button("Pridať do Chrome") { addFromStore() }.buttonStyle(.glassProminent)
                         Button("Pridať ručne…") { showChromeGuide = true }
                     } else {
                         Button("Ako pridať rozšírenie…") { showChromeGuide = true }
@@ -205,8 +205,13 @@ struct BrowserFinderSettingsPane: View {
         } footer: {
             Text(ChromiumIntegration.storeURL == nil
                  ? "Prepojenie je malý súbor v priečinku prehliadača, cez ktorý sa rozšírenie spojí s Chevron7. Zapíše sa až po kliknutí a hostiteľa Chevron7 spustí iba podpísaný Chrome, Edge, Brave, Arc alebo Vivaldi. Rozšírenie zatiaľ nie je v Internetovom obchode Chrome: pridáte ho raz sami v režime pre vývojárov."
-                 : "Prepojenie je malý súbor v priečinku prehliadača, cez ktorý sa rozšírenie spojí s Chevron7. Zapíše sa až po kliknutí a hostiteľa Chevron7 spustí iba podpísaný Chrome, Edge, Brave, Arc alebo Vivaldi. Prepojenie potrebuje rozšírenie z obchodu aj ručne pridané.")
+                 : "Pridať do Chrome zapíše prepojenie a otvorí rozšírenie v Internetovom obchode Chrome, kde ho pridáte jedným kliknutím. Prepojenie je malý súbor v priečinku prehliadača, cez ktorý sa rozšírenie spojí s Chevron7, a hostiteľa Chevron7 spustí iba podpísaný Chrome, Edge, Brave, Arc alebo Vivaldi. Ručne pridané rozšírenie potrebuje režim pre vývojárov.")
         }
+    }
+
+    private func addFromStore() {
+        chromiumMessage = ChromiumIntegration.addFromStore()
+        chromium = ChromiumIntegration.currentSummary()
     }
 
     private func installChromium() {
@@ -435,6 +440,7 @@ struct FinderGuideSheet: View {
 struct ChromeGuideSheet: View {
     let onClose: () -> Void
     @State private var copied = false
+    @State private var storeMessage: String?
 
     private let steps = [
         "V Chevron7 kliknite na Nainštalovať prepojenie. Potrebuje ho rozšírenie z obchodu aj ručne pridané.",
@@ -470,11 +476,14 @@ struct ChromeGuideSheet: View {
                         Text("Táto zostava Chevron7 rozšírenie neobsahuje.").foregroundStyle(.secondary)
                     }
                 }
-                if let store = ChromiumIntegration.storeURL {
+                if ChromiumIntegration.storeURL != nil {
                     Section("Z obchodu") {
                         Text("Jednoduchšie je pridať Chevron7 z Internetového obchodu Chrome. Režim pre vývojárov potom netreba a rozšírenie sa aktualizuje samo.")
                             .foregroundStyle(.secondary)
-                        Button("Pridať z Internetového obchodu Chrome") { NSWorkspace.shared.open(store) }
+                        Button("Pridať do Chrome") { storeMessage = ChromiumIntegration.addFromStore() }
+                        if let storeMessage {
+                            Text(storeMessage).font(.callout).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 Section("Čo uvidíte v prehliadači") {
@@ -482,7 +491,7 @@ struct ChromeGuideSheet: View {
                         .foregroundStyle(.secondary)
                     Text("Rozšírenie je súčasťou aplikácie, nová verzia teda príde s aktualizáciou Chevron7. Aby ju prehliadač použil, kliknite po aktualizácii na stránke rozšírení pri Chevron7 na ikonu obnovenia (šípka v kruhu). Ak Chevron7 presuniete, kliknite na Obnoviť prepojenie a rozšírenie pridajte znova.")
                         .foregroundStyle(.secondary)
-                    Text("Ak máte Chevron7 z obchodu aj pridaný ručne, nechajte si iba jeden a druhý na stránke rozšírení odstráňte. Na stránke podpisuje vždy len jeden z nich, druhý ostane nečinný.")
+                    Text("Rozšírenie z obchodu aj ručne pridané majú rovnaké označenie a prehliadač drží len jedno. Ak ste Chevron7 pridali ručne, pred pridaním z obchodu ho na stránke rozšírení odstráňte.")
                         .foregroundStyle(.secondary)
                 }
             }

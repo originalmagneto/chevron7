@@ -35,6 +35,11 @@ enum ChromiumIntegration {
             }
         }
 
+        /// Installed and pointing at this copy for every browser found.
+        var isCurrent: Bool {
+            if case .installed = self { true } else { false }
+        }
+
         var isInstalled: Bool {
             switch self {
             case .installed, .needsUpdate: true
@@ -99,6 +104,17 @@ enum ChromiumIntegration {
         } catch {
             return "Prepojenie sa nepodarilo nainštalovať: \(error.localizedDescription)"
         }
+    }
+
+    /// Adds the extension from the Chrome Web Store in one step. The store copy
+    /// reaches the app only through the host manifest, so this writes or refreshes
+    /// it first and opens the store page only when that worked. The message for
+    /// the person, nil when the page opened.
+    static func addFromStore() -> String? {
+        guard let store = storeURL else { return nil }
+        if !currentSummary().isCurrent, let problem = install() { return problem }
+        NSWorkspace.shared.open(store)
+        return nil
     }
 
     static func remove() -> String? {

@@ -60,7 +60,7 @@ Store uploads:
 - Build with `node scripts/build-chromium-extension.mjs --store --version X.Y.Z`, which leaves `key` out, and zip the contents of the output folder. The store accepted such an upload without `key` (first upload, 2026-12-15).
 - The first upload was version 0.9.0, an unpublished draft. Every later upload needs a higher version; the app's version (1.27.0 and up) works and keeps the store copy and the bundled copy on the same number.
 - The store's summary is the manifest `description`, which Chromium builds take from `WebExtension/chromium/description.txt` (at most 132 characters); Safari keeps the text in `WebExtension/dist/manifest.json`. The dashboard cannot edit the summary, so a change ships with the next upload.
-- Once the item is public, set `ProductIdentity.chromeWebStoreURL` so Settings offers the store first.
+- `ProductIdentity.chromeWebStoreURL` points at the item (set once it was approved). Settings offers **Pridať do Chrome**, which writes the host manifest if needed and opens the store page; the manual steps stay as **Pridať ručne…**.
 
 ## Releases from GitHub Actions
 
