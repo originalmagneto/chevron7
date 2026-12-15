@@ -28,7 +28,9 @@ import { fileURLToPath } from "node:url";
 
 const packageRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const HOST_NAME = "app.slovensko.chevron7.chromium";
-const DEV_EXTENSION_ID = "cgiicmpglpgfkfajfgekfmojomkaajch";
+// The store item's ID, which every build carries through key.json
+// (ProductIdentity.chromiumExtensionIDs).
+const EXTENSION_ID = "pkfefeodmhkepdibpjncbgndiacbhgob";
 
 const args = process.argv.slice(2);
 const valueOf = (flag) => {
@@ -69,7 +71,7 @@ fs.writeFileSync(path.join(profile, "NativeMessagingHosts", `${HOST_NAME}.json`)
   description: "Chevron7",
   path: hostPath,
   type: "stdio",
-  allowed_origins: [`chrome-extension://${DEV_EXTENSION_ID}/`]
+  allowed_origins: [`chrome-extension://${EXTENSION_ID}/`]
 }, null, 2));
 execFileSync(process.execPath, [path.join(packageRoot, "scripts", "build-chromium-extension.mjs"), "--dev", "--out", extension],
   { stdio: "inherit" });

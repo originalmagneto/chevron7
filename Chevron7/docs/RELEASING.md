@@ -51,11 +51,15 @@ When Apple refuses a submission, `notarize-release.sh` prints the notary log, wh
 
 ## Chrome extension key
 
-The app bundles the unpacked Chrome extension with the public key in `WebExtension/chromium/key.json`, which fixes its ID; the host manifest admits only `ProductIdentity.chromiumExtensionIDs`. Until the Chrome Web Store item exists that key is an interim one. Once the owner has uploaded the first, unpublished build (made with `node scripts/build-chromium-extension.mjs --store --version X.Y.Z`, which leaves the key out, then zipped from inside the output folder), the swap is one step in one commit:
+The app bundles the unpacked Chrome extension with the public key of the Chrome Web Store item `pkfefeodmhkepdibpjncbgndiacbhgob` in `WebExtension/chromium/key.json`, so the bundled copy and the store copy share one ID and one `allowed_origins` entry, and Chrome holds only one of them. The host manifest admits only `ProductIdentity.chromiumExtensionIDs`. `ProductIdentityTests.testTheChromeExtensionKeyGivesTheAdmittedID` fails if `key.json` and that ID disagree, and `package-release.sh` checks the bundled manifest against the same ID.
 
-1. In the store's developer dashboard, copy the item's public key (Package, View public key) without the PEM header and footer lines into `key` in `key.json`, and put the item ID the dashboard shows first in `ProductIdentity.chromiumExtensionIDs`.
+The store key replaced an interim one on 2026-12-15, before any release shipped the extension, so no installed copy carries the old ID `cgiicmpglpgfkfajfgekfmojomkaajch`. Should the key ever change again, copy the item's public key from the developer dashboard (Package, View public key) without the PEM header and footer lines into `key` in `key.json`, and put the item ID first in `ProductIdentity.chromiumExtensionIDs`, in one commit.
 
-`ProductIdentityTests.testTheChromeExtensionKeyGivesTheAdmittedID` fails if the two disagree, and `package-release.sh` checks the bundled manifest against the same ID. The bundled copy and the store copy then share one ID and one `allowed_origins` entry, so Chrome holds only one of them. Do the swap before a release ships the extension if possible: a copy loaded unpacked under the interim ID stops being admitted, and the person has to remove it and load the folder again. Once the item is public, set `ProductIdentity.chromeWebStoreURL` so Settings offers the store first. Whether the store accepts an upload that still carries `key` was not checked; `--store` avoids the question.
+Store uploads:
+
+- Build with `node scripts/build-chromium-extension.mjs --store --version X.Y.Z`, which leaves `key` out, and zip the contents of the output folder. The store accepted such an upload without `key` (first upload, 2026-12-15).
+- The first upload was version 0.9.0, an unpublished draft. Every later upload needs a higher version; the app's version (1.27.0 and up) works and keeps the store copy and the bundled copy on the same number.
+- Once the item is public, set `ProductIdentity.chromeWebStoreURL` so Settings offers the store first.
 
 ## Releases from GitHub Actions
 
