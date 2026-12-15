@@ -37,9 +37,10 @@ public enum ProductIdentity {
     /// `ProductIdentityTests` checks that the first ID is the one `key.json` gives,
     /// so the key swap for the store (see `docs/RELEASING.md`) changes both or fails.
     public static let chromiumExtensionIDs = ["pkfefeodmhkepdibpjncbgndiacbhgob"]
-    /// The extension's Chrome Web Store page, nil until the owner publishes it.
-    /// Settings offers it first and keeps the manual steps as the other way.
-    public static let chromeWebStoreURL: String? = nil
+    /// The extension's Chrome Web Store page. Settings offers it first and keeps
+    /// the manual steps as the other way. The address carries the item ID only,
+    /// which the store resolves to its page whatever the listing's name.
+    public static let chromeWebStoreURL: String? = "https://chromewebstore.google.com/detail/pkfefeodmhkepdibpjncbgndiacbhgob"
     public static let urlScheme = "chevron7"
     public static let installedAppURL = URL(fileURLWithPath: "/Applications/Chevron7.app", isDirectory: true)
 
