@@ -20,6 +20,9 @@ struct BrowserFinderSettingsPane: View {
     @State private var containerHandler: String?
     @State private var containerIsDefault = false
     @State private var containerMessage: String?
+    @State private var chromium: ChromiumIntegration.Summary = .noBrowser
+    @State private var chromiumMessage: String?
+    @State private var showChromeGuide = false
 
     private var resolvedFolder: String {
         let configured = settingsStore.settings.webSigningOutputPath.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -33,7 +36,8 @@ struct BrowserFinderSettingsPane: View {
         SettingsPaneForm(pane: .browserFinder,
                          pills: SettingsStatus.browserFinder(agent: agentStatus, quickAction: quickAction,
                                                              otherCopies: copyMonitor.copies.count,
-                                                             safariExtension: extensionStatus)) {
+                                                             safariExtension: extensionStatus,
+                                                             chromium: chromium)) {
             if !copyMonitor.copies.isEmpty || copyMessage != nil {
                 otherCopiesSection
             }
@@ -47,6 +51,8 @@ struct BrowserFinderSettingsPane: View {
             } footer: {
                 Text("Podpis z prehliadača sa vracia stránke. Bez lokálnej kópie po ňom na Macu nezostane súbor, ktorý by sa dal neskôr overiť.")
             }
+
+            chromiumSection
 
             Section {
                 LabeledContent("Quick Action") {
@@ -134,16 +140,78 @@ struct BrowserFinderSettingsPane: View {
         // Back from Safari's settings: the person may have switched the extension on.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshContainerHandler()
+            chromium = ChromiumIntegration.currentSummary()
             Task { await refreshExtensionStatus() }
         }
         .onAppear {
             copyMonitor.refresh()
             agentStatus = WebBridgeAgentService.currentStatus()
             quickAction = FinderQuickActionService.currentVisibility()
+            chromium = ChromiumIntegration.currentSummary()
         }
         .sheet(isPresented: $showFinderGuide) {
             FinderGuideSheet { showFinderGuide = false }
         }
+        .sheet(isPresented: $showChromeGuide) {
+            ChromeGuideSheet { showChromeGuide = false }
+        }
+    }
+
+    /// The Chrome extension: nothing is written into a browser's folder until the
+    /// person clicks Install.
+    private var chromiumSection: some View {
+        Section {
+            if ChromiumIntegration.hasHost {
+                switch chromium {
+                case .installed:
+                    Label(chromium.text, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                case .needsUpdate:
+                    Label(chromium.text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                case .notInstalled, .noBrowser:
+                    Label(chromium.text, systemImage: "circle.dashed").foregroundStyle(.secondary)
+                }
+                HStack {
+                    if let store = ChromiumIntegration.storeURL {
+                        Button("Pridať z Internetového obchodu Chrome") { NSWorkspace.shared.open(store) }
+                        Button("Pridať ručne…") { showChromeGuide = true }
+                    } else {
+                        Button("Ako pridať rozšírenie…") { showChromeGuide = true }
+                    }
+                    Spacer()
+                    if chromium.isInstalled {
+                        Button("Odstrániť prepojenie") {
+                            chromiumMessage = ChromiumIntegration.remove()
+                            chromium = ChromiumIntegration.currentSummary()
+                        }
+                    }
+                    switch chromium {
+                    case .notInstalled:
+                        Button("Nainštalovať prepojenie") { installChromium() }.buttonStyle(.glassProminent)
+                    case .needsUpdate:
+                        Button("Obnoviť prepojenie") { installChromium() }.buttonStyle(.glassProminent)
+                    case .installed, .noBrowser:
+                        EmptyView()
+                    }
+                }
+            } else {
+                Label("Táto zostava Chevron7 nemá hostiteľa pre Chrome.", systemImage: "hammer")
+                    .foregroundStyle(.secondary)
+            }
+            if let chromiumMessage {
+                Text(chromiumMessage).font(.callout).foregroundStyle(.secondary)
+            }
+        } header: {
+            Label("Chrome a ďalšie prehliadače", systemImage: "globe")
+        } footer: {
+            Text(ChromiumIntegration.storeURL == nil
+                 ? "Prepojenie je malý súbor v priečinku prehliadača, cez ktorý sa rozšírenie spojí s Chevron7. Zapíše sa až po kliknutí a hostiteľa Chevron7 spustí iba podpísaný Chrome, Edge, Brave, Arc alebo Vivaldi. Rozšírenie zatiaľ nie je v Internetovom obchode Chrome: pridáte ho raz sami v režime pre vývojárov."
+                 : "Prepojenie je malý súbor v priečinku prehliadača, cez ktorý sa rozšírenie spojí s Chevron7. Zapíše sa až po kliknutí a hostiteľa Chevron7 spustí iba podpísaný Chrome, Edge, Brave, Arc alebo Vivaldi. Prepojenie potrebuje rozšírenie z obchodu aj ručne pridané.")
+        }
+    }
+
+    private func installChromium() {
+        chromiumMessage = ChromiumIntegration.install()
+        chromium = ChromiumIntegration.currentSummary()
     }
 
     /// Other copies of the app, each with its own Safari extension that a portal may
@@ -361,5 +429,72 @@ struct FinderGuideSheet: View {
             .padding()
         }
         .frame(width: 520, height: 460)
+    }
+}
+
+struct ChromeGuideSheet: View {
+    let onClose: () -> Void
+    @State private var copied = false
+
+    private let steps = [
+        "V Chevron7 kliknite na Nainštalovať prepojenie. Potrebuje ho rozšírenie z obchodu aj ručne pridané.",
+        "V prehliadači otvorte adresu chrome://extensions. Funguje aj v Edge, Brave, Arc a Vivaldi.",
+        "Zapnite Režim pre vývojárov.",
+        "Kliknite na Ukázať vo Finderi a priečinok ChromeExtension pretiahnite na stránku rozšírení. Alebo kliknite na Načítať rozbalené, stlačte ⌘⇧G, vložte skopírovanú cestu a potvrďte Vybrať.",
+        "V zozname pribudne Chevron7. Ak chcete vidieť jeho stav, pripnite ho na panel s nástrojmi.",
+        "Na portáli podpisujte ako zvyčajne. Panel Chevron7 sa otvorí nad oknom prehliadača a v hlavičke uvidíte, z ktorého prehliadača požiadavka prišla.",
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section("Pridanie rozšírenia") {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                        Label {
+                            Text(step).fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "\(index + 1).circle.fill").foregroundStyle(.teal)
+                        }
+                    }
+                    if ChromiumIntegration.hasExtension {
+                        HStack {
+                            Button("Ukázať vo Finderi") { ChromiumIntegration.revealExtension() }
+                            Button(copied ? "Cesta skopírovaná" : "Kopírovať cestu") {
+                                guard let folder = ChromiumIntegration.extensionFolder else { return }
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(folder.path, forType: .string)
+                                copied = true
+                            }
+                        }
+                    } else {
+                        Text("Táto zostava Chevron7 rozšírenie neobsahuje.").foregroundStyle(.secondary)
+                    }
+                }
+                if let store = ChromiumIntegration.storeURL {
+                    Section("Z obchodu") {
+                        Text("Jednoduchšie je pridať Chevron7 z Internetového obchodu Chrome. Režim pre vývojárov potom netreba a rozšírenie sa aktualizuje samo.")
+                            .foregroundStyle(.secondary)
+                        Button("Pridať z Internetového obchodu Chrome") { NSWorkspace.shared.open(store) }
+                    }
+                }
+                Section("Čo uvidíte v prehliadači") {
+                    Text("Rozšírenie funguje, len kým je Režim pre vývojárov zapnutý. Keď ho vypnete, prehliadač rozšírenie vypne. Na stránke rozšírení potom zostanú tlačidlá pre vývojárov a pri Chevron7 odkaz Skontrolovať zobrazenia. Niektoré prehliadače, napríklad Edge, môžu pri spustení upozorniť na rozšírenia v režime pre vývojárov.")
+                        .foregroundStyle(.secondary)
+                    Text("Rozšírenie je súčasťou aplikácie, nová verzia teda príde s aktualizáciou Chevron7. Aby ju prehliadač použil, kliknite po aktualizácii na stránke rozšírení pri Chevron7 na ikonu obnovenia (šípka v kruhu). Ak Chevron7 presuniete, kliknite na Obnoviť prepojenie a rozšírenie pridajte znova.")
+                        .foregroundStyle(.secondary)
+                    Text("Ak máte Chevron7 z obchodu aj pridaný ručne, nechajte si iba jeden a druhý na stránke rozšírení odstráňte. Na stránke podpisuje vždy len jeden z nich, druhý ostane nečinný.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("Hotovo") { onClose() }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.glassProminent)
+            }
+            .padding()
+        }
+        .frame(width: 560, height: 620)
     }
 }

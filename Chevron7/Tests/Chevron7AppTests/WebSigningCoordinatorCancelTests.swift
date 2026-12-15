@@ -68,6 +68,23 @@ final class WebSigningCoordinatorCancelTests: XCTestCase {
         _ = await second.result
     }
 
+    /// The panel named Safari for a request from the Chromium host (2026-12-14).
+    func testThePanelKeepsTheBrowserEachRequestCameThrough() async throws {
+        let coordinator = makeCoordinator(provider: HangingCardProvider(), prompt: CountingPrompt())
+
+        let fromChrome = Task { [request = request()] in try await coordinator.handle(request, browser: .chromium(.chrome)) }
+        try await waitUntil { coordinator.pending != nil }
+        XCTAssertEqual(coordinator.requestBrowser, .chromium(.chrome))
+        coordinator.cancel()
+        _ = await fromChrome.result
+
+        let fromSafari = Task { [request = request()] in try await coordinator.handle(request) }
+        try await waitUntil { coordinator.pending != nil }
+        XCTAssertEqual(coordinator.requestBrowser, .safari)
+        coordinator.cancel()
+        _ = await fromSafari.result
+    }
+
     func testClosingThePanelBeforeSigningLeavesTheEngineAlone() async throws {
         let provider = HangingCardProvider()
         let coordinator = makeCoordinator(provider: provider, prompt: CountingPrompt())

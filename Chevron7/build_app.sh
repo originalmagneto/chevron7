@@ -344,6 +344,33 @@ fi
 mkdir -p "$CONTENTS/Helpers"
 cp "$BIN_DIR/chevron7-cli" "$CONTENTS/Helpers/chevron7"
 codesign --force --sign - --identifier chevron7 "$CONTENTS/Helpers/chevron7"
+# Chromium native messaging host. Chrome, Edge, Brave, Arc and Vivaldi start it
+# for the Chevron7 browser extension once the person installs its manifest in
+# Settings; it relays like the Safari appex, and the agent and the app admit it by
+# this identifier (WebBridgePeer.browserHost).
+BROWSER_HOST_BIN="$BIN_DIR/chevron7-browser-host"
+if [[ -x "$BROWSER_HOST_BIN" ]]; then
+    cp "$BROWSER_HOST_BIN" "$CONTENTS/Helpers/chevron7-browser-host"
+    codesign --force --sign - --identifier chevron7-browser-host "$CONTENTS/Helpers/chevron7-browser-host" >/dev/null 2>&1 \
+        || echo "  (upozornenie: hostiteľa pre Chromium sa nepodarilo podpísať)"
+elif [[ "$MODE" == "release" ]]; then
+    echo "Chýba $BROWSER_HOST_BIN" >&2; exit 1
+fi
+# The unpacked Chromium extension, loaded once through chrome://extensions. It
+# stays at the same path across Sparkle updates, so the loaded extension keeps
+# pointing at the current files; the guide asks for a reload after an update.
+# Its version is the app's.
+rm -rf "$CONTENTS/Resources/ChromeExtension"
+if command -v node >/dev/null 2>&1; then
+    CHROME_EXTENSION_VERSION="$VERSION"
+    [[ "$CHROME_EXTENSION_VERSION" =~ ^[0-9]+(\.[0-9]+){0,3}$ ]] || CHROME_EXTENSION_VERSION="0.0.0"
+    node scripts/build-chromium-extension.mjs --version "$CHROME_EXTENSION_VERSION" \
+        --out "$CONTENTS/Resources/ChromeExtension" >/dev/null
+elif [[ "$MODE" == "release" ]]; then
+    echo "Na rozšírenie pre Chrome treba Node.js." >&2; exit 1
+else
+    echo "  (upozornenie: bez Node.js sa rozšírenie pre Chrome nepribalí)"
+fi
 AGENT_BIN="$BIN_DIR/chevron7-webbridge-agent"
 if [[ -x "$AGENT_BIN" ]]; then
     cp "$AGENT_BIN" "$CONTENTS/Helpers/chevron7-webbridge-agent" 2>/dev/null \

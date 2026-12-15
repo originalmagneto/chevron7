@@ -22,6 +22,24 @@ public enum ProductIdentity {
     /// Code signing identifier of the `webbridge-probe` developer tool.
     public static let webBridgeProbeIdentifier = "webbridge-probe"
     public static let integrationIdentifier = "chevron7"
+    /// Code signing identifier of the Chromium native messaging host
+    /// (`Contents/Helpers/chevron7-browser-host`).
+    public static let browserHostIdentifier = "chevron7-browser-host"
+    /// Native messaging host name Chrome, Edge, Brave, Arc and Vivaldi look up. Chromium
+    /// allows only lowercase letters, digits, dots and underscores, so the Safari
+    /// extension's bundle identifier cannot be reused.
+    public static let chromiumNativeHostName = "app.slovensko.chevron7.chromium"
+    /// Chromium extension IDs the native host answers: the Chrome Web Store item,
+    /// whose public key in `WebExtension/chromium/key.json` the bundled unpacked
+    /// copy carries too, so both copies have this one ID. An Edge Add-ons listing
+    /// would add the ID that store assigns. An ID is no secret: Chrome
+    /// derives it from a public key, and developer mode loads any manifest with it.
+    /// `ProductIdentityTests` checks that the first ID is the one `key.json` gives,
+    /// so the key swap for the store (see `docs/RELEASING.md`) changes both or fails.
+    public static let chromiumExtensionIDs = ["pkfefeodmhkepdibpjncbgndiacbhgob"]
+    /// The extension's Chrome Web Store page, nil until the owner publishes it.
+    /// Settings offers it first and keeps the manual steps as the other way.
+    public static let chromeWebStoreURL: String? = nil
     public static let urlScheme = "chevron7"
     public static let installedAppURL = URL(fileURLWithPath: "/Applications/Chevron7.app", isDirectory: true)
 

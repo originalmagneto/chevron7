@@ -84,6 +84,8 @@ final class WebSigningCoordinator {
     }
 
     private(set) var isIntegrationRequest = false
+    /// The browser extension the pending request came through, for the panel's origin line.
+    private(set) var requestBrowser: WebSignBrowser = .safari
     var otherSigningIsBusy: @MainActor () -> Bool = { false }
     var signingDidStart: (@MainActor (String) -> Void)?
     private(set) var pending: Pending?
@@ -277,7 +279,8 @@ final class WebSigningCoordinator {
     private var provider: any QualifiedSigningProviding { settingsStore.signingProvider }
 
     /// Called from the XPC bridge. Suspends until the person signs or cancels.
-    func handle(_ request: WebSignRequest, integration: Bool = false) async throws -> WebSignResponse {
+    func handle(_ request: WebSignRequest, integration: Bool = false,
+                browser: WebSignBrowser = .safari) async throws -> WebSignResponse {
         // isWorking too: after a cancel the engine may still be signing the old
         // request, and it holds the card until it ends.
         guard pending == nil, !isWorking, !session.isOpen, !otherSigningIsBusy() else {
@@ -318,6 +321,7 @@ final class WebSigningCoordinator {
         }
 
         isIntegrationRequest = integration
+        requestBrowser = browser
         pending = Pending(id: request.requestID,
                           request: request,
                           sizeDescription: Self.describeSize(bytes.count),

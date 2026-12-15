@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import Chevron7App
+import Chevron7WebBridge
 
 final class WebSigningPanelPlacementTests: XCTestCase {
     private let primary = WebSigningPanelPlacement.Screen(
@@ -45,5 +46,26 @@ final class WebSigningPanelPlacementTests: XCTestCase {
         let origin = WebSigningPanelPlacement.origin(panelSize: panel, safariQuartzBounds: nil,
             screens: [primary, right], mouseLocation: CGPoint(x: 2500, y: 400))
         XCTAssertEqual(origin, CGPoint(x: 1920 + 720 - 270, y: 437.5 - 300))
+    }
+
+    private func app(_ pid: pid_t, _ bundle: String?) -> WebSigningFocusReturn.App {
+        WebSigningFocusReturn.App(processIdentifier: pid, bundleIdentifier: bundle)
+    }
+
+    /// The panel jumped to the screen under the mouse for a request from Chrome (2026-12-14).
+    func testARequestFromChromeSitsOverChrome() {
+        let running = [app(1, "com.apple.Safari"), app(2, "com.google.Chrome"), app(3, "com.apple.mail")]
+        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .chromium(.chrome), requester: app(3, "com.apple.mail"),
+                                                             running: running), [2])
+        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .safari, requester: nil, running: running), [1])
+    }
+
+    func testARequestFromEdgeSitsOverEdgeNotChrome() {
+        let edge = app(4, "com.microsoft.edgemac")
+        let running = [app(2, "com.google.Chrome"), edge, app(5, "com.google.Chrome.canary")]
+        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .chromium(.edge), requester: edge, running: running), [4])
+        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .chromium(.edge), requester: app(2, "com.google.Chrome"),
+                                                             running: running), [4])
+        XCTAssertEqual(WebSigningPanelPlacement.windowOwners(browser: .chromium(.chrome), requester: nil, running: running), [2, 5])
     }
 }

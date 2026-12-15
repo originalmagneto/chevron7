@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
+import CryptoKit
 import XCTest
 import Chevron7Identity
 @testable import Chevron7Kit
@@ -17,6 +18,8 @@ final class ProductIdentityTests: XCTestCase {
         XCTAssertEqual(ProductIdentity.webBridgeServiceName, "app.slovensko.chevron7.webbridge")
         XCTAssertEqual(ProductIdentity.webBridgeAgentIdentifier, "chevron7-webbridge-agent")
         XCTAssertEqual(ProductIdentity.webBridgeProbeIdentifier, "webbridge-probe")
+        XCTAssertEqual(ProductIdentity.browserHostIdentifier, "chevron7-browser-host")
+        XCTAssertEqual(ProductIdentity.chromiumNativeHostName, "app.slovensko.chevron7.chromium")
         XCTAssertEqual(ProductIdentity.urlScheme, "chevron7")
         XCTAssertEqual(ProductIdentity.installedAppURL.path, "/Applications/Chevron7.app")
     }
@@ -56,5 +59,20 @@ final class ProductIdentityTests: XCTestCase {
         let store = SignatureAssetStore(applicationSupportRoot: work)
         XCTAssertEqual(store.assetsDirectory.standardizedFileURL.path,
                        work.appendingPathComponent("Chevron7/Visual Signatures").standardizedFileURL.path)
+    }
+
+    /// The ID the host manifest admits is the one the bundled key gives. A key swap
+    /// for the Chrome Web Store changes both, or this fails.
+    func testTheChromeExtensionKeyGivesTheAdmittedID() throws {
+        let keyFile = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("WebExtension/chromium/key.json")
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: keyFile)) as? [String: Any])
+        let key = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(object["key"] as? String)))
+        let digest = SHA256.hash(data: key).prefix(16)
+        let id = String(digest.flatMap { [$0 >> 4, $0 & 0x0f] }.map { Character(UnicodeScalar(UInt8(ascii: "a") + $0)) })
+        XCTAssertEqual(id, ProductIdentity.chromiumExtensionIDs.first)
+        XCTAssertNil(ProductIdentity.chromeWebStoreURL.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? nil : $0 },
+                     "the store link must be https")
     }
 }

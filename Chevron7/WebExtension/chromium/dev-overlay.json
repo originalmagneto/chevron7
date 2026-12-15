@@ -1,0 +1,6 @@
+{
+  "comment": "Developer build only (build-chromium-extension.mjs --dev). The local origin lets scripts/chromium-status-check.mjs serve its test page.",
+  "extraMatches": [
+    "http://127.0.0.1/*"
+  ]
+}

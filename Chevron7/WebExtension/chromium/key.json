@@ -1,0 +1,4 @@
+{
+  "comment": "Public key of the Chrome Web Store item pkfefeodmhkepdibpjncbgndiacbhgob (ProductIdentity.chromiumExtensionIDs[0]). The bundled unpacked copy carries it so it shares the store copy's ID, and the native messaging host manifest admits that one ID in allowed_origins. Not secret: the store keeps the private key. Store uploads leave it out (build-chromium-extension.mjs --store); see docs/RELEASING.md, Chrome extension key.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtAOg9cF/ZYz7MsatvsXbTPqN9PBxZbtaE+QJJFb3bD9n8RkRCH38Dgpi81vJHacKWo/ccym5MfqA7znsVj4MwM1OmDmblp9P8HfIO4p2a2UJbOpXqVrTsamOEPj3HROSViBDF2/X5Piov2u3uCTOlctKFMgkRIVMZLyR7QDcNIUMGWDDJC3rekjEFyI+tbHWxKNU4RmFSCFIOpWEgoz6Ws9OfjPP7so6+NE6mu0lS5i/Z0iMy0UXnV8XpsEGtpf3gUEVsDA+KWy0U4uW3LL+Ke7FQ0KeLfuidwSSMekMgWXz7tpF6nT7rGo5lmpdhd39i6I8m6FXb+Qqpaw4k4GwmQIDAQAB"
+}

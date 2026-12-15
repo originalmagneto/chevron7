@@ -9,6 +9,7 @@ Building, testing and releasing Chevron7 from source. The user-facing overview i
 | Apple Silicon Mac, macOS 27 or later | The bundled engine runtime is arm64; Foundation Models and Vision segmentation need macOS 27. |
 | Xcode 27.0 (release) at `/Applications/Xcode.app`, Swift 6 | Command Line Tools alone are not enough (the SwiftUI macro plugin is missing). Do not build with a beta Xcode: a beta SDK build crashed at launch on a missing FoundationModels symbol. |
 | arm64 JDK 25 with JavaFX jmods | Only for the signing engine. [Azul Zulu FX 25](https://www.azul.com/downloads/?version=java-25-lts&os=macos&architecture=arm-64-bit&package=jdk-fx) unpacked under `~/Library/Java`, or a path in `AUTOGRAM_JAVA_HOME`. Liberica 25 FX from sdkman works too, for example `AUTOGRAM_JAVA_HOME="$HOME/.sdkman/candidates/java/25.0.4.fx-librca"`. |
+| Node.js 18 or later | `build_app.sh` builds the Chrome extension into `Contents/Resources/ChromeExtension` with `scripts/build-chromium-extension.mjs`. A debug build without Node skips it with a warning; a release build fails. The JavaScript harnesses under `scripts/` need Node too. |
 
 ## Build and install
 

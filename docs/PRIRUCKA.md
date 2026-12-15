@@ -115,6 +115,22 @@ Rozšírenie Chevron7 pre Safari podpisuje priamo na slovensko.sk (schránka aj 
 | Ukladanie | Podpis z prehliadača sa vracia stránke. Kópiu si aplikácia predvolene odkladá do vlastného priečinka; v **Nastavenia ▸ Prehliadač a Finder** sa dá priečinok zmeniť, ukladanie vypnúť alebo kópie presúvať do Koša po 7, 30 alebo 90 dňoch. |
 | Návrat k pôvodnému | Prepínač v rozšírení vráti konkrétnu stránku jej pôvodnému podpisovaču (napríklad D.Bridge 2) bez vypínania celého rozšírenia. |
 
+### Chrome, Edge, Brave, Arc a Vivaldi
+
+Rovnaké podpisovanie funguje aj v prehliadačoch postavených na Chromiu. Rozšírenie nie je v Internetovom obchode Chrome, pribalené je v aplikácii a pridáte ho raz sami:
+
+1. V **Nastavenia ▸ Prehliadač a Finder** v časti **Chrome a ďalšie prehliadače** kliknite na **Nainštalovať prepojenie**. Chevron7 zapíše malý súbor do priečinka každého nájdeného prehliadača, cez ktorý sa rozšírenie spojí s aplikáciou. Bez kliknutia nezapíše nič a **Odstrániť prepojenie** ho kedykoľvek zmaže.
+2. V prehliadači otvorte `chrome://extensions` a zapnite **Režim pre vývojárov**.
+3. V Chevron7 kliknite na **Ako pridať rozšírenie…** a potom na **Ukázať vo Finderi**. Priečinok **ChromeExtension** pretiahnite na stránku rozšírení. Alebo kliknite v prehliadači na **Načítať rozbalené**, stlačte ⌘⇧G a vložte cestu, ktorú skopíruje **Kopírovať cestu**.
+
+| Čo platí | Detail |
+|---|---|
+| Režim pre vývojárov | Rozšírenie funguje, len kým je zapnutý. Keď ho vypnete, prehliadač rozšírenie vypne. Na stránke rozšírení potom zostanú tlačidlá pre vývojárov a pri Chevron7 odkaz **Skontrolovať zobrazenia**. |
+| Okno podpisu | Otvorí sa nad oknom prehliadača, z ktorého požiadavka prišla, a v hlavičke ukáže jeho názov, napríklad „rozšírenie Edge“. Po podpise sa vrátite do toho prehliadača. |
+| Bezpečnosť | Prepojenie spustí iba podpísaný Chrome, Edge, Brave, Arc alebo Vivaldi. Iný program cez neho o podpis nepožiada. Každý podpis aj tak potvrdzujete v okne Chevron7. |
+| Dve kópie | Ak máte Chevron7 z Internetového obchodu Chrome aj pridaný ručne, nechajte si iba jeden a druhý na stránke rozšírení odstráňte. Na stránke podpisuje vždy len jeden z nich, druhý ostane nečinný. |
+| Aktualizácie | Rozšírenie je súčasťou aplikácie, nová verzia teda príde s aktualizáciou Chevron7. Aby ju prehliadač použil, kliknite po aktualizácii na stránke rozšírení pri Chevron7 na ikonu obnovenia (šípka v kruhu). Ak Chevron7 presuniete, kliknite na **Obnoviť prepojenie** a rozšírenie pridajte znova. |
+
 ### Keď podpisovanie zo Safari nejde
 
 1. Skontrolujte, že rozšírenie **Chevron7** je zapnuté v **Safari ▸ Nastavenia ▸ Rozšírenia**.

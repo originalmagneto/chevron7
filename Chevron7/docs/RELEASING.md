@@ -40,11 +40,26 @@ NOTARY_KEYCHAIN_PROFILE=chevron7 scripts/notarize-release.sh .build/release-dist
 | `Contents/runtime/bin/java` | `Config/Chevron7Java.entitlements`: `allow-jit`, `allow-unsigned-executable-memory`, `disable-library-validation` | The JVM compiles at run time, and SunPKCS11 loads card drivers (eID client, I.CA, Disig) signed by other teams. `AutogramCLI-arm64` only `execv`s this binary, so the launcher needs nothing. |
 | `Contents/MacOS/pkcs11-helper` | `Config/Chevron7PKCS11Helper.entitlements`: `disable-library-validation` | It `dlopen`s the same card drivers. |
 | `Chevron7WebExtension.appex` | `Config/Chevron7WebExtension.entitlements`: sandbox and the Mach lookup exception for `app.slovensko.chevron7.webbridge` | Safari requires a sandboxed extension; the exception lets it reach the web bridge agent. |
+| `Contents/Helpers/chevron7-browser-host` | none, identifier `chevron7-browser-host` | The Chromium native messaging host. The agent and the app admit it by this identifier and the team. |
 | Every other Mach-O, then the app bundle | none | Hardened runtime and a secure timestamp. |
+
+`build_app.sh --release` needs Node.js for the Chrome extension in `Contents/Resources/ChromeExtension`; the release workflow sets up Node 22. `package-release.sh` refuses a build whose host has another identifier or whose extension has another ID, another version than the app, or the developer origin.
 
 Missing library validation entitlements do not fail notarization; they fail at run time as "no card found". Before publishing a newly signed build, sign once with an eID card and once with an I.CA card, through the main window, the Safari extension and the Finder Quick Action.
 
 When Apple refuses a submission, `notarize-release.sh` prints the notary log, which names every rejected file and the reason.
+
+## Chrome extension key
+
+The app bundles the unpacked Chrome extension with the public key of the Chrome Web Store item `pkfefeodmhkepdibpjncbgndiacbhgob` in `WebExtension/chromium/key.json`, so the bundled copy and the store copy share one ID and one `allowed_origins` entry, and Chrome holds only one of them. The host manifest admits only `ProductIdentity.chromiumExtensionIDs`. `ProductIdentityTests.testTheChromeExtensionKeyGivesTheAdmittedID` fails if `key.json` and that ID disagree, and `package-release.sh` checks the bundled manifest against the same ID.
+
+The store key replaced an interim one on 2026-12-15, before any release shipped the extension, so no installed copy carries the old ID `cgiicmpglpgfkfajfgekfmojomkaajch`. Should the key ever change again, copy the item's public key from the developer dashboard (Package, View public key) without the PEM header and footer lines into `key` in `key.json`, and put the item ID first in `ProductIdentity.chromiumExtensionIDs`, in one commit.
+
+Store uploads:
+
+- Build with `node scripts/build-chromium-extension.mjs --store --version X.Y.Z`, which leaves `key` out, and zip the contents of the output folder. The store accepted such an upload without `key` (first upload, 2026-12-15).
+- The first upload was version 0.9.0, an unpublished draft. Every later upload needs a higher version; the app's version (1.27.0 and up) works and keeps the store copy and the bundled copy on the same number.
+- Once the item is public, set `ProductIdentity.chromeWebStoreURL` so Settings offers the store first.
 
 ## Releases from GitHub Actions
 
