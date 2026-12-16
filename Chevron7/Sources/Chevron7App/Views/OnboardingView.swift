@@ -13,6 +13,9 @@ import SwiftUI
 struct OnboardingView: View {
     let actions: OnboardingActions
     let onClose: () -> Void
+    /// How far the page runs past the visible area, for the snapshot test: 0 or less means it
+    /// fits without scrolling.
+    var onOverflow: ((CGFloat) -> Void)?
     @State private var status: OnboardingStatus
     @State private var step: Onboarding.Step
     @State private var safariMessage: String?
@@ -23,6 +26,8 @@ struct OnboardingView: View {
 
     /// Narrower than this, the rail becomes a band above the content.
     static let railBreakpoint: CGFloat = 600
+    /// The window's size when it opens. Every step fits it without scrolling.
+    static let defaultSize = CGSize(width: 680, height: 680)
 
     init(status: OnboardingStatus = OnboardingStatus(), startAt step: Onboarding.Step = .welcome,
          actions: OnboardingActions, onClose: @escaping () -> Void) {
@@ -51,18 +56,24 @@ struct OnboardingView: View {
                     ScrollView {
                         page
                             .padding(.horizontal, wide ? 40 : 28)
-                            .padding(.top, wide ? 36 : 24)
+                            .padding(.top, wide ? 24 : 20)
                             .padding(.bottom, 28)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .id(step)
                     }
                     .scrollBounceBehavior(.basedOnSize)
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+                            - geometry.containerSize.height
+                    } action: { _, overflow in
+                        onOverflow?(overflow)
+                    }
                     Rule()
                     footer
                 }
             }
         }
-        .frame(minWidth: 480, idealWidth: 680, minHeight: 500, idealHeight: 620)
+        .frame(minWidth: 480, idealWidth: Self.defaultSize.width, minHeight: 500, idealHeight: Self.defaultSize.height)
         .background(Color(nsColor: .windowBackgroundColor))
         .task {
             actions.presented()
@@ -120,15 +131,15 @@ struct OnboardingView: View {
                 .font(.system(size: 32, weight: .bold))
                 .tracking(-0.6)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 18)
+                .padding(.top, 14)
                 .accessibilityAddTraits(.isHeader)
             Text(info.lead)
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 460, alignment: .leading)
-                .padding(.top, 10)
-                .padding(.bottom, 28)
+                .padding(.top, 8)
+                .padding(.bottom, 20)
             content
         }
     }
@@ -273,7 +284,7 @@ struct OnboardingView: View {
                     Button("Ako aktivovať vo Findere…") { showFinderGuide = true }
                 }
             }
-            Note("V Systémových nastaveniach otvorte Položky pri prihlásení a rozšírenia a v časti Rozšírenia zapnite Chevron7 pri Finderi a pri Quick Look.")
+            Note("V časti Rozšírenia zapnite Chevron7 pri Finderi a pri Quick Look.")
         }
     }
 
@@ -704,7 +715,7 @@ private struct StatusLine<Extra: View>: View {
             Spacer(minLength: 0)
             StateTag(state: state)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .accessibilityElement(children: .contain)
     }
 }
@@ -734,7 +745,7 @@ private struct GridRow: View {
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -749,7 +760,7 @@ private struct ActionRow<Content: View>: View {
             VStack(alignment: .leading, spacing: 8) { content() }
         }
         .buttonStyle(OnboardingButtonStyle())
-        .padding(.top, 18)
+        .padding(.top, 14)
     }
 }
 
@@ -781,7 +792,7 @@ private struct Note: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: 460, alignment: .leading)
-            .padding(.top, 18)
+            .padding(.top, 14)
     }
 }
 
@@ -795,22 +806,22 @@ struct FeatureCard: Identifiable, Equatable {
     static let all: [FeatureCard] = [
         FeatureCard(id: "card-mobile", symbol: "person.text.rectangle",
                     title: "Kartou alebo mobilom",
-                    text: "Kartou v čítačke alebo občianskym preukazom cez Autogram v mobile. S nastavenou eIDENTITOU aj ňou."),
+                    text: "Kartou v čítačke, občianskym preukazom cez Autogram v mobile alebo eIDENTITOU."),
         FeatureCard(id: "form-preview", symbol: "doc.text.magnifyingglass",
                     title: "Náhľad formulára z portálu",
-                    text: "Pred podpisom na portáli vidíte všetky strany PDF aj formulár, ktorý portál pripravil, s prílohami."),
+                    text: "Pred podpisom na portáli vidíte celé PDF aj formulár s prílohami."),
         FeatureCard(id: "visible-signature", symbol: "signature",
                     title: "Viditeľný podpis",
-                    text: "Meno a dátum alebo obrázok vlastnoručného podpisu, umiestnený v náhľade dokumentu."),
+                    text: "Meno a dátum alebo obrázok podpisu, umiestnený priamo v náhľade."),
         FeatureCard(id: "verify", symbol: "checkmark.seal",
                     title: "Overenie podpisov",
-                    text: "Každý podpis v PDF alebo kontajneri ASiC-E, kto ho vytvoril a výsledok overenia voči zoznamom EÚ."),
+                    text: "Kto podpísal PDF alebo kontajner a výsledok overenia voči zoznamom EÚ."),
         FeatureCard(id: "batch", symbol: "square.stack.3d.up",
                     title: "Dávkové podpisovanie",
-                    text: "Viac PDF naraz, skontrolované v jednom prehľade a podpísané s jedným zadaním PIN."),
+                    text: "Viac PDF naraz, v jednom prehľade a s jedným zadaním PIN."),
         FeatureCard(id: "advocates", symbol: "building.columns",
                     title: "Pre advokátov",
-                    text: "Zaručená konverzia so záznamom v EZZK a s AI detekciou bezpečnostných prvkov priamo na Macu. Autorizácia SAK pridá doložku do kontajnera, ktorý podpísal klient."),
+                    text: "Zaručená konverzia so záznamom v EZZK a AI detekciou prvkov na Macu. Autorizácia SAK do kontajnera klienta."),
     ]
 }
 
@@ -819,9 +830,9 @@ private struct FeatureEntry: View {
     let card: FeatureCard
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Glyph(card.symbol, size: 19)
-                .frame(height: 24, alignment: .leading)
+        VStack(alignment: .leading, spacing: 4) {
+            Glyph(card.symbol, size: 18)
+                .frame(height: 22, alignment: .leading)
             Text(card.title)
                 .font(.body.weight(.semibold))
             Text(card.text)
@@ -829,8 +840,8 @@ private struct FeatureEntry: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, 14)
-        .padding(.bottom, 18)
+        .padding(.top, 12)
+        .padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         // The rule sits above each entry, so the rules of one grid row line up whatever
         // the length of the text below them.

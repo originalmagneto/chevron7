@@ -40,7 +40,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         let output = URL(fileURLWithPath: path).appendingPathComponent("onboarding", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         useAppIcon()
-        let sizes = [("680", NSSize(width: 680, height: 620)), ("480", NSSize(width: 480, height: 560))]
+        let sizes = [("680", OnboardingView.defaultSize), ("480", NSSize(width: 480, height: 560))]
         for step in Onboarding.Step.allCases {
             for (label, size) in sizes {
                 for scheme in Scheme.allCases {
@@ -88,10 +88,38 @@ final class OnboardingSnapshotTests: XCTestCase {
         }
     }
 
+    /// Renders a step, growing the capture until the whole page shows so a capture never hides
+    /// what the window would cut off. Returns how far the page overflowed the requested size.
+    @discardableResult
     private func render(status: OnboardingStatus, step: Onboarding.Step, name: String, scheme: Scheme,
-                        size: NSSize, to directory: URL) {
-        renderView(OnboardingView(status: status, startAt: step, actions: .inert(status), onClose: {}),
-                   name: name, scheme: scheme, size: size, hiddenTitleBar: true, to: directory)
+                        size: NSSize, to directory: URL) -> CGFloat {
+        var reported: CGFloat = 0
+        var view = OnboardingView(status: status, startAt: step, actions: .inert(status), onClose: {})
+        view.onOverflow = { reported = $0 }
+        renderView(view, name: name, scheme: scheme, size: size, hiddenTitleBar: true, to: directory)
+        // The tall render below reports again, so keep what the requested size reported.
+        let overflow = reported
+        if overflow > 0.5 {
+            let tall = NSSize(width: size.width, height: size.height + overflow.rounded(.up))
+            renderView(view, name: name, scheme: scheme, size: tall, hiddenTitleBar: true, to: directory)
+        }
+        return overflow
+    }
+
+    /// Every step fits the guide's default window without scrolling.
+    func testEveryStepFitsTheDefaultWindow() throws {
+        useAppIcon()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("onboarding-fit-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for status in [Self.partly, Self.done] {
+            for step in status.steps {
+                let overflow = render(status: status, step: step, name: step.rawValue, scheme: .light,
+                                      size: OnboardingView.defaultSize, to: directory)
+                XCTAssertLessThanOrEqual(overflow, 0, "\(step) runs \(overflow) pt past the default window")
+            }
+        }
     }
 
     /// `hiddenTitleBar` lays the view out as the guide's window does, under a transparent

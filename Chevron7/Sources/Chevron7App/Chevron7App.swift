@@ -233,7 +233,7 @@ struct Chevron7App: App {
             OnboardingWindowContent()
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 680, height: 620)
+        .defaultSize(OnboardingView.defaultSize)
         .windowResizability(.contentMinSize)
         .defaultPosition(.center)
         .restorationBehavior(.disabled)
