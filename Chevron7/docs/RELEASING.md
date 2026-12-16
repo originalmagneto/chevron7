@@ -76,6 +76,15 @@ Store uploads:
 
 An Admin can create the API key without the Account Holder: App Store Connect, Users and Access, Integrations, App Store Connect API, Team Keys, access "Developer". Apple offers the `.p8` for download only once. The workflow imports the identity into a temporary keychain and deletes it, the `.p12` and the `.p8` at the end of the job.
 
+### Runner
+
+Releases run on a self-hosted runner on the owner's Mac Studio, registered on this repository as `mac-studio` with the label `chevron7-release`. GitHub's `xcode-27` image often had no free machine, and a job then fails with "The job was not acquired by Runner of type hosted". Engine tests stay on `xcode-27`, so pull requests never run on the Studio, and the repository requires approval for workflows from every outside contributor.
+
+- The runner lives in `~/actions-runner` and runs as the owner's login user through the launch agent `actions.runner.originalmagneto-chevron7.mac-studio`. It needs that user logged in and the Mac awake. Manage it with `./svc.sh status`, `./svc.sh stop` and `./svc.sh start` in that folder.
+- `~/actions-runner/.env` sets `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`, because `xcode-select` on the Studio points to the Command Line Tools. `~/actions-runner/.path` holds a plain Homebrew and system `PATH`.
+- Because the job runs as the owner, it signs with the SHA-1 hash of the imported identity, so another Developer ID identity in the owner's keychains is never used, and it restores the owner's keychain search list at the end.
+- When the Studio is off, dispatch the workflow with `-f runner=xcode-27`.
+
 ### Signed test build before merging
 
 Dispatch the workflow from the candidate branch with `publish=false` to build and notarize the same app and DMG without creating a GitHub release, tag or Sparkle appcast:
