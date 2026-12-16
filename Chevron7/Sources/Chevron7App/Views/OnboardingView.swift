@@ -58,6 +58,10 @@ struct OnboardingView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await refresh() }
         }
+        // Started again from Settings or the Help menu while open: back to the first step.
+        .onReceive(NotificationCenter.default.publisher(for: Onboarding.restartNotification)) { _ in
+            go(to: steps.first ?? .welcome)
+        }
         .onChange(of: step) { _, new in
             if new == .finder { actions.containerChoiceOffered() }
         }
@@ -145,7 +149,7 @@ struct OnboardingView: View {
                 .accessibilityHint(info.summary)
             }
             .inspectorCard(padding: 14)
-            Label("Nič sa nezapne bez vášho kliknutia. Každý krok môžete preskočiť a sprievodcu otvoríte znova v ponuke Pomocník.",
+            Label("Nič sa nezapne bez vášho kliknutia. Každý krok môžete preskočiť a sprievodcu spustíte znova v Nastaveniach, časť Všeobecné.",
                   systemImage: "hand.raised")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -323,7 +327,7 @@ struct OnboardingView: View {
         HStack(spacing: 10) {
             Button("Zavrieť") { onClose() }
                 .keyboardShortcut(.cancelAction)
-                .help("Zavrie sprievodcu. Znova ho otvoríte v ponuke Pomocník.")
+                .help("Zavrie sprievodcu. Znova ho spustíte v Nastaveniach, časť Všeobecné, alebo v ponuke Pomocník.")
             Spacer(minLength: 8)
             PageDots(count: steps.count, current: index)
             Spacer(minLength: 8)

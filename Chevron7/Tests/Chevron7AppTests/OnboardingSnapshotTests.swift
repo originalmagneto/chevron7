@@ -56,9 +56,28 @@ final class OnboardingSnapshotTests: XCTestCase {
         }
     }
 
+    func testRenderGeneralSettingsRestartButton() throws {
+        guard let path = ProcessInfo.processInfo.environment["CHEVRON7_SNAPSHOT_DIR"] else {
+            throw XCTSkip("Set CHEVRON7_SNAPSHOT_DIR to render the guide.")
+        }
+        let output = URL(fileURLWithPath: path).appendingPathComponent("onboarding", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let settings = makeSettingsStore()
+        for scheme in Scheme.allCases {
+            renderView(GeneralSettingsPane(settingsStore: settings).environment(settings.ezzkAccountController),
+                       name: "settings-general", scheme: scheme, size: NSSize(width: 640, height: 420), to: output)
+        }
+    }
+
     private func render(status: OnboardingStatus, step: Onboarding.Step, name: String, scheme: Scheme,
                         size: NSSize, to directory: URL) {
-        let view = OnboardingView(status: status, startAt: step, actions: .inert(status), onClose: {})
+        renderView(OnboardingView(status: status, startAt: step, actions: .inert(status), onClose: {}),
+                   name: name, scheme: scheme, size: size, to: directory)
+    }
+
+    private func renderView<V: View>(_ content: V, name: String, scheme: Scheme,
+                                     size: NSSize, to directory: URL) {
+        let view = content
             .frame(width: size.width, height: size.height)
             // cacheDisplay draws the view, not the window behind it.
             .background(Color(nsColor: .windowBackgroundColor))
