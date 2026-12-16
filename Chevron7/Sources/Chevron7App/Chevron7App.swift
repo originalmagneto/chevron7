@@ -227,9 +227,12 @@ struct Chevron7App: App {
         .handlesExternalEvents(matching: [])
         // The first-launch guide, also from Help ▸ Sprievodca Chevron7. One window however
         // many main windows are open; never restored and never the target of Finder's events.
+        // The title bar is hidden so the midnight rail runs up under the window controls, as
+        // the signing panel's header does; the title stays for Mission Control and VoiceOver.
         Window(OnboardingWindow.title, id: OnboardingWindow.id) {
             OnboardingWindowContent()
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 680, height: 620)
         .windowResizability(.contentMinSize)
         .defaultPosition(.center)

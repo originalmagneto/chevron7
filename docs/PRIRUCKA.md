@@ -11,14 +11,14 @@ Podrobný popis toho, čo Chevron7 robí a ako. Stiahnutie, požiadavky a inšta
 
 ## Prvé spustenie
 
-Po novej inštalácii Chevron7 raz otvorí sprievodcu, ktorý vás prevedie prepojeniami s prehliadačmi a Finderom a predstaví hlavné funkcie. Pri každom kroku vidíte, čo je na Macu už zapnuté (zelená fajka), čo je vypnuté (oranžový trojuholník) a čo aplikácia nevie zistiť (prerušovaný kruh).
+Po novej inštalácii Chevron7 raz otvorí sprievodcu, ktorý vás prevedie prepojeniami s prehliadačmi a Finderom a predstaví hlavné funkcie. Kroky sú očíslované v stĺpci vľavo, v úzkom okne v pruhu nad obsahom. Pri každom kroku vidíte, čo je na Macu už zapnuté (**Zapnuté** s fajkou), čo je vypnuté (oranžové **Vypnuté** s trojuholníkom), čo ešte zapnuté nie je alebo čo aplikácia nevie zistiť (**Nezapnuté** a **Nezistené** s prerušovaným kruhom) a čo je na vás (**Voliteľné**).
 
 | Krok | Čo urobíte |
 |---|---|
 | Rozšírenie pre Safari | **Otvoriť nastavenia Safari…** otvorí zoznam rozšírení v Safari, kde Chevron7 zaškrtnete. Po návrate sa stav obnoví sám. |
 | Rozšírenie pre Chrome | **Pridať do Chrome** zapíše prepojenie a otvorí rozšírenie v Internetovom obchode Chrome, rovnako ako v Nastaveniach. Krok sa ukáže, len ak je na Macu Chrome, Edge, Brave, Arc alebo Vivaldi. |
 | Finder | Stav rýchlej akcie **Podpísať v Chevron7**, služby **Overiť podpisy v Chevron7** a náhľadu kontajnerov medzerníkom. **Otvoriť rozšírenia v Systémových nastaveniach…** vás pošle tam, kde ich zapnete. Tu si aj vyberiete, či má kontajnery .asice otvárať Chevron7; na to sa aplikácia potom v tej istej verzii už nepýta. |
-| Čo ešte Chevron7 dokáže | Krátke karty o podpise kartou alebo mobilom, náhľade formulára z portálu, viditeľnom podpise, overení podpisov, dávkovom podpisovaní a funkciách pre advokátov. |
+| Čo ešte Chevron7 dokáže | Krátky prehľad o podpise kartou alebo mobilom, náhľade formulára z portálu, viditeľnom podpise, overení podpisov, dávkovom podpisovaní a funkciách pre advokátov. |
 
 Nič sa nezapne bez vášho kliknutia. Každý krok preskočíte tlačidlom **Preskočiť**, Esc alebo **Zavrieť** sprievodcu zatvorí. Enter pokračuje na ďalší krok a ⌘[ sa vráti späť. Sprievodca sa sám neotvorí, keď Chevron7 spustí podpis zo Safari alebo z Chrome, rýchla akcia či služba vo Finderi alebo otvorenie dokumentu, ani kým prebieha podpis, autorizácia alebo odosielanie do EZZK; vtedy počká na ďalšie bežné spustenie. Ak ste Chevron7 používali už pred aktualizáciou, sám sa neotvorí vôbec. Od začiatku ho kedykoľvek spustíte v **Nastavenia ▸ Všeobecné ▸ Spustiť sprievodcu znova** alebo v ponuke **Pomocník ▸ Sprievodca Chevron7…**.
 
