@@ -699,9 +699,10 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         }
 
         if wantsPAdES {
-            if appearanceRequest != nil, !Self.hasVisibleSignatureField(in: signedData) {
+            if appearanceRequest != nil,
+               !Self.addsVisibleSignatureField(signed: signedData, source: request.pdfData) {
                 throw SigningError.signingFailed(
-                    "Podpis je v PDF, ale grafické pole ostalo neviditeľné (Rect 0×0). Skúste bez PDF/A alebo Reset placement.")
+                    "Podpis je v PDF, ale vizuálna pečiatka v ňom nie je viditeľná. Umiestnite pečiatku na stránke znova alebo podpíšte bez prevodu do PDF/A.")
             }
             return SignedConversionResult(pdfData: signedData,
                                           asicData: nil,
@@ -753,7 +754,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 .intersection(cropBox)
         }
         guard pageRect.width > 8, pageRect.height > 8 else {
-            throw SigningError.signingFailed("Vizuálny podpis je mimo stranu dokumentu (po PDF/A sa zmenili rozmery). Reset placement a skúste znova.")
+            throw SigningError.signingFailed("Vizuálna pečiatka je mimo strany dokumentu, po prevode do PDF/A sa mohli zmeniť rozmery strany. Umiestnite pečiatku znova a skúste to ešte raz.")
         }
         let placement = VisibleSignaturePlacement(pageIndex: pageIndex,
                                                   pageRect: pageRect,
@@ -1037,12 +1038,57 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         return .signingFailed(error.localizedDescription)
     }
 
-    static func hasVisibleSignatureField(in pdf: Data) -> Bool {
-        guard let sig = pdf.range(of: Data("/FT /Sig".utf8)) else { return false }
-        let window = pdf[sig.lowerBound..<min(pdf.endIndex, sig.lowerBound + 400)]
-        let text = String(decoding: window, as: UTF8.self)
-        if text.contains("[0.0 0.0 0.0 0.0]") || text.contains("[0 0 0 0]") { return false }
-        return text.contains("/Rect")
+    /// Whether signing added a signature field with a visible area. A card signature
+    /// with a qualified timestamp first adds a document timestamp, whose field has a
+    /// zero `/Rect` and comes first in the file, so every signature field counts,
+    /// each object by its newest revision, compared with the source.
+    static func addsVisibleSignatureField(signed: Data, source: Data) -> Bool {
+        let signedCount = max(visibleSignatureFieldCount(in: signed), visibleSignatureWidgetCount(in: signed))
+        let sourceCount = max(visibleSignatureFieldCount(in: source), visibleSignatureWidgetCount(in: source))
+        return signedCount > sourceCount
+    }
+
+    /// PDFKit's view of the same, which also reads fields kept in object streams.
+    static func visibleSignatureWidgetCount(in pdf: Data) -> Int {
+        guard let document = PDFDocument(data: pdf) else { return 0 }
+        var count = 0
+        for index in 0..<document.pageCount {
+            guard let page = document.page(at: index) else { continue }
+            count += page.annotations.filter {
+                $0.widgetFieldType == .signature && $0.bounds.width > 1 && $0.bounds.height > 1
+            }.count
+        }
+        return count
+    }
+
+    static func visibleSignatureFieldCount(in pdf: Data) -> Int {
+        // ISO Latin 1 maps every byte to one character, so offsets stay byte offsets.
+        guard let text = String(data: pdf, encoding: .isoLatin1) as NSString?,
+              let fieldType = try? NSRegularExpression(pattern: "/FT\\s*/Sig\\b"),
+              let header = try? NSRegularExpression(pattern: "(\\d+)\\s+(\\d+)\\s+obj\\b"),
+              let rect = try? NSRegularExpression(
+                pattern: "/Rect\\s*\\[\\s*([-+0-9.]+)\\s+([-+0-9.]+)\\s+([-+0-9.]+)\\s+([-+0-9.]+)\\s*\\]")
+        else { return 0 }
+        var visibleByObject: [String: Bool] = [:]
+        for match in fieldType.matches(in: text as String, range: NSRange(location: 0, length: text.length)) {
+            let before = NSRange(location: 0, length: match.range.location)
+            guard let objectHeader = header.matches(in: text as String, range: before).last else { continue }
+            let objectStart = objectHeader.range.location
+            let endRange = text.range(of: "endobj", range: NSRange(location: match.range.location,
+                                                                   length: text.length - match.range.location))
+            let objectEnd = endRange.location == NSNotFound ? text.length : endRange.location
+            let body = NSRange(location: objectStart, length: objectEnd - objectStart)
+            let key = text.substring(with: objectHeader.range(at: 1)) + " " + text.substring(with: objectHeader.range(at: 2))
+            var visible = false
+            if let found = rect.firstMatch(in: text as String, range: body) {
+                let values = (1...4).compactMap { Double(text.substring(with: found.range(at: $0))) }
+                if values.count == 4 {
+                    visible = abs(values[2] - values[0]) > 1 && abs(values[3] - values[1]) > 1
+                }
+            }
+            visibleByObject[key] = visible
+        }
+        return visibleByObject.values.filter { $0 }.count
     }
 
     static func makeWorkspace(fileManager: FileManager = .default) throws -> URL {
