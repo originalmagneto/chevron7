@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import AppKit
+import Chevron7Identity
 import Foundation
 import Observation
 
 /// The first-launch guide: the Safari extension, the Chrome extension, Finder and a short
-/// tour of what the app does. It opens once, by itself, on a regular launch, and again
-/// whenever the person picks it from the Help menu. Nothing in it switches anything on
-/// without a click.
+/// tour of what the app does. It opens by itself once, on a regular launch of a new
+/// install, and again whenever the person picks it from Settings ▸ Všeobecné or the Help
+/// menu. Nothing in it switches anything on without a click.
 enum Onboarding {
     /// Raised when the guide changes enough to be worth showing to everyone once more.
     static let revision = 1
@@ -34,6 +35,40 @@ enum Onboarding {
         return context.launchMode == .normal && context.isRegularApp
             && !context.openedDocuments && !context.isBusy
     }
+
+    /// Keys a copy that ran before leaves in its defaults: Sparkle's first-launch flag, the
+    /// main window's frame, the Safari agent's registration, the .asice question, the
+    /// settings and the document lists. Any one of them means this is not a new install.
+    static let existingInstallMarkers = [
+        "SUHasLaunchedBefore",
+        "NSWindow Frame SwiftUI.WindowGroup",
+        "webBridgeAgent.registeredDefinition",
+        ContainerDefaultApp.offeredVersionKey,
+        "\(ProductIdentity.bundleIdentifier).settings.v1",
+        "\(ProductIdentity.bundleIdentifier).signedDocuments.v1",
+        "\(ProductIdentity.bundleIdentifier).recentDocuments.v1",
+    ]
+
+    static func isExistingInstall(_ defaults: UserDefaults) -> Bool {
+        existingInstallMarkers.contains { defaults.object(forKey: $0) != nil }
+    }
+
+    /// Decides once, at the very start of the first launch of a version with the guide and
+    /// before that launch writes any marker, whether this is a new install. A new install
+    /// gets revision 0 recorded, so the guide still opens on a later regular launch even when
+    /// the first one came from a portal or Finder; a copy that ran before counts the guide
+    /// as seen and never opens it by itself. Later launches find the key and change nothing.
+    static func classifyInstall(defaults: UserDefaults) {
+        guard defaults.object(forKey: seenRevisionKey) == nil else { return }
+        if isExistingInstall(defaults) {
+            markSeen(in: defaults)
+        } else {
+            defaults.set(0, forKey: seenRevisionKey)
+        }
+    }
+
+    /// Settings ▸ Všeobecné starts the guide over: an open guide goes back to its first step.
+    static let restartNotification = Notification.Name("app.slovensko.chevron7.onboarding.restart")
 
     static func seenRevision(in defaults: UserDefaults) -> Int {
         defaults.integer(forKey: seenRevisionKey)

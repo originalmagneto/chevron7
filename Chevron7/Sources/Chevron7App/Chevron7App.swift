@@ -27,6 +27,8 @@ final class Chevron7AppModel {
     private let recordFirstNotifier: RecordFirstNotifier
 
     init() {
+        // First, before Sparkle, the Safari agent or a window writes anything this launch.
+        Onboarding.classifyInstall(defaults: .standard)
         let settings = AppSettingsStore()
         let recentDocuments = RecentDocumentStore(settingsStore: settings)
         settingsStore = settings
@@ -315,6 +317,7 @@ private struct Chevron7Commands: Commands {
         CommandGroup(replacing: .help) {
             Button {
                 AppDelegate.becomeRegularApp()
+                NotificationCenter.default.post(name: Onboarding.restartNotification, object: nil)
                 openWindow(id: OnboardingWindow.id)
             } label: {
                 Label("Sprievodca Chevron7…", systemImage: "sparkles")

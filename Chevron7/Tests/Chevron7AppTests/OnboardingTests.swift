@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
+@testable import Chevron7Kit
 import Chevron7TestSupport
 import Foundation
 import XCTest
@@ -55,6 +56,44 @@ final class OnboardingTests: XCTestCase {
 
     func testSigningOrEZZKWorkKeepsTheGuideClosed() {
         XCTAssertFalse(Onboarding.shouldPresent(seenRevision: 0, context: context(busy: true)))
+    }
+
+    // MARK: New installs only
+
+    func testNewInstallIsRecordedAndShowsTheGuide() {
+        let defaults = MemoryUserDefaults()
+        Onboarding.classifyInstall(defaults: defaults)
+        XCTAssertEqual(defaults.object(forKey: Onboarding.seenRevisionKey) as? Int, 0)
+        XCTAssertTrue(Onboarding.shouldPresent(seenRevision: Onboarding.seenRevision(in: defaults),
+                                               context: context()))
+    }
+
+    func testExistingInstallNeverShowsTheGuideByItself() {
+        for marker in Onboarding.existingInstallMarkers {
+            let defaults = MemoryUserDefaults()
+            defaults.set(true, forKey: marker)
+            Onboarding.classifyInstall(defaults: defaults)
+            XCTAssertFalse(Onboarding.shouldPresent(seenRevision: Onboarding.seenRevision(in: defaults),
+                                                    context: context()), marker)
+        }
+    }
+
+    func testFirstLaunchFromAPortalStillLeavesTheGuideForTheNextRegularLaunch() {
+        let defaults = MemoryUserDefaults()
+        Onboarding.classifyInstall(defaults: defaults)
+        XCTAssertFalse(Onboarding.shouldPresent(seenRevision: Onboarding.seenRevision(in: defaults),
+                                                context: context(.webSigning, regular: false)))
+        // That launch registered the Safari agent and Sparkle; the decision already stands.
+        defaults.set(true, forKey: "SUHasLaunchedBefore")
+        defaults.set(Data(), forKey: "webBridgeAgent.registeredDefinition")
+        Onboarding.classifyInstall(defaults: defaults)
+        XCTAssertTrue(Onboarding.shouldPresent(seenRevision: Onboarding.seenRevision(in: defaults),
+                                               context: context()))
+    }
+
+    func testMarkersMatchTheKeysTheAppWrites() {
+        XCTAssertTrue(Onboarding.existingInstallMarkers.contains(AppSettings.storageKey))
+        XCTAssertTrue(Onboarding.existingInstallMarkers.contains(ContainerDefaultApp.offeredVersionKey))
     }
 
     func testPresenterHandsTheRequestToOneWindow() {
