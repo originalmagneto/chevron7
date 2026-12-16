@@ -2,11 +2,25 @@
 
 Podrobný popis toho, čo Chevron7 robí a ako. Stiahnutie, požiadavky a inštalácia sú v [README](../README.md#stiahnutie), zostavenie zo zdrojov v [DEVELOPMENT.md](../Chevron7/docs/DEVELOPMENT.md).
 
+- [Prvé spustenie](#prvé-spustenie)
 - [Podpisovanie](#podpisovanie)
 - [Podpisovanie na štátnych weboch](#podpisovanie-na-štátnych-weboch)
 - [Zaručená konverzia](#zaručená-konverzia)
 - [Detekcia bezpečnostných prvkov a učenie](#detekcia-bezpečnostných-prvkov-a-učenie)
 - [Kde sú vaše súbory](#kde-sú-vaše-súbory)
+
+## Prvé spustenie
+
+Po inštalácii Chevron7 raz otvorí sprievodcu, ktorý vás prevedie prepojeniami s prehliadačmi a Finderom a predstaví hlavné funkcie. Pri každom kroku vidíte, čo je na Macu už zapnuté (zelená fajka), čo je vypnuté (oranžový trojuholník) a čo aplikácia nevie zistiť (prerušovaný kruh).
+
+| Krok | Čo urobíte |
+|---|---|
+| Rozšírenie pre Safari | **Otvoriť nastavenia Safari…** otvorí zoznam rozšírení v Safari, kde Chevron7 zaškrtnete. Po návrate sa stav obnoví sám. |
+| Rozšírenie pre Chrome | **Pridať do Chrome** zapíše prepojenie a otvorí rozšírenie v Internetovom obchode Chrome, rovnako ako v Nastaveniach. Krok sa ukáže, len ak je na Macu Chrome, Edge, Brave, Arc alebo Vivaldi. |
+| Finder | Stav rýchlej akcie **Podpísať v Chevron7**, služby **Overiť podpisy v Chevron7** a náhľadu kontajnerov medzerníkom. **Otvoriť rozšírenia v Systémových nastaveniach…** vás pošle tam, kde ich zapnete. Tu si aj vyberiete, či má kontajnery .asice otvárať Chevron7; na to sa aplikácia potom v tej istej verzii už nepýta. |
+| Čo ešte Chevron7 dokáže | Krátke karty o podpise kartou alebo mobilom, náhľade formulára z portálu, viditeľnom podpise, overení podpisov, dávkovom podpisovaní a funkciách pre advokátov. |
+
+Nič sa nezapne bez vášho kliknutia. Každý krok preskočíte tlačidlom **Preskočiť**, Esc alebo **Zavrieť** sprievodcu zatvorí. Enter pokračuje na ďalší krok a ⌘[ sa vráti späť. Sprievodca sa sám neotvorí, keď Chevron7 spustí podpis zo Safari alebo z Chrome, rýchla akcia či služba vo Finderi alebo otvorenie dokumentu, ani kým prebieha podpis, autorizácia alebo odosielanie do EZZK; vtedy počká na ďalšie bežné spustenie. Po aktualizácii z verzie bez sprievodcu sa raz ukáže aj doterajším používateľom. Kedykoľvek ho otvoríte v ponuke **Pomocník ▸ Sprievodca Chevron7…**.
 
 ## Podpisovanie
 
@@ -97,7 +111,7 @@ Označte vo Finderi jedno alebo viac PDF, prípadne priečinok, a v kontextovej 
 
 ### Náhľad kontajnera medzerníkom
 
-Označte vo Finderi kontajner .asice a stlačte medzerník. Náhľad ukáže súbory v kontajneri, každý podpis s menom podpisujúceho, časom, ktorý podpis uvádza, a informáciou, či má časovú pečiatku, a pod tým strany vložených PDF. Náhľad podpisy neoveruje: certifikáty, pečiatky ani zmeny nekontroluje a hlási to oranžovým riadkom **Neoverené**. Overenie získate otvorením kontajnera v Chevron7. Tlačidlo vpravo hore v náhľade otvára kontajner v aplikácii, ktorú má Mac pre súbory .asice nastavenú ako predvolenú. Ak to nie je Chevron7, aplikácia sa po inštalácii a po každej aktualizácii raz opýta, či ich má otvárať ona, a zmeniť to môžete v **Nastavenia ▸ Prehliadač a Finder**.
+Označte vo Finderi kontajner .asice a stlačte medzerník. Náhľad ukáže súbory v kontajneri, každý podpis s menom podpisujúceho, časom, ktorý podpis uvádza, a informáciou, či má časovú pečiatku, a pod tým strany vložených PDF. Náhľad podpisy neoveruje: certifikáty, pečiatky ani zmeny nekontroluje a hlási to oranžovým riadkom **Neoverené**. Overenie získate otvorením kontajnera v Chevron7. Tlačidlo vpravo hore v náhľade otvára kontajner v aplikácii, ktorú má Mac pre súbory .asice nastavenú ako predvolenú. Ak to nie je Chevron7, ponúkne vám to zmeniť [sprievodca pri prvom spustení](#prvé-spustenie). Inak sa aplikácia po inštalácii a po každej aktualizácii raz opýta, či ich má otvárať ona. Zmeniť to môžete aj v **Nastavenia ▸ Prehliadač a Finder**.
 
 ## Podpisovanie na štátnych weboch
 

@@ -1,0 +1,84 @@
+// SPDX-FileCopyrightText: 2026 Marián Čuprík
+// SPDX-License-Identifier: EUPL-1.2
+
+import AppKit
+import SwiftUI
+import XCTest
+@testable import Chevron7App
+
+/// Renders every step of the first-launch guide to PNG, light and dark, at the window's
+/// default size and at its narrowest. Runs only when `CHEVRON7_SNAPSHOT_DIR` names an
+/// output folder. The status is synthetic and the buttons do nothing: no browser, Finder,
+/// Safari or default app of this Mac is read or changed.
+@MainActor
+final class OnboardingSnapshotTests: XCTestCase {
+    private enum Scheme: CaseIterable {
+        case light, dark
+        var suffix: String { self == .light ? "light" : "dark" }
+        var appearance: NSAppearance? { NSAppearance(named: self == .light ? .aqua : .darkAqua) }
+    }
+
+    /// A Mac halfway there: Safari's extension off, Chrome found without the host, the
+    /// Quick Action on, the preview on, `.asice` opened by another app.
+    private static let partly = OnboardingStatus(
+        safariExtension: .disabled, safariBridgeNeedsAttention: false,
+        chromium: .notInstalled(browsers: [.chrome, .edge]), hasChromeHost: true, hasChromeStore: true,
+        quickAction: .visible, verifyService: .available, quickLook: .enabled,
+        containerHandler: "Podpisovač", containerIsDefault: false)
+
+    /// Everything switched on.
+    private static let done = OnboardingStatus(
+        safariExtension: .enabled, safariBridgeNeedsAttention: false,
+        chromium: .installed(browsers: [.chrome, .edge]), hasChromeHost: true, hasChromeStore: true,
+        quickAction: .visible, verifyService: .available, quickLook: .enabled,
+        containerHandler: "Chevron7", containerIsDefault: true)
+
+    func testRenderEveryStep() throws {
+        guard let path = ProcessInfo.processInfo.environment["CHEVRON7_SNAPSHOT_DIR"] else {
+            throw XCTSkip("Set CHEVRON7_SNAPSHOT_DIR to render the guide.")
+        }
+        let output = URL(fileURLWithPath: path).appendingPathComponent("onboarding", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let sizes = [("680", NSSize(width: 680, height: 620)), ("480", NSSize(width: 480, height: 560))]
+        for step in Onboarding.Step.allCases {
+            for (label, size) in sizes {
+                for scheme in Scheme.allCases {
+                    render(status: Self.partly, step: step, name: "\(step.rawValue)-\(label)", scheme: scheme,
+                           size: size, to: output)
+                }
+            }
+        }
+        for step in [Onboarding.Step.welcome, .safari, .finder] {
+            for scheme in Scheme.allCases {
+                render(status: Self.done, step: step, name: "\(step.rawValue)-done", scheme: scheme,
+                       size: sizes[0].1, to: output)
+            }
+        }
+    }
+
+    private func render(status: OnboardingStatus, step: Onboarding.Step, name: String, scheme: Scheme,
+                        size: NSSize, to directory: URL) {
+        let view = OnboardingView(status: status, startAt: step, actions: .inert(status), onClose: {})
+            .frame(width: size.width, height: size.height)
+            // cacheDisplay draws the view, not the window behind it.
+            .background(Color(nsColor: .windowBackgroundColor))
+        let host = NSHostingView(rootView: view)
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = scheme.appearance
+        host.appearance = scheme.appearance
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        host.layoutSubtreeIfNeeded()
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        scheme.appearance?.performAsCurrentDrawingAppearance {
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+        }
+        try? bitmap.representation(using: .png, properties: [:])?
+            .write(to: directory.appendingPathComponent("\(name)-\(scheme.suffix).png"))
+        window.contentView = nil
+        window.close()
+    }
+}

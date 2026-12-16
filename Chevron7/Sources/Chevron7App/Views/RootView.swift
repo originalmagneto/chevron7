@@ -24,6 +24,8 @@ struct RootView: View {
     }
 
     @Bindable var model: Chevron7AppModel
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @State private var selection: SidebarSection = .signing
     /// Remembered per window, as the split view's own autosave did; changed only without
     /// animation (`Binding.sidebarVisibility`).
@@ -449,6 +451,10 @@ struct RootView: View {
             // Documents Finder handed over, also those that arrived before this
             // window existed (a launch by "Open With").
             .task(id: model.externalOpen.requestCount) { await openExternalDocuments() }
+            // The first-launch guide, asked for once the launch settled; one main window opens it.
+            .task(id: model.onboarding.requestCount) {
+                if model.onboarding.takePending() { openWindow(id: OnboardingWindow.id) }
+            }
             // A record-first conversion to finish: a notification, the sidebar or the Register.
             .task(id: model.pendingConversionOpen.requestCount) {
                 if let id = model.pendingConversionOpen.take() { openPendingConversion(id) }
@@ -698,6 +704,8 @@ struct RootView: View {
     private func openExternalDocuments() async {
         let urls = model.externalOpen.takePending()
         guard !urls.isEmpty else { return }
+        // Documents to work on: the guide steps aside (Help ▸ Sprievodca Chevron7 brings it back).
+        dismissWindow(id: OnboardingWindow.id)
         selection = .signing
         await signingStore.openDocuments(urls)
     }
