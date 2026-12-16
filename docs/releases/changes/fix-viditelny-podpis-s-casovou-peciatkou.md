@@ -1,0 +1,1 @@
+- **Podpis kartou s viditeľnou pečiatkou a kvalifikovanou časovou pečiatkou sa znova uloží.** Pri podpise PDF kartou so zapnutou vizuálnou pečiatkou a kvalifikovanou časovou pečiatkou Chevron7 nesprávne hlásil, že grafické pole ostalo neviditeľné (Rect 0×0), a podpísaný súbor neuložil. Podpis aj pečiatka boli pritom v poriadku. Ak sa vám to stalo, dokument stačí podpísať znova.
