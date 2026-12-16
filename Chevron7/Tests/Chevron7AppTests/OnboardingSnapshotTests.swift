@@ -39,13 +39,21 @@ final class OnboardingSnapshotTests: XCTestCase {
         }
         let output = URL(fileURLWithPath: path).appendingPathComponent("onboarding", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        let sizes = [("680", NSSize(width: 680, height: 620)), ("480", NSSize(width: 480, height: 560))]
+        useAppIcon()
+        let sizes = [("680", OnboardingView.defaultSize), ("480", NSSize(width: 480, height: 560))]
         for step in Onboarding.Step.allCases {
             for (label, size) in sizes {
                 for scheme in Scheme.allCases {
                     render(status: Self.partly, step: step, name: "\(step.rawValue)-\(label)", scheme: scheme,
                            size: size, to: output)
                 }
+            }
+        }
+        // Just above the breakpoint the content column is at its narrowest.
+        for step in [Onboarding.Step.welcome, .finder] {
+            for scheme in Scheme.allCases {
+                render(status: Self.partly, step: step, name: "\(step.rawValue)-610", scheme: scheme,
+                       size: NSSize(width: 610, height: 600), to: output)
             }
         }
         for step in [Onboarding.Step.welcome, .safari, .finder] {
@@ -69,21 +77,67 @@ final class OnboardingSnapshotTests: XCTestCase {
         }
     }
 
-    private func render(status: OnboardingStatus, step: Onboarding.Step, name: String, scheme: Scheme,
-                        size: NSSize, to directory: URL) {
-        renderView(OnboardingView(status: status, startAt: step, actions: .inert(status), onClose: {}),
-                   name: name, scheme: scheme, size: size, to: directory)
+    /// A test runner has no bundle icon, so the rail would show a generic folder. Lend it
+    /// the real one from Assets for the capture.
+    private func useAppIcon() {
+        let icon = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Assets/Chevron7.icns")
+        if let image = NSImage(contentsOf: icon) {
+            NSApplication.shared.applicationIconImage = image
+        }
     }
 
+    /// Renders a step, growing the capture until the whole page shows so a capture never hides
+    /// what the window would cut off. Returns how far the page overflowed the requested size.
+    @discardableResult
+    private func render(status: OnboardingStatus, step: Onboarding.Step, name: String, scheme: Scheme,
+                        size: NSSize, to directory: URL) -> CGFloat {
+        var reported: CGFloat = 0
+        var view = OnboardingView(status: status, startAt: step, actions: .inert(status), onClose: {})
+        view.onOverflow = { reported = $0 }
+        renderView(view, name: name, scheme: scheme, size: size, hiddenTitleBar: true, to: directory)
+        // The tall render below reports again, so keep what the requested size reported.
+        let overflow = reported
+        if overflow > 0.5 {
+            let tall = NSSize(width: size.width, height: size.height + overflow.rounded(.up))
+            renderView(view, name: name, scheme: scheme, size: tall, hiddenTitleBar: true, to: directory)
+        }
+        return overflow
+    }
+
+    /// Every step fits the guide's default window without scrolling.
+    func testEveryStepFitsTheDefaultWindow() throws {
+        useAppIcon()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("onboarding-fit-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for status in [Self.partly, Self.done] {
+            for step in status.steps {
+                let overflow = render(status: status, step: step, name: step.rawValue, scheme: .light,
+                                      size: OnboardingView.defaultSize, to: directory)
+                XCTAssertLessThanOrEqual(overflow, 0, "\(step) runs \(overflow) pt past the default window")
+            }
+        }
+    }
+
+    /// `hiddenTitleBar` lays the view out as the guide's window does, under a transparent
+    /// title bar, so the top safe area matches. The window controls themselves are not drawn.
     private func renderView<V: View>(_ content: V, name: String, scheme: Scheme,
-                                     size: NSSize, to directory: URL) {
+                                     size: NSSize, hiddenTitleBar: Bool = false, to directory: URL) {
         let view = content
             .frame(width: size.width, height: size.height)
             // cacheDisplay draws the view, not the window behind it.
             .background(Color(nsColor: .windowBackgroundColor))
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        let style: NSWindow.StyleMask = hiddenTitleBar ? [.titled, .fullSizeContentView] : [.titled]
+        let window = NSWindow(contentRect: host.frame, styleMask: style, backing: .buffered, defer: false)
+        if hiddenTitleBar {
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+        }
         window.isReleasedWhenClosed = false
         window.appearance = scheme.appearance
         host.appearance = scheme.appearance
