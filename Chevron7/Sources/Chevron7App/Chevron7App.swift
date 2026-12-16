@@ -20,6 +20,8 @@ final class Chevron7AppModel {
     let externalOpen = ExternalDocumentOpen()
     /// A stored record-first conversion to open in ZaKo.
     let pendingConversionOpen = PendingConversionOpen()
+    /// Opens the first-launch guide in a main window's place.
+    let onboarding = OnboardingPresenter()
     /// Polls EZZK for record-first conversions waiting in the background and notifies.
     let recordFirstWatcher: RecordFirstWatcher
     private let recordFirstNotifier: RecordFirstNotifier
@@ -84,11 +86,27 @@ final class Chevron7AppModel {
         // An update found in the background waits while a signature, a ZaKo
         // authorization, a browser request or an EZZK submission is under way.
         updater = AppUpdater(isBusy: { cardWorkInProgress() || checker.hasWorkInFlight })
-        // After installing and after each update, once the launch has settled: which app
-        // opens containers. Same busy rule as the update prompt.
+        // Once the launch has settled, one of two things, never both: the first-launch
+        // guide, which also offers the .asice choice, or else (after installing and after
+        // each update) the question which app opens containers. The wait lets a Finder
+        // open event that started the app arrive first. Same busy rule as the update
+        // prompt, plus browser and integration requests.
         if AppLaunchMode.current == .normal {
+            let onboarding = onboarding
+            let integrationsBusy = integrationService
             Task { @MainActor in
-                try? await Task.sleep(for: .seconds(3))
+                try? await Task.sleep(for: .seconds(1.5))
+                let context = Onboarding.LaunchContext(
+                    launchMode: AppLaunchMode.current,
+                    isRegularApp: NSApp.activationPolicy() == .regular,
+                    openedDocuments: AppDelegate.openedDocumentsThisLaunch,
+                    isBusy: cardWorkInProgress() || checker.hasWorkInFlight
+                        || integrationsBusy.isBusy || browserSigning.isWorking)
+                if Onboarding.shouldPresent(seenRevision: Onboarding.seenRevision(in: .standard), context: context) {
+                    onboarding.request()
+                    return
+                }
+                try? await Task.sleep(for: .seconds(1.5))
                 await ContainerDefaultApp.offerIfNeeded(isBusy: { cardWorkInProgress() || checker.hasWorkInFlight })
             }
         }
@@ -205,6 +223,16 @@ struct Chevron7App: App {
         // The main group takes no external events, so SwiftUI handed a document opened
         // from Finder to this scene and the open showed Settings (F13, 2026-11-20).
         .handlesExternalEvents(matching: [])
+        // The first-launch guide, also from Help ▸ Sprievodca Chevron7. One window however
+        // many main windows are open; never restored and never the target of Finder's events.
+        Window(OnboardingWindow.title, id: OnboardingWindow.id) {
+            OnboardingWindowContent()
+        }
+        .defaultSize(width: 680, height: 620)
+        .windowResizability(.contentMinSize)
+        .defaultPosition(.center)
+        .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])
         Window("Trénovanie detektora", id: DetectorTrainingWindow.id) {
             DetectorTrainingView(settingsStore: model.settingsStore)
         }
@@ -216,6 +244,7 @@ struct Chevron7App: App {
 
 private struct Chevron7Commands: Commands {
     @FocusedValue(\.chevron7CommandActions) private var actions
+    @Environment(\.openWindow) private var openWindow
     let updater: AppUpdater
 
     var body: some Commands {
@@ -284,6 +313,13 @@ private struct Chevron7Commands: Commands {
         }
 
         CommandGroup(replacing: .help) {
+            Button {
+                AppDelegate.becomeRegularApp()
+                openWindow(id: OnboardingWindow.id)
+            } label: {
+                Label("Sprievodca Chevron7…", systemImage: "sparkles")
+            }
+            Divider()
             Button {
                 NSWorkspace.shared.open(AppLinks.donate)
             } label: {
@@ -404,7 +440,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     static func isMainWindow(_ window: NSWindow) -> Bool {
         guard let identifier = window.identifier?.rawValue, !(window is NSPanel) else { return false }
-        return ![SettingsWindow.id, DetectorTrainingWindow.id].contains(identifier)
+        return ![SettingsWindow.id, DetectorTrainingWindow.id, OnboardingWindow.id].contains(identifier)
     }
 
     @MainActor
@@ -434,6 +470,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 enum SettingsWindow {
     static let id = "settings"
+}
+
+/// The guide with the real integrations; closing it closes its window.
+private struct OnboardingWindowContent: View {
+    @Environment(\.dismissWindow) private var dismissWindow
+
+    var body: some View {
+        OnboardingView(actions: .live()) { dismissWindow(id: OnboardingWindow.id) }
+    }
 }
 
 /// Opens (or fronts) the settings window; replaces `SettingsLink` now that the
