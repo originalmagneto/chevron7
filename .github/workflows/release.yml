@@ -18,6 +18,11 @@ on:
         type: boolean
         required: false
         default: true
+      runner:
+        description: "Runner: the self-hosted Mac Studio, or GitHub's xcode-27 image when the Studio is off"
+        type: choice
+        options: [chevron7-release, xcode-27]
+        default: chevron7-release
 
 permissions:
   contents: write
@@ -28,7 +33,10 @@ concurrency:
 
 jobs:
   release:
-    runs-on: xcode-27
+    # The self-hosted Mac Studio carries the label chevron7-release and runs only
+    # this workflow (push to main or a manual run). GitHub's xcode-27 image often
+    # has no free machine; pick it by hand when the Studio is unavailable.
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.runner || 'chevron7-release' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
@@ -95,6 +103,8 @@ jobs:
         run: |
           keychain="$RUNNER_TEMP/chevron7-signing.keychain-db"
           password="$(uuidgen)"
+          # The Studio runs as its owner: remember the search list to restore it.
+          security list-keychains -d user | tr -d '"' | sed 's/^ *//' > "$RUNNER_TEMP/keychain-search-list"
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
@@ -105,7 +115,9 @@ jobs:
           rm -f "$RUNNER_TEMP/developer-id.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
 
-          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)"
+          # The SHA-1 hash, so another Developer ID identity in the owner's
+          # keychains can never be picked or make the name ambiguous.
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/ { print $2; exit }')"
           [[ -n "$identity" ]] || { echo "Developer ID Application identity not found in the .p12" >&2; exit 1; }
 
           printf '%s' "$API_KEY" | /usr/bin/base64 -D > "$RUNNER_TEMP/AuthKey.p8"
@@ -226,3 +238,9 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/AuthKey.p8"
           security delete-keychain "$RUNNER_TEMP/chevron7-signing.keychain-db" 2>/dev/null || true
+          if [[ -s "$RUNNER_TEMP/keychain-search-list" ]]; then
+            list=()
+            while IFS= read -r line; do [[ -n "$line" ]] && list+=("$line"); done < "$RUNNER_TEMP/keychain-search-list"
+            security list-keychains -d user -s "${list[@]}"
+            rm -f "$RUNNER_TEMP/keychain-search-list"
+          fi
