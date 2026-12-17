@@ -187,6 +187,18 @@ final class CardReaderStatusTests: XCTestCase {
         XCTAssertNotEqual(stored, CardPresenceMonitor.cardTokens(["eid:2", "ica:3"]))
     }
 
+    func testTokenCallbackFromCryptoTokenKitQueueReachesMainActorWithoutTrapping() async {
+        // CryptoTokenKit delivers token events on its XPC queue. The handler must not be
+        // main-actor isolated, or Swift 6 traps on entry (crash in 1.29.1 on an eID insert).
+        let delivered = expectation(description: "refresh on main actor")
+        let handler = CardPresenceMonitor.hopToMain {
+            MainActor.assertIsolated()
+            delivered.fulfill()
+        }
+        DispatchQueue(label: "test.ctkd.token-client").async { handler() }
+        await fulfillment(of: [delivered], timeout: 5)
+    }
+
     func testCardChangeWakesReaderAndClearsPreviousSelectionBeforeFreshProbe() async {
         var events: [String] = []
         let status = CardReaderStatus(discover: { [card] in
