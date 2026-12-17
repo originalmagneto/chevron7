@@ -135,6 +135,31 @@ final class ContainerPreviewTests: XCTestCase {
         XCTAssertTrue(lines.contains("Vydavateľ: Testovacia CA Chevron7, Chevron7 Test"), lines.description)
         XCTAssertTrue(lines.contains("Pokrýva: zmluva č. 1.pdf"), lines.description)
 
+        // Two signatures in one file are two cards, each with its own data.
+        let second = xml.components(separatedBy: "<ds:Signature>")[1].components(separatedBy: "</ds:Signature>")[0]
+            .replacingOccurrences(of: certificate, with: "")
+            .replacingOccurrences(of: "<xades:SignatureTimeStamp>", with: "<xades:Other>")
+            .replacingOccurrences(of: "</xades:SignatureTimeStamp>", with: "</xades:Other>")
+            .replacingOccurrences(of: "2026-12-01T08:30:00Z", with: "2026-12-02T10:00:00Z")
+            .replacingOccurrences(of: "zmluva%20%C4%8D.%201.pdf", with: "dodatok.pdf")
+        let twoSignatures = xml.replacingOccurrences(of: "</asic:XAdESSignatures>",
+                                                     with: "<ds:Signature>\(second)</ds:Signature></asic:XAdESSignatures>")
+        let both = try XCTUnwrap(ContainerPreview(container: try container([
+            ("zmluva č. 1.pdf", try pdf(pages: 1)),
+            ("dodatok.pdf", try pdf(pages: 1)),
+            ("META-INF/signatures001.xml", Data(twoSignatures.utf8)),
+        ])))
+        XCTAssertEqual(both.signatures.count, 2)
+        XCTAssertEqual(both.signatures[0].signer, "MANDATÁR JUDr. Jana Vzorová OPRÁVNENIE 9999")
+        XCTAssertEqual(both.signatures[0].level, "T")
+        XCTAssertEqual(both.signatures[0].covers, ["zmluva č. 1.pdf"])
+        XCTAssertNil(both.signatures[1].signer)
+        XCTAssertEqual(both.signatures[1].level, "B")
+        XCTAssertNil(both.signatures[1].timestamp)
+        XCTAssertEqual(both.signatures[1].claimedSigningTime, ISO8601DateFormatter().date(from: "2026-12-02T10:00:00Z"))
+        XCTAssertEqual(both.signatures[1].covers, ["dodatok.pdf"])
+        XCTAssertEqual(both.summaryLines(containerName: "a.asice")[2], "Podpísaný kontajner · 2 súbory · 2 podpisy")
+
         // A signature without a certificate or a readable token still says what it has.
         let bare = try XCTUnwrap(ContainerPreview(container: try container([
             ("a.pdf", try pdf(pages: 1)),
@@ -145,6 +170,16 @@ final class ContainerPreviewTests: XCTestCase {
         XCTAssertNil(bare.signatures.first?.signer)
         XCTAssertTrue(bare.summaryLines(containerName: "a.asice").contains("Podpisujúci neuvedený"))
         XCTAssertTrue(bare.summaryLines(containerName: "a.asice").contains("Časová pečiatka: áno, údaje neprečítané"))
+    }
+
+    func testTheEnginesTimestampedXAdESIsReadWithItsToken() throws {
+        let preview = try XCTUnwrap(ContainerPreview(container: try engineFixture("fs_forms/signed_indented_ts.asice")))
+        let signature = try XCTUnwrap(preview.signatures.first)
+        XCTAssertEqual(preview.signatures.count, 1)
+        XCTAssertEqual(signature.level, "T")
+        XCTAssertNotNil(signature.timestamp?.time)
+        XCTAssertNotNil(signature.timestamp?.authority)
+        XCTAssertTrue(preview.summaryLines(containerName: "x.asice").contains("XAdES BASELINE T · Časová pečiatka"))
     }
 
     func testACadesContainerIsReadFromItsSignatureAndManifest() throws {
@@ -280,7 +315,7 @@ final class ContainerPreviewTests: XCTestCase {
         XCTAssertNil(CMSSignatureSummary(der: Data([0x30, 0x03, 0x06, 0x01])))
         XCTAssertNil(CMSSignatureSummary.timestampToken(Data(repeating: 0xA0, count: 64)))
 
-        var generator = SystemRandomNumberGenerator()
+        var generator = SeededGenerator(seed: 0xC7_0E1)
         for _ in 0..<200 {
             let noise = Data((0..<Int.random(in: 1...300, using: &generator)).map { _ in UInt8.random(in: 0...255, using: &generator) })
             _ = CMSSignatureSummary(der: Data([0x30, 0x82, 0x01, 0x00]) + noise)
@@ -324,5 +359,18 @@ final class ContainerPreviewTests: XCTestCase {
         XCTAssertEqual(PDFSignatureScan.pdfDate("D:20261217192119+01'00'"), ISO8601DateFormatter().date(from: "2026-12-17T18:21:19Z"))
         XCTAssertEqual(PDFSignatureScan.pdfDate("D:20261217182119Z"), ISO8601DateFormatter().date(from: "2026-12-17T18:21:19Z"))
         XCTAssertNil(PDFSignatureScan.pdfDate("D:x"))
+    }
+}
+
+/// SplitMix64, so a failure in the noise test can be replayed.
+private struct SeededGenerator: RandomNumberGenerator {
+    var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
     }
 }

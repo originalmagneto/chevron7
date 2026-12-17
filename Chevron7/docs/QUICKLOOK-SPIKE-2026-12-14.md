@@ -146,7 +146,8 @@ loads preview extensions like Finder does (`qlmanage` still aborts). An installe
 the `.asice` type over a second host, so its extension was set to `ignore` with `pluginkit -e`
 for the capture and back to `default` afterwards.
 
-PDFs: a host that also listed `com.adobe.pdf` in `QLSupportedContentTypes` did not get PDFs;
-macOS showed its own PDF preview. A third party extension therefore cannot add the summary to a
-plain PDF in Quick Look, and the release build does not claim the type. `ContainerPreview(pdf:)`
-exists for PDFs inside containers and for a future use in the app.
+PDFs: an ad hoc signed scratch host that also listed `com.adobe.pdf` in
+`QLSupportedContentTypes` did not get a signed PDF in that `QLPreviewView`; macOS showed its own
+PDF preview. Finder itself was not tried (it was unresponsive at the time), nor a Developer ID
+build. Until one of those shows otherwise, the release build does not claim PDFs and a plain PDF
+gets no summary. `ContainerPreview(pdf:)` serves PDFs inside containers and a later use.

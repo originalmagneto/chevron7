@@ -95,7 +95,7 @@ public struct ContainerPreview: Sendable, Equatable {
             .filter { $0.name.hasPrefix("META-INF/") && $0.name.lowercased().contains("signatures")
                 && $0.name.lowercased().hasSuffix(".xml") }
             .sorted { $0.name < $1.name }
-            .map { Self.xadesSignature(xml: String(decoding: $0.data, as: UTF8.self)) }
+            .flatMap { Self.xadesSignatures(xml: $0.data) }
 
         let manifests = entries.filter { $0.name.hasPrefix("META-INF/") && $0.name.lowercased().contains("asicmanifest") }
         var unreadable = 0
@@ -362,8 +362,27 @@ public struct ContainerPreview: Sendable, Equatable {
             .map { $0.removingPercentEncoding ?? $0 }
     }
 
-    private static func xadesSignature(xml: String) -> Signature {
-        let document = try? XMLDocument(xmlString: xml, options: [.nodeLoadExternalEntitiesNever])
+    /// One signature per `ds:Signature` in a signatures file; the whole file as one when it
+    /// names none.
+    private static func xadesSignatures(xml: Data) -> [Signature] {
+        guard let root = (try? XMLDocument(data: xml, options: [.nodeLoadExternalEntitiesNever]))?.rootElement() else {
+            return [xadesSignature(root: nil)]
+        }
+        var found: [XMLElement] = []
+        func collect(_ element: XMLElement) {
+            if element.localName == "Signature", element.uri == "http://www.w3.org/2000/09/xmldsig#" {
+                found.append(element)
+                return
+            }
+            for child in element.children ?? [] {
+                if let child = child as? XMLElement { collect(child) }
+            }
+        }
+        collect(root)
+        return found.isEmpty ? [xadesSignature(root: root)] : found.map { xadesSignature(root: $0) }
+    }
+
+    private static func xadesSignature(root: XMLElement?) -> Signature {
         var certificate: Data?
         var signature = Signature(format: .xades)
         var timestampToken: Data?
@@ -396,7 +415,7 @@ public struct ContainerPreview: Sendable, Equatable {
                 if let child = child as? XMLElement { walk(child) }
             }
         }
-        if let root = document?.rootElement() { walk(root) }
+        if let root { walk(root) }
         if let certificate { apply(certificate: certificate, to: &signature) }
         if timestamped {
             signature.timestamp = timestampToken.flatMap(CMSSignatureSummary.timestampToken)
