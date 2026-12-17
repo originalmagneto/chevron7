@@ -112,7 +112,7 @@ case "$status" in
   # Chevron7 could not be reached and nothing was sent for signing.
   3) open_in_app; exit $? ;;
   4) show_alert "Chevron7 práve podpisuje iný dokument. Skúste to znova po jeho dokončení." ;;
-  6) show_alert "Podpis nebol včas potvrdený, a tak sa zrušil. Nič sa nepodpísalo." ;;
+  6) show_alert "Podpisovanie sa nedokončilo včas, a tak sa zrušilo. Súbory, ktoré sa stihli podpísať, sú vedľa pôvodných s príponou _podpisane; ostatné sa nepodpísali." ;;
   7) show_alert "Niektorý zo súborov sa nedá otvoriť. Podpisujú sa iba súbory uložené na tomto Macu." ;;
   9) show_alert "Nie je isté, či sa dokumenty podpísali. Skôr než to skúsite znova, pozrite sa vedľa pôvodných súborov, či tam nie sú súbory …_podpisane." ;;
   *) show_alert "Podpisovanie sa nepodarilo začať. Otvorte dokumenty v Chevron7." ;;

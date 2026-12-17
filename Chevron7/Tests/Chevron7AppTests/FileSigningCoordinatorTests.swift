@@ -224,6 +224,7 @@ final class FileSigningCoordinatorTests: XCTestCase {
     // MARK: - Through the integration service
 
     func testFilesSignJobReportsEachFileAndARepeatedKeyDoesNotSignAgain() async throws {
+        scopedToFolder = false
         let harness = makeHarness(preferences: .init(format: .pades))
         harness.presenter.onShow = { await $0.waitForPhase(.confirming); await $0.confirm() }
         let service = makeService(harness)
@@ -411,9 +412,12 @@ final class FileSigningCoordinatorTests: XCTestCase {
         return service
     }
 
+    /// The Quick Action sends no roots: the person picked the files in Finder.
+    private var scopedToFolder = true
+
     private func request(_ method: String, _ args: [String: JSONValue]) -> IntegrationRequest {
         var values = args
-        values["roots"] = .array([.string(folder.path)])
+        if scopedToFolder { values["roots"] = .array([.string(folder.path)]) }
         return IntegrationRequest(session: "finder-test", method: method, arguments: values)
     }
 
