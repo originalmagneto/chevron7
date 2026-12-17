@@ -32,16 +32,32 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     private let identityCache = OSAllocatedUnfairLock<(fingerprint: String, identities: [SigningIdentityInfo], fetchedAt: Date)?>(
         initialState: nil)
     private let identityCacheTTL: TimeInterval = 6
-    private let driverProbeCache = OSAllocatedUnfairLock<(fingerprint: String, names: [String], at: Date)?>(initialState: nil)
+    /// The engine's last driver list with the readers as they were when it was asked.
+    struct DriverProbe: Sendable {
+        let drivers: [SigningDriver]
+        let readers: CardReaderSnapshot?
+        let at: Date
+    }
+    /// Each probe starts a Java helper (about a second and 90 MB), so the reader poll and
+    /// signing reuse one while the readers stay as they were (`reusesDriverProbe`).
+    private let driverProbeCache = OSAllocatedUnfairLock<(probe: DriverProbe?, generation: Int)>(
+        initialState: (nil, 0))
+    private let readerSnapshot: @Sendable () async -> CardReaderSnapshot?
+    private let now: @Sendable () -> Date
     private let lastResolveErrorLock = OSAllocatedUnfairLock<String?>(initialState: nil)
     private let logger = Logger(subsystem: ProductIdentity.bundleIdentifier, category: "EngineBridge")
+    private let signposter = OSSignposter(subsystem: ProductIdentity.bundleIdentifier, category: "EngineBridge")
 
     init(engine: any SigningEngine = AutogramCLIEngine(),
          renderer: VisibleSignatureRenderer = VisibleSignatureRenderer(),
-         validationTimeout: Duration = .seconds(90)) {
+         validationTimeout: Duration = .seconds(90),
+         readerSnapshot: @escaping @Sendable () async -> CardReaderSnapshot? = CardReaderSnapshot.current,
+         now: @escaping @Sendable () -> Date = { Date() }) {
         self.engine = engine
         self.renderer = renderer
         self.validationTimeout = validationTimeout
+        self.readerSnapshot = readerSnapshot
+        self.now = now
     }
 
     // MARK: - QualifiedSigningProviding
@@ -68,7 +84,11 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     /// Načíta certifikáty pred vykreslením grafického podpisu.
     public func resolveIdentities(pin: String) async -> [SigningIdentityInfo]? {
         do {
-            let drivers = try await engine.drivers()
+            var probe = try await probedDrivers(shortReuse: 0)
+            if probe.reused, Self.usableDrivers(probe.drivers).isEmpty {
+                probe = try await probedDrivers(shortReuse: 0, reuse: false)
+            }
+            let drivers = probe.drivers
             let usable = Self.usableDrivers(drivers)
             guard let driverID = (usable.first(where: { $0.id == Self.driverID }) ?? usable.first)?.id else {
                 let reason = Self.unusableDriverReason(drivers)
@@ -123,7 +143,9 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
 
     /// Only when the reader changes, never after resolving the current card's PIN.
     public func cardDidChange() {
-        driverProbeCache.withLock { $0 = nil }
+        // A probe still running started before the change: the new generation keeps it
+        // from storing what it saw.
+        driverProbeCache.withLock { $0 = (nil, $0.generation &+ 1) }
         cachedCertificates.withLock { $0 = [] }
         cachedCertificatesDriverID.withLock { $0 = nil }
         invalidateIdentityCache()
@@ -363,23 +385,56 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
 
     /// Odtlaček pripojených driverov + ich ľudské názvy (pre synthetic identitu).
     private func connectedDriversFingerprint() async -> (fingerprint: String, names: [String])? {
-        if let cached = driverProbeCache.withLock({ $0 }),
-           Date().timeIntervalSince(cached.at) < 2.5 {
-            return cached.fingerprint.isEmpty ? nil : (cached.fingerprint, cached.names)
-        }
+        let drivers: [SigningDriver]
         do {
-            let usable = Self.usableDrivers(try await engine.drivers())
-            let fingerprint = usable.map(\.id).sorted().joined(separator: ",")
-            let names = usable.sorted { $0.id < $1.id }.map(\.displayName)
-            driverProbeCache.withLock { $0 = (fingerprint, names, Date()) }
-            return fingerprint.isEmpty ? nil : (fingerprint, names)
+            drivers = try await probedDrivers(shortReuse: Self.driverProbeShortReuse).drivers
         } catch {
             logger.info("Driver detection failed: \(error.localizedDescription, privacy: .public)")
-            if let cached = driverProbeCache.withLock({ $0 }), !cached.fingerprint.isEmpty {
-                return (cached.fingerprint, cached.names)
-            }
-            return nil
+            guard let cached = driverProbeCache.withLock({ $0.probe }) else { return nil }
+            drivers = cached.drivers
         }
+        let usable = Self.usableDrivers(drivers)
+        let fingerprint = usable.map(\.id).sorted().joined(separator: ",")
+        let names = usable.sorted { $0.id < $1.id }.map(\.displayName)
+        return fingerprint.isEmpty ? nil : (fingerprint, names)
+    }
+
+    /// Any probe this young is reused, as the reader poll always did.
+    static let driverProbeShortReuse: TimeInterval = 2.5
+    /// The longest a probe is reused while the readers stay as they were. It bounds what
+    /// no reader shows, such as a driver installed while the card stays in.
+    static let driverProbeLongReuse: TimeInterval = 60
+
+    /// The engine's driver list, from the last probe when `reusesDriverProbe` allows it.
+    func probedDrivers(shortReuse: TimeInterval, reuse: Bool = true) async throws -> (drivers: [SigningDriver], reused: Bool) {
+        let readers = await readerSnapshot()
+        let (cached, generation) = driverProbeCache.withLock { ($0.probe, $0.generation) }
+        if reuse, let cached,
+           Self.reusesDriverProbe(cached, readers: readers, shortReuse: shortReuse, now: now()) {
+            return (cached.drivers, true)
+        }
+        let drivers = try await engine.drivers()
+        let probe = DriverProbe(drivers: drivers, readers: readers, at: now())
+        driverProbeCache.withLock { state in
+            if state.generation == generation { state.probe = probe }
+        }
+        return (drivers, false)
+    }
+
+    /// A probe younger than `shortReuse` is always reused. An older one, up to
+    /// `driverProbeLongReuse`, only when the readers look exactly as they did at the
+    /// probe and the probe agrees with them: a card in a reader and a driver that reads
+    /// it, or neither. A card no driver has picked up yet (the eID client still starting,
+    /// a missing driver) or a token without a reader keeps the short reuse, so it is
+    /// asked about again on the next poll. Without a reader snapshot nothing changes.
+    static func reusesDriverProbe(_ probe: DriverProbe, readers: CardReaderSnapshot?,
+                                  shortReuse: TimeInterval, now: Date) -> Bool {
+        let age = now.timeIntervalSince(probe.at)
+        guard age >= 0 else { return false }
+        if age < shortReuse { return true }
+        guard age < driverProbeLongReuse, let readers, probe.readers == readers else { return false }
+        let driverReadsCard = probe.drivers.contains { $0.tokenPresent == true && $0.unavailableReason == nil }
+        return driverReadsCard == readers.hasCard
     }
 
     private func computeIdentities(fingerprint: String, driverNames: [String]) async -> [SigningIdentityInfo] {
@@ -491,7 +546,23 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 throw SigningError.signingFailed("Doložku nemožno pripojiť k tomuto typu podpisu.")
             }
         }
-        let drivers = (try? await engine.drivers()) ?? []
+        var timeline = SigningTimeline()
+        var outcome = "failed"
+        let signpost = signposter.beginInterval("Sign")
+        defer {
+            // A failed signature ends with the step it failed in.
+            if outcome != "completed" { timeline.mark("until failure") }
+            signposter.endInterval("Sign", signpost)
+            logger.notice("Signing steps (\(outcome, privacy: .public)): \(timeline.summary, privacy: .public)")
+        }
+        // The probe the reader poll made a moment ago saves a Java helper here. A probe
+        // that finds no card is never trusted from the cache: the engine is asked again.
+        var probe = try? await probedDrivers(shortReuse: 0)
+        if probe?.reused == true, Self.usableDrivers(probe?.drivers ?? []).isEmpty {
+            probe = try? await probedDrivers(shortReuse: 0, reuse: false)
+        }
+        let drivers = probe?.drivers ?? []
+        timeline.mark(probe?.reused == true ? "drivers (reused)" : "drivers")
         let usable = Self.usableDrivers(drivers)
         let connectedDriver = usable.first(where: { $0.id == Self.driverID }) ?? usable.first
         guard let driverID = connectedDriver?.id else {
@@ -522,6 +593,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             signerName = Self.eidSignerLabel
             signerQualification = nil
             signerIssuer = nil
+            timeline.mark("certificates (skipped)")
         } else {
             // eID PKCS#11: every C_Login opens the eID client's BOK window. When the
             // certificates were already read from this eID, reuse them so signing asks
@@ -557,6 +629,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 cachedCertificatesDriverID.withLock { $0 = driverID }
                 certificates = discovery.certificates
             }
+            timeline.mark(reusable.isEmpty ? "certificates" : "certificates (cached)")
             guard let certificate = Self.selectCertificate(from: certificates,
                                                            preferredSerialNumber: preferredSerial) else {
                 throw SigningError.identityUnavailable
@@ -662,14 +735,27 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             timestampServersOverride: Self.timestampServers(for: request, signsXAdES: !wantsPAdES),
             contentTimestamp: Self.wantsContentTimestamp(request))
 
+        timeline.mark("prepare")
         statusLog("Podpisujem kvalifikovaným podpisom (DSS)…")
         var outputURL: URL?
         var timestampQualification: TimestampQualification?
+        // Protocol v1 reports its phases as they happen. v2 (a visible stamp or an eForm)
+        // reports them all at the end, so its signature is one step. On an eID the card
+        // step includes the person typing the BOK.
+        let engineReportsPhasesLive = request.eform == nil && appearanceRequest == nil
+        var enginePhase: String?
         do {
+            defer {
+                timeline.mark(engineReportsPhasesLive ? enginePhase.map { "engine: \($0)" } ?? "engine" : "engine (v2)")
+            }
             for try await event in engine.sign(request: engineRequest) {
                 switch event {
                 case .activity(let phase):
                     statusLog("Engine: \(phase.label)")
+                    if engineReportsPhasesLive {
+                        timeline.mark(enginePhase.map { "engine: \($0)" } ?? "engine launch")
+                        enginePhase = phase.label
+                    }
                 case .completed(_, let url, let timestamp):
                     outputURL = url
                     timestampQualification = timestamp
@@ -701,9 +787,12 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         if wantsPAdES {
             if appearanceRequest != nil,
                !Self.addsVisibleSignatureField(signed: signedData, source: request.pdfData) {
+                timeline.mark("output")
                 throw SigningError.signingFailed(
                     "Podpis je v PDF, ale vizuálna pečiatka v ňom nie je viditeľná. Umiestnite pečiatku na stránke znova alebo podpíšte bez prevodu do PDF/A.")
             }
+            timeline.mark("output")
+            outcome = "completed"
             return SignedConversionResult(pdfData: signedData,
                                           asicData: nil,
                                           signedAt: Date(),
@@ -712,6 +801,8 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                                           timestampQualification: timestampQualification,
                                           signerIssuer: signerIssuer)
         }
+        timeline.mark("output")
+        outcome = "completed"
         return SignedConversionResult(pdfData: request.pdfData,
                                       asicData: signedData,
                                       signedAt: Date(),
