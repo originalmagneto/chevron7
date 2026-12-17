@@ -79,12 +79,14 @@ find "${dependency_dir}" -maxdepth 1 \( \
 echo "▸ jlink arm64 runtime"
 # No JavaFX (GUI only), java.net.http (only the GUI updater), java.scripting (no user) or
 # jdk.httpserver (only the GUI's HTTP API, which the launcher never allows).
+# Uncompressed: the DMG's LZMA packs the plain module image far better than jlink's
+# zip, so the download shrinks (82 -> 70 MB) while the installed app grows (~30 MB).
 runtime_modules="java.compiler,java.base,java.xml,java.desktop,java.naming,java.datatransfer,jdk.net,java.logging,java.sql,jdk.unsupported,jdk.crypto.cryptoki"
 "${java_home}/bin/jlink" \
     --module-path "${java_home}/jmods" \
     --add-modules "${runtime_modules}" \
     --output "${runtime_dir}" \
-    --compress=2 \
+    --compress=zip-0 \
     --no-header-files \
     --no-man-pages \
     --strip-debug

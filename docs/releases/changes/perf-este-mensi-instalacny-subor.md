@@ -1,0 +1,1 @@
+- **Ešte menší inštalačný súbor.** Inštalačný súbor aj aktualizácia majú približne 70 MB namiesto 82 MB, takže sa stiahnu rýchlejšie. Podpisovacie jadro je v aplikácii uložené tak, aby sa dalo pri sťahovaní lepšie skomprimovať, preto nainštalovaná aplikácia zaberá na disku o niečo viac, približne 158 MB. Aplikácia funguje rovnako ako doteraz.
