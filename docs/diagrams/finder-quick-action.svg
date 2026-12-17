@@ -1,105 +1,142 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="448" viewBox="0 0 1040 448" role="img" aria-labelledby="finder-quick-action-title finder-quick-action-desc">
-  <title id="finder-quick-action-title">Finder Quick Action - podpis PDF s QES a QTS</title>
-  <desc id="finder-quick-action-desc">Označené PDF súbory vo Finderi prejdú cez Quick Action, preflight a signing engine, ktorý vytvorí QES, časovú pečiatku a bezpečne pomenovaný výstup.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="352" viewBox="0 112 1120 352" role="img" aria-labelledby="finder-quick-action-title finder-quick-action-desc">
+  <title id="finder-quick-action-title">Rýchla akcia vo Finderi - podpis PDF bez hlavného okna</title>
+  <desc id="finder-quick-action-desc">Označené PDF vo Finderi odovzdá rýchla akcia cez chevron7 sign-files aplikácii Chevron7. Malý panel ukáže súbory, zapamätané voľby a certifikát z karty a podpíše až po potvrdení. PIN sa zadáva v paneli, BOK v okne eID klienta. Podpisový engine podpíše dávku s časovou pečiatkou podľa nastavení a podpísané PDF uloží vedľa pôvodných s príponou _podpisane. Notifikácia ich ukáže vo Finderi. Kontajnery, podpis mobilom a umiestnenie pečiatky, rovnako ako nedostupná aplikácia, vedú do hlavného okna.</desc>
 
-  <rect width="1040" height="448" fill="#f5f5f5"/>
+  <rect y="112" width="1120" height="352" fill="#f5f5f5"/>
 
   <!-- ======================= ZONES (before arrows and nodes) ======================= -->
-  <rect x="32" y="120" width="192" height="140" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-  <rect x="48" y="124" width="124" height="14" rx="2" fill="#f5f5f5"/>
-  <text x="110" y="134" fill="rgba(45,49,66,0.40)" font-size="7" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="1.1">FINDER · VSTUP</text>
+  <rect x="24" y="136" width="384" height="232" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+  <rect x="40" y="140" width="96" height="14" rx="2" fill="#f5f5f5"/>
+  <text x="88" y="150" fill="rgba(45,49,66,0.40)" font-size="7" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="1.1">FINDER · VSTUP</text>
 
-  <rect x="272" y="88" width="448" height="264" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-  <rect x="288" y="92" width="196" height="14" rx="2" fill="#f5f5f5"/>
-  <text x="386" y="102" fill="rgba(45,49,66,0.40)" font-size="7" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="1.1">AUTOGRAM MACOS · APPKA</text>
+  <rect x="424" y="136" width="408" height="232" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+  <rect x="440" y="140" width="184" height="14" rx="2" fill="#f5f5f5"/>
+  <text x="532" y="150" fill="rgba(45,49,66,0.40)" font-size="7" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="1.1">CHEVRON7 · BEZ HLAVNÉHO OKNA</text>
 
-  <rect x="776" y="120" width="232" height="140" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-  <rect x="792" y="124" width="76" height="14" rx="2" fill="#f5f5f5"/>
-  <text x="830" y="134" fill="rgba(45,49,66,0.40)" font-size="7" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="1.1">VÝSTUP</text>
+  <rect x="848" y="136" width="248" height="232" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+  <rect x="864" y="140" width="76" height="14" rx="2" fill="#f5f5f5"/>
+  <text x="902" y="150" fill="rgba(45,49,66,0.40)" font-size="7" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="1.1">VÝSTUP</text>
 
   <!-- ======================= ARROWS (before nodes) ======================= -->
   <!-- 1. Finder selection -> Quick Action -->
-  <line x1="192" y1="196" x2="296" y2="196" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#fqa-arrow)"/>
-  <!-- 2. Quick Action -> Signing Engine -->
-  <line x1="464" y1="196" x2="520" y2="196" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#fqa-arrow)"/>
-  <!-- 3. Signing Engine -> Signed PDFs (headline outcome, accent) -->
-  <line x1="688" y1="196" x2="792" y2="196" stroke="#eb6c36" stroke-width="1.2" marker-end="url(#fqa-arrow-accent)"/>
-  <!-- 4. Quick Action -> Card and BOK (vertical) -->
-  <line x1="384" y1="232" x2="384" y2="264" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#fqa-arrow)"/>
-  <!-- 5. Signing Engine -> Qualified TSA (external HTTP, link blue) -->
-  <line x1="608" y1="232" x2="608" y2="264" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#fqa-arrow-link)"/>
+  <line x1="184" y1="212" x2="232" y2="212" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#fqa-arrow)"/>
+  <!-- 2. Quick Action -> panel (CLI request over the background connection) -->
+  <line x1="392" y1="212" x2="432" y2="212" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#fqa-arrow)"/>
+  <!-- 3. Panel -> engine, only after the person confirms -->
+  <line x1="608" y1="212" x2="648" y2="212" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#fqa-arrow)"/>
+  <!-- 4. Engine -> signed PDFs (headline outcome, accent) -->
+  <line x1="816" y1="212" x2="864" y2="212" stroke="#eb6c36" stroke-width="1.2" marker-end="url(#fqa-arrow-accent)"/>
+  <!-- 5. Quick Action -> main window when the app cannot be reached (fallback, dashed) -->
+  <line x1="316" y1="248" x2="316" y2="288" stroke="#7a8399" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#fqa-arrow-muted)"/>
+  <!-- 6. Panel -> main window: "Otvoriť v Chevron7" (fallback, dashed) -->
+  <polyline points="440,236 416,236 416,324 400,324" fill="none" stroke="#7a8399" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#fqa-arrow-muted)"/>
+  <!-- 7. Panel -> card (vertical) -->
+  <line x1="524" y1="248" x2="524" y2="288" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#fqa-arrow)"/>
+  <!-- 8. Engine -> qualified TSA (external HTTP, link blue) -->
+  <line x1="736" y1="248" x2="736" y2="288" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#fqa-arrow-link)"/>
+  <!-- 9. Signed PDFs -> notification -->
+  <line x1="972" y1="248" x2="972" y2="288" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#fqa-arrow)"/>
 
   <!-- ======================= ARROW LABELS (masks with 6-10px gap) ======================= -->
-  <rect x="216" y="176" width="64" height="12" rx="2" fill="#f5f5f5"/>
-  <text x="248" y="185" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">VÝBER PDF</text>
+  <rect x="190" y="192" width="36" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="208" y="201" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">VÝBER</text>
 
-  <rect x="476" y="176" width="32" height="12" rx="2" fill="#f5f5f5"/>
-  <text x="492" y="185" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">SIGN</text>
+  <rect x="398" y="192" width="28" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="412" y="201" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">CLI</text>
 
-  <rect x="708" y="176" width="64" height="12" rx="2" fill="#f5f5f5"/>
-  <text x="740" y="185" fill="#eb6c36" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">QES + QTS</text>
+  <rect x="610" y="192" width="36" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="628" y="201" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">ÁNO</text>
 
-  <rect x="392" y="240" width="68" height="12" rx="2" fill="#f5f5f5"/>
-  <text x="396" y="249" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="0.5">PIN / BOK</text>
+  <rect x="824" y="192" width="32" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="840" y="201" fill="#eb6c36" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">QES</text>
 
-  <rect x="616" y="240" width="72" height="12" rx="2" fill="#f5f5f5"/>
-  <text x="620" y="249" fill="#2e5aa8" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="0.5">RFC 3161</text>
+  <rect x="322" y="262" width="80" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="326" y="271" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="0.5">BEZ SPOJENIA</text>
+
+  <rect x="530" y="262" width="60" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="534" y="271" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="0.5">PIN / BOK</text>
+
+  <rect x="742" y="262" width="56" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="746" y="271" fill="#2e5aa8" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="0.5">RFC 3161</text>
+
+  <rect x="978" y="262" width="48" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="982" y="271" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="0.5">HOTOVO</text>
 
   <!-- ======================= NODES ======================= -->
   <!-- A: Finder selection (input) -->
-  <rect x="64" y="160" width="128" height="72" rx="6" fill="#f5f5f5"/>
-  <rect x="64" y="160" width="128" height="72" rx="6" fill="rgba(79,93,117,0.10)" stroke="#7a8399" stroke-width="1"/>
-  <text x="128" y="192" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Finder výber</text>
-  <text x="128" y="210" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">PDF · priečinky</text>
+  <rect x="48" y="176" width="136" height="72" rx="6" fill="#f5f5f5"/>
+  <rect x="48" y="176" width="136" height="72" rx="6" fill="rgba(79,93,117,0.10)" stroke="#7a8399" stroke-width="1"/>
+  <text x="116" y="208" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Finder výber</text>
+  <text x="116" y="226" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">PDF · priečinky</text>
 
-  <!-- B1: Quick Action (focal) -->
-  <rect x="304" y="160" width="160" height="72" rx="6" fill="#f5f5f5"/>
-  <rect x="304" y="160" width="160" height="72" rx="6" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1.2"/>
-  <text x="384" y="192" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Quick Action</text>
-  <text x="384" y="210" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">NSServices · dávka</text>
+  <!-- B: Quick Action script -->
+  <rect x="240" y="176" width="152" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="316" y="208" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Rýchla akcia</text>
+  <text x="316" y="226" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">chevron7 sign-files</text>
 
-  <!-- B2: Signing Engine (backend) -->
-  <rect x="528" y="160" width="160" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-  <text x="608" y="192" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Signing Engine</text>
-  <text x="608" y="210" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">PAdES · ASiC-E</text>
+  <!-- B2: Main window (fallback) -->
+  <rect x="240" y="296" width="152" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="240" y="296" width="152" height="56" rx="6" fill="rgba(45,49,66,0.02)" stroke="#7a8399" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="316" y="320" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Hlavné okno</text>
+  <text x="316" y="336" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">ASiC-E · mobil · pečiatka</text>
 
-  <!-- B3: Card and BOK (external) -->
-  <rect x="304" y="272" width="160" height="56" rx="6" fill="#f5f5f5"/>
-  <rect x="304" y="272" width="160" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
-  <text x="384" y="296" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Karta a BOK</text>
-  <text x="384" y="312" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">eID · SAK · CTK</text>
+  <!-- C: Confirmation panel (focal) -->
+  <rect x="440" y="176" width="168" height="72" rx="6" fill="#f5f5f5"/>
+  <rect x="440" y="176" width="168" height="72" rx="6" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1.2"/>
+  <text x="524" y="208" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Panel na potvrdenie</text>
+  <text x="524" y="226" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">súbory · voľby · certifikát</text>
 
-  <!-- B4: Qualified TSA (external) -->
-  <rect x="528" y="272" width="160" height="56" rx="6" fill="#f5f5f5"/>
-  <rect x="528" y="272" width="160" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
-  <text x="608" y="296" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kvalifikovaná TSA</text>
-  <text x="608" y="312" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">Disig · BOSA</text>
+  <!-- C2: Card (external hardware) -->
+  <rect x="440" y="296" width="168" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="440" y="296" width="168" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+  <text x="524" y="320" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Karta v čítačke</text>
+  <text x="524" y="336" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">PIN v paneli · BOK v eID</text>
 
-  <!-- C: Signed PDFs (store) -->
-  <rect x="800" y="160" width="184" height="72" rx="6" fill="#f5f5f5"/>
-  <rect x="800" y="160" width="184" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-  <text x="892" y="192" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Podpísané PDF</text>
-  <text x="892" y="210" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">výstupný priečinok</text>
+  <!-- D: Signing engine -->
+  <rect x="656" y="176" width="160" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="736" y="208" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Podpisový engine</text>
+  <text x="736" y="226" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">dávka · PAdES · ASiC-E</text>
+
+  <!-- D2: Qualified TSA (external) -->
+  <rect x="656" y="296" width="160" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="656" y="296" width="160" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+  <text x="736" y="320" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kvalifikovaná TSA</text>
+  <text x="736" y="336" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">podľa nastavení</text>
+
+  <!-- E: Signed PDFs (store) -->
+  <rect x="872" y="176" width="200" height="72" rx="6" fill="#f5f5f5"/>
+  <rect x="872" y="176" width="200" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+  <text x="972" y="208" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Podpísané PDF</text>
+  <text x="972" y="226" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">vedľa pôvodných · _podpisane</text>
+
+  <!-- E2: Notification -->
+  <rect x="872" y="296" width="200" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="872" y="296" width="200" height="56" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+  <text x="972" y="320" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Notifikácia</text>
+  <text x="972" y="336" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">klik ukáže súbory vo Finderi</text>
 
   <!-- ======================= LEGEND (horizontal bottom strip) ======================= -->
-  <line x1="40" y1="384" x2="1000" y2="384" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-  <text x="40" y="408" fill="#4f5d75" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="1.1">LEGEND</text>
+  <line x1="40" y1="392" x2="1080" y2="392" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+  <text x="40" y="416" fill="#4f5d75" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="1.1">LEGEND</text>
 
-  <rect x="120" y="396" width="12" height="12" rx="2" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1"/>
-  <text x="140" y="406" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Quick Action (focal)</text>
+  <rect x="112" y="404" width="12" height="12" rx="2" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1"/>
+  <text x="132" y="414" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Potvrdenie (focal)</text>
 
-  <rect x="320" y="396" width="12" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-  <text x="340" y="406" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Krok enginu</text>
+  <rect x="276" y="404" width="12" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="296" y="414" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Krok aplikácie</text>
 
-  <rect x="480" y="396" width="12" height="12" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
-  <text x="500" y="406" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Externý / HW</text>
+  <rect x="420" y="404" width="12" height="12" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+  <text x="440" y="414" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Externý / HW</text>
 
-  <rect x="660" y="396" width="12" height="12" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-  <text x="680" y="406" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Výstup</text>
+  <rect x="556" y="404" width="12" height="12" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+  <text x="576" y="414" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Výstup</text>
 
-  <line x1="800" y1="402" x2="828" y2="402" stroke="#eb6c36" stroke-width="1.2"/>
-  <text x="836" y="406" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Hlavný tok</text>
+  <line x1="656" y1="410" x2="684" y2="410" stroke="#eb6c36" stroke-width="1.2"/>
+  <text x="692" y="414" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Hlavný tok</text>
+
+  <line x1="800" y1="410" x2="828" y2="410" stroke="#7a8399" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="836" y="414" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Do hlavného okna</text>
 
   <defs>
     <marker id="fqa-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
@@ -110,6 +147,9 @@
     </marker>
     <marker id="fqa-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+    </marker>
+    <marker id="fqa-arrow-muted" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#7a8399"/>
     </marker>
   </defs>
 </svg>
