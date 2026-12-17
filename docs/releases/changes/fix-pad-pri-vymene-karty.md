@@ -1,0 +1,1 @@
+- **Výmena karty v čítačke už nezatvorí aplikáciu.** Keď počas práce vyberiete jednu kartu (napríklad advokátsku kartu SAK) a vložíte inú (napríklad občiansky preukaz s čipom), Chevron7 sa doteraz mohol nečakane ukončiť. Teraz novú kartu len rozpozná a ukáže ju v aplikácii ako zvyčajne.
