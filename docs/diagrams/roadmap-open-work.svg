@@ -19,8 +19,8 @@
   <path d="M944,100 V108 Q944,116 952,116 H968 Q976,116 976,124" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#roadmap-open-work-arrow)"/>
 
   <rect x="760" y="40" width="368" height="60" rx="8" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1.2"/>
-  <text x="944" y="64" text-anchor="middle" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" fill="#2d3142">Aktuálny workflow update</text>
-  <text x="944" y="84" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="9" fill="#4f5d75">Settings · AI · EZZK SOAP · output buttons · clean install</text>
+  <text x="944" y="64" text-anchor="middle" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" fill="#2d3142">Stav k 17. 12. 2026 · verzia 1.30.0</text>
+  <text x="944" y="84" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="9" fill="#4f5d75">EZZK SOAP · Safari · Chrome · CLI a MCP · ZaKo 2027</text>
 
   <rect x="32" y="124" width="320" height="296" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
   <rect x="420" y="124" width="320" height="296" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
@@ -46,8 +46,8 @@
 
     <rect x="48" y="320" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="64" y="344" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">03</text>
-    <text x="92" y="344" fill="#2d3142" font-size="12" font-weight="600">Externá PDF/A kontrola</text>
-    <text x="92" y="364" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">veraPDF alebo Acrobat Preflight</text>
+    <text x="92" y="344" fill="#2d3142" font-size="12" font-weight="600">Jeden PDF s doložkou</text>
+    <text x="92" y="364" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">overenie v teste · Acrobat Preflight</text>
 
     <rect x="436" y="160" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="452" y="184" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">04</text>
@@ -56,13 +56,13 @@
 
     <rect x="436" y="240" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="452" y="264" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">05</text>
-    <text x="480" y="264" fill="#2d3142" font-size="12" font-weight="600">CEZZK 20-hodinové varovanie</text>
-    <text x="480" y="284" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">dashboard · deadline signal</text>
+    <text x="480" y="264" fill="#2d3142" font-size="12" font-weight="600">Podpis z Findera kartou</text>
+    <text x="480" y="284" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">I.CA · eID · zrušenie · meranie</text>
 
     <rect x="436" y="320" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="452" y="344" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">06</text>
-    <text x="480" y="344" fill="#2d3142" font-size="12" font-weight="600">Chyby a stavové UI</text>
-    <text x="480" y="364" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">pilot · validované · prijaté</text>
+    <text x="480" y="344" fill="#2d3142" font-size="12" font-weight="600">Rýchlejší štart podpisu</text>
+    <text x="480" y="364" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">trvalá v2 relácia · JVM vopred · AOT</text>
 
     <rect x="824" y="160" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="840" y="184" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">07</text>
@@ -76,8 +76,8 @@
 
     <rect x="824" y="320" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="840" y="344" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">09</text>
-    <text x="868" y="344" fill="#2d3142" font-size="12" font-weight="600">Signed ASiC + P2E v1.3</text>
-    <text x="868" y="364" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">podpis · XSD/XSLT · codelists</text>
+    <text x="868" y="344" fill="#2d3142" font-size="12" font-weight="600">Portály bez živej kontroly</text>
+    <text x="868" y="364" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">ESKN · insolvencia · ÚVO</text>
   </g>
 
   <line x1="32" y1="448" x2="1128" y2="448" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
