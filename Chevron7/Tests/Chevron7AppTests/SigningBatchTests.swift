@@ -4,6 +4,7 @@
 import CryptoKit
 import Foundation
 import UniformTypeIdentifiers
+import AppKit
 import PDFKit
 import XCTest
 import Chevron7TestSupport
@@ -487,7 +488,7 @@ final class SigningBatchTests: XCTestCase {
     }
 
 
-    func testInvalidVisualPlacementBlocksOnlyDocumentWithoutMatchingPage() async {
+    func testStampPageMissingInAShorterDocumentMovesToItsLastPageAndSays() async {
         let provider = RecordingSigningProvider()
         let store = makeStore(provider: provider)
         let onePage = makePDF(named: "one-page.pdf")
@@ -499,24 +500,170 @@ final class SigningBatchTests: XCTestCase {
         store.includeVisibleSignature = true
         store.outputFormat = .embeddedPAdES
         store.signingPIN = "1234"
+        // Page 2 of a three-page preview: not the last page, so the number counts.
         store.visualPlacement = VisibleSignaturePlacement(
             pageIndex: 1,
             pageRect: CGRect(x: 10, y: 20, width: 100, height: 50),
             rotationDegrees: 0)
+        store.visualPlacementPageCount = 3
         store.signatureRect = NormalizedRect(x: 0.1, y: 0.2, width: 0.3, height: 0.1)
 
         await store.prepareBatch(ids: store.queue.map(\.id))
 
         XCTAssertEqual(store.batchPhase, .ready)
-        XCTAssertEqual(store.batchItems.map(\.state), [.failed, .pending])
-        let signCountBeforeStart = await provider.signCount()
-        XCTAssertEqual(signCountBeforeStart, 0)
+        XCTAssertEqual(store.batchItems.map(\.state), [.pending, .pending])
+        XCTAssertTrue(store.batchCanStart)
+        XCTAssertEqual(store.batchItems.map(\.stampPageIndex), [0, 1])
+        XCTAssertEqual(store.batchItems[0].stampNote,
+                       "Vizuálna pečiatka: posledná strana (1), dokument nemá stranu 2.")
+        XCTAssertNil(store.batchItems[1].stampNote)
 
         await store.startBatch()
 
-        XCTAssertEqual(store.batchItems.map(\.state), [.failed, .signed])
-        let signCountAfterStart = await provider.signCount()
-        XCTAssertEqual(signCountAfterStart, 1)
+        XCTAssertEqual(store.batchItems.map(\.state), [.signed, .signed])
+        let stamps = await provider.requestVisualStamps()
+        XCTAssertEqual(stamps.map { $0?.pageIndex }, [0, 1])
+    }
+
+    /// The owner's batch of 2026-12-17: the stamp sat on the last page of a long guide
+    /// (the default place), and two shorter court documents were refused. Every document
+    /// now takes it on its own last page, whatever its rotation or boxes.
+    func testStampOnTheLastPageGoesToEveryDocumentsLastPage() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let guide = makePDF(named: "guide.pdf", pageCount: 12)
+        let notice = makeShapedPDF(named: "notice.pdf", pages: Array(repeating: .init(), count: 5))
+        let proposal = makeShapedPDF(named: "proposal.pdf", pages: [
+            .init(rotation: 90),
+            .init(cropBox: CGRect(x: 40, y: 50, width: 520, height: 700), rotation: 270),
+        ])
+        await store.addDocuments(at: [guide, notice, proposal], selectLast: false)
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        store.includeQualifiedTimestamp = false
+        store.includeVisibleSignature = true
+        store.outputFormat = .embeddedPAdES
+        store.signingPIN = "1234"
+        store.visualPlacement = VisibleSignaturePlacement(
+            pageIndex: 11,
+            pageRect: CGRect(x: 200, y: 300, width: 210, height: 90),
+            rotationDegrees: 0)
+        store.visualPlacementPageCount = 12
+        let normalized = NormalizedRect(x: 0.33, y: 0.51, width: 0.34, height: 0.11)
+        store.signatureRect = normalized
+
+        await store.prepareBatch(ids: store.queue.map(\.id))
+
+        XCTAssertEqual(store.batchPhase, .ready)
+        XCTAssertEqual(store.batchItems.map(\.state), [.pending, .pending, .pending])
+        XCTAssertNil(store.batchItems.compactMap(\.errorMessage).first)
+        XCTAssertTrue(store.batchCanStart)
+        XCTAssertEqual(store.batchItems.map(\.stampPageIndex), [11, 4, 1])
+        XCTAssertEqual(store.batchItems.map(\.stampNote), [
+            nil,
+            "Vizuálna pečiatka: posledná strana (5).",
+            "Vizuálna pečiatka: posledná strana (2).",
+        ])
+
+        await store.startBatch()
+
+        XCTAssertEqual(store.batchItems.map(\.state), [.signed, .signed, .signed])
+        let stamps = await provider.requestVisualStamps()
+        XCTAssertEqual(stamps.map { $0?.pageIndex }, [11, 4, 1])
+        XCTAssertTrue(stamps.allSatisfy { $0?.normalizedRect == normalized })
+    }
+
+    func testAttachedContainerStampInksTheResolvedPageOfEachDocument() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let long = makePDF(named: "long.pdf", pageCount: 4)
+        let short = makePDF(named: "short.pdf", pageCount: 2)
+        await store.addDocuments(at: [long, short], selectLast: false)
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        store.includeQualifiedTimestamp = false
+        store.includeVisibleSignature = true
+        store.outputFormat = .attachedASIC
+        store.batchASiCPackaging = .perDocument
+        store.convertToPDFA = false
+        store.signingPIN = "1234"
+        store.visualPlacement = VisibleSignaturePlacement(
+            pageIndex: 3,
+            pageRect: CGRect(x: 200, y: 300, width: 210, height: 90),
+            rotationDegrees: 0)
+        store.visualPlacementPageCount = 4
+        store.signatureRect = NormalizedRect(x: 0.3, y: 0.4, width: 0.4, height: 0.15)
+
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        XCTAssertTrue(store.batchCanStart, store.batchItems.compactMap(\.errorMessage).joined())
+        await store.startBatch()
+
+        XCTAssertEqual(store.batchItems.map(\.state), [.signed, .signed])
+        let requests = await provider.recordedRequests()
+        XCTAssertEqual(requests.count, 2)
+        let inked = try requests.map { request -> [Bool] in
+            let document = try XCTUnwrap(PDFDocument(data: request.pdfData))
+            return (0..<document.pageCount).map { hasInk(on: document.page(at: $0)) }
+        }
+        XCTAssertEqual(inked, [[false, false, false, true], [false, true]])
+    }
+
+    func testDocumentThatCannotTakeTheStampOffersToSignWithoutIt() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let first = makePDF(named: "first.pdf")
+        let second = makePDF(named: "second.pdf")
+        await store.addDocuments(at: [first, second], selectLast: false)
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        store.includeQualifiedTimestamp = false
+        store.includeVisibleSignature = true
+        store.outputFormat = .embeddedPAdES
+        store.signingPIN = "1234"
+        store.visualPlacement = VisibleSignaturePlacement(
+            pageIndex: 0,
+            pageRect: CGRect(x: 200, y: 300, width: 210, height: 90),
+            rotationDegrees: 0)
+        store.visualPlacementPageCount = 1
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        XCTAssertTrue(store.batchCanStart)
+
+        // A page the stamp cannot use, as the preflight marks it.
+        store.batchItems[1].state = .failed
+        store.batchItems[1].errorMessage = "Cieľová strana PDF nemá platné rozmery."
+        store.batchItems[1].stampUnavailable = true
+        store.batchItems[1].plannedOutputURL = nil
+        XCTAssertFalse(store.batchCanStart)
+
+        store.signBatchItemWithoutVisualStamp(store.batchItems[1].id)
+
+        XCTAssertEqual(store.batchItems.map(\.state), [.pending, .pending])
+        XCTAssertNotNil(store.batchItems[1].plannedOutputURL)
+        XCTAssertEqual(store.batchItems[1].stampNote, "Bez vizuálnej pečiatky, podľa vašej voľby.")
+        XCTAssertTrue(store.batchCanStart)
+        await store.startBatch()
+        XCTAssertEqual(store.batchItems.map(\.state), [.signed, .signed])
+        let stamps = await provider.requestVisualStampPresence()
+        XCTAssertEqual(stamps, [true, false])
+    }
+
+    func testResolveBatchStampPage() {
+        typealias Store = SigningSessionStore
+        // The last page stays the last page.
+        XCTAssertEqual(Store.resolveBatchStampPage(
+            chosenPageIndex: 11, chosenDocumentPageCount: 12, targetPageCount: 5).pageIndex, 4)
+        XCTAssertEqual(Store.resolveBatchStampPage(
+            chosenPageIndex: 0, chosenDocumentPageCount: 1, targetPageCount: 3).pageIndex, 2)
+        XCTAssertNil(Store.resolveBatchStampPage(
+            chosenPageIndex: 4, chosenDocumentPageCount: 5, targetPageCount: 5).note)
+        // Another page keeps its number while the document has it.
+        XCTAssertEqual(Store.resolveBatchStampPage(
+            chosenPageIndex: 0, chosenDocumentPageCount: 3, targetPageCount: 7).pageIndex, 0)
+        XCTAssertEqual(Store.resolveBatchStampPage(
+            chosenPageIndex: 2, chosenDocumentPageCount: 6, targetPageCount: 2).pageIndex, 1)
+        // Without the preview's length the number counts, clamped to the document.
+        XCTAssertEqual(Store.resolveBatchStampPage(
+            chosenPageIndex: 3, chosenDocumentPageCount: nil, targetPageCount: 2).pageIndex, 1)
     }
 
     func testBatchVisualSigningUsesNormalizedPlacementWithoutPixelRect() async {
@@ -1889,6 +2036,50 @@ final class SigningBatchTests: XCTestCase {
         let url = pdfURL.deletingLastPathComponent().appendingPathComponent(name)
         try ASiCEPackager().package(files: entries).write(to: url)
         return url
+    }
+
+    private struct ShapedPage {
+        var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+        var cropBox: CGRect?
+        var rotation = 0
+    }
+
+    private func makeShapedPDF(named name: String, pages: [ShapedPage]) -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SigningBatchTests-\(UUID().uuidString)")
+            .appendingPathComponent(name)
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let document = PDFDocument()
+        for (index, spec) in pages.enumerated() {
+            let page = PDFPage()
+            page.setBounds(spec.mediaBox, for: .mediaBox)
+            page.setBounds(spec.cropBox ?? spec.mediaBox, for: .cropBox)
+            page.rotation = spec.rotation
+            document.insert(page, at: index)
+        }
+        _ = document.write(to: url)
+        return url
+    }
+
+    /// True when the rendered page has a pixel that is not white.
+    private func hasInk(on page: PDFPage?) -> Bool {
+        guard let page else { return false }
+        let image = page.thumbnail(of: CGSize(width: 200, height: 260), for: .mediaBox)
+        guard let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff) else { return false }
+        for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else {
+                    continue
+                }
+                if color.alphaComponent > 0.1,
+                   min(color.redComponent, color.greenComponent, color.blueComponent) < 0.9 {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private func makePDF(named name: String, pageCount: Int = 1) -> URL {
