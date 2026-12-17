@@ -66,8 +66,8 @@ both `.asice` identifiers.
 ## Limits in the shipped preview
 
 - At most 30 pages of the inner PDFs, and the summary says how many it left out.
-- CAdES signatures (`META-INF/*.p7s`) are counted, not read, so a CAdES container is never
-  called unsigned.
+- CAdES signatures (`META-INF/*.p7s`) are read like PAdES ones (see the redesign below); one
+  whose structure is unknown is still counted, so a CAdES container is never called unsigned.
 - The app re-registers the extension when pluginkit shows its own path with another version,
   because an update replaces the bundle at the same path.
 - The question about the default app is a sheet on the main window. It waits while a
@@ -115,3 +115,39 @@ Finder's Services menu already validates a PDF in one step.
 - A stored result from the app ("overené v Chevron7 dňa …") needs an App Group shared between
   the app and the sandboxed extension, which needs the Developer ID team's entitlements.
 - Thumbnails need a separate `com.apple.quicklook.thumbnail` extension.
+
+## Redesign (2026-12-17)
+
+The summary page became a designed overview, drawn by `PreviewSummaryRenderer` from the blocks
+`ContainerPreview.summary(name:pages:)` returns (header with type badges and a calm grey
+"Neoverené" pill, a grey note, one card per signature, the files with their icons, a footer).
+Everything is still structural and offline:
+
+- XAdES: signer, organisation and issuer from the first `X509Certificate` (`X509Inspector`,
+  `SecCertificateCopySubjectSummary`), the mandate per `MandateCertificate`, the claimed
+  `SigningTime`, the `EncapsulatedTimeStamp` of the `SignatureTimeStamp` (genTime and TSA name),
+  and a baseline level from the elements present (`SignatureTimeStamp` T,
+  `CertificateValues`/`RevocationValues`/`TimeStampValidationData` LT, `ArchiveTimeStamp` LTA).
+- CAdES (`.p7s`) and PAdES (`/Contents`): `CMSSignatureSummary` walks the CMS with `DERNode`:
+  the signer certificate by issuer and serial, `signingTime`, the signature timestamp token, and
+  LT/LTA attributes. CAdES covers come from the `ASiCManifest` that names the `.p7s`.
+- PDFs: `PDFSignatureScan` finds each `/ByteRange`, reads its dictionary (`/SubFilter`, `/M`,
+  `/Contents`, `/Type /DocTimeStamp`) and suggests B, T, LT (a later `/DSS`) or LTA (and a later
+  document timestamp). PDFs inside a container get their own cards.
+- `DERNode.firstTLV` now refuses lengths of more than four bytes, which could overflow on hostile
+  input; `ContainerPreviewTests.testHostileBytesNeverTrap` feeds it noise.
+
+The page stays light in both appearances, like the document pages after it, so it uses fixed
+sRGB colours. SF Symbols must be drawn with a hierarchical colour configuration: a palette
+configuration or the plain template fills the whole image rectangle in a PDF context (macOS 27.3).
+
+Checked on 2026-12-17 with synthetic files in a scratch app that embeds `QLPreviewView`, which
+loads preview extensions like Finder does (`qlmanage` still aborts). An installed Chevron7 wins
+the `.asice` type over a second host, so its extension was set to `ignore` with `pluginkit -e`
+for the capture and back to `default` afterwards.
+
+PDFs: an ad hoc signed scratch host that also listed `com.adobe.pdf` in
+`QLSupportedContentTypes` did not get a signed PDF in that `QLPreviewView`; macOS showed its own
+PDF preview. Finder itself was not tried (it was unresponsive at the time), nor a Developer ID
+build. Until one of those shows otherwise, the release build does not claim PDFs and a plain PDF
+gets no summary. `ContainerPreview(pdf:)` serves PDFs inside containers and a later use.

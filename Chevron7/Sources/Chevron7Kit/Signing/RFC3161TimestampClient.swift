@@ -179,8 +179,10 @@ struct DERNode {
         offset..<contentRange.upperBound
     }
 
+    /// Tolerates hostile input (Quick Look reads untrusted files): a length of more than four
+    /// bytes, or one past the end, gives nil instead of an overflow or an inverted range.
     static func firstTLV(bytes: [UInt8], at start: Int) -> DERNode? {
-        guard start < bytes.count else { return nil }
+        guard start >= 0, start < bytes.count else { return nil }
         let tag = bytes[start]
         var cursor = start + 1
         guard cursor < bytes.count else { return nil }
@@ -191,7 +193,7 @@ struct DERNode {
             contentLength = Int(firstLengthByte)
         } else {
             let lengthOfLength = Int(firstLengthByte & 0x7F)
-            guard lengthOfLength > 0, cursor + lengthOfLength <= bytes.count else { return nil }
+            guard lengthOfLength > 0, lengthOfLength <= 4, cursor + lengthOfLength <= bytes.count else { return nil }
             for _ in 0..<lengthOfLength {
                 contentLength = (contentLength << 8) | Int(bytes[cursor])
                 cursor += 1
