@@ -1,7 +1,7 @@
 {
   "type": "excalidraw",
   "version": 2,
-  "source": "autogram-macos",
+  "source": "chevron7",
   "elements": [
     {
       "id": "rectangle-1001",
@@ -1521,7 +1521,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "autogram://ezzk/callback · registrácia",
+      "text": "chevron7://ezzk/callback · registrácia",
       "fontSize": 9,
       "fontFamily": 3,
       "textAlign": "left",
@@ -1529,7 +1529,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 8,
-      "originalText": "autogram://ezzk/callback · registrácia",
+      "originalText": "chevron7://ezzk/callback · registrácia",
       "autoResize": true
     },
     {

@@ -67,7 +67,7 @@
     <rect x="824" y="160" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="840" y="184" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">07</text>
     <text x="868" y="184" fill="#2d3142" font-size="12" font-weight="600">EZZK integračné overenie</text>
-    <text x="868" y="204" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">autogram://ezzk/callback · registrácia</text>
+    <text x="868" y="204" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">chevron7://ezzk/callback · registrácia</text>
 
     <rect x="824" y="240" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="840" y="264" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">08</text>
