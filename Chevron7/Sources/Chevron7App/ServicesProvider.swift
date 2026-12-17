@@ -30,10 +30,13 @@ final class FinderServicesProvider: NSObject {
 }
 
 /// The Quick Action "Podpísať v Chevron7": a workflow installed in ~/Library/Services
-/// whose script opens the selected PDFs in Chevron7 (one for review, several as a batch).
+/// whose script signs the selected PDFs through the bundled CLI (`chevron7 sign-files`):
+/// a small panel over Finder, no main window (`FileSigningCoordinator`).
 enum FinderQuickActionService {
     static let menuTitle = "Podpísať v Chevron7"
-    /// The title before the Quick Action opened the app instead of signing in dialogs.
+    /// Written next to the installed script: where this app, and so its CLI, lives.
+    static let appPathResourceName = "chevron7-app-path"
+    /// The title before 1.26.0, when the Quick Action signed in osascript dialogs.
     /// Finder keeps the person's choice under the title, so it moves to the new one.
     static let previousMenuTitles = ["Podpísať s QES + QTS (Chevron7)"]
     static let workflowResourceName = "Chevron7 Finder Quick Action"
@@ -112,6 +115,8 @@ enum FinderQuickActionService {
                 try FileManager.default.removeItem(at: destination)
             }
             try FileManager.default.copyItem(at: source, to: destination)
+            try Data(Bundle.main.bundlePath.utf8).write(
+                to: destination.appendingPathComponent("Contents/Resources/\(appPathResourceName)"))
             enableInstalledWorkflow(droppingLegacyEntries: droppingLegacyEntries)
             return refreshServicesCache()
         } catch {

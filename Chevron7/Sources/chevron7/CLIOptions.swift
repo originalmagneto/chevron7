@@ -53,13 +53,19 @@ struct CLIOptions: Sendable {
         if ["jobs", "register", "ezzk"].contains(first) {
             guard !operands.isEmpty else { throw Self.invalid("Missing \(first) subcommand.") }
             method = first + "." + operands.removeFirst()
-        } else { method = first }
+        } else if first == "sign-files" { method = "files.sign" }
+        else { method = first }
         let allowedOptions: Set<String>
         let count: Int
         switch method {
         case "help", "version", "status", "mcp": count = 0; allowedOptions = []
         case "inspect", "validate": count = 1; allowedOptions = []
         case "sign": count = 1; allowedOptions = ["--output", "--format", "--level", "--request-key", "--timeout"]
+        case "files.sign":
+            guard (1...IntegrationLimits.maximumSignedFiles).contains(operands.count) else {
+                throw Self.invalid("sign-files takes 1 to \(IntegrationLimits.maximumSignedFiles) files.")
+            }
+            count = operands.count; allowedOptions = ["--request-key", "--timeout"]
         case "jobs.get", "jobs.cancel": count = 1; allowedOptions = []
         case "jobs.save": count = 1; allowedOptions = ["--output"]
         case "register.list": count = 0; allowedOptions = ["--limit", "--cursor"]
@@ -67,21 +73,25 @@ struct CLIOptions: Sendable {
         default: throw Self.invalid("Unknown command \(method).")
         }
         guard operands.count == count else { throw Self.invalid("Unexpected or missing operand for \(method).") }
-        guard Set(values.keys).isSubset(of: allowedOptions), (attachments.isEmpty || method == "sign"), (!noWait || method == "sign") else { throw Self.invalid("An option does not apply to \(method).") }
+        guard Set(values.keys).isSubset(of: allowedOptions), (attachments.isEmpty || method == "sign"), (!noWait || method == "sign" || method == "files.sign") else { throw Self.invalid("An option does not apply to \(method).") }
         roots = roots.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
         if method == "mcp", json { throw Self.invalid("MCP stdout is reserved for protocol messages; omit --json.") }
         if method == "mcp", roots.isEmpty { throw Self.invalid("MCP needs at least one --root directory chosen by the host.") }
         if ["inspect", "validate", "sign"].contains(method) { arguments["file"] = .string(Self.absolute(operands[0])) }
+        if method == "files.sign" {
+            // Finder hands over aliases and symlinks as they are; the app signs the file they name.
+            arguments["files"] = .array(operands.map { .string(URL(fileURLWithPath: Self.absolute($0)).resolvingSymlinksInPath().path) })
+        }
         if method.hasPrefix("jobs.") { arguments["jobId"] = .string(operands[0]) }
         if method == "register.get" || method == "ezzk.lookup" { arguments["recordId"] = .string(operands[0]) }
         for (option, key) in [("--output", "output"), ("--format", "format"), ("--level", "level"), ("--request-key", "requestKey"), ("--cursor", "cursor")] {
             if let value = values[option] { arguments[key] = .string(option == "--output" ? Self.absolute(value) : value) }
         }
+        if method == "sign" || method == "files.sign", let raw = values["--timeout"] {
+            guard let seconds = Double(raw), seconds.isFinite, (1...3600).contains(seconds) else { throw Self.invalid("Timeout must be from 1 to 3600 seconds.") }
+            timeout = seconds
+        }
         if method == "sign" {
-            if let raw = values["--timeout"] {
-                guard let seconds = Double(raw), seconds.isFinite, (1...3600).contains(seconds) else { throw Self.invalid("Timeout must be from 1 to 3600 seconds.") }
-                timeout = seconds
-            }
             arguments["format"] = arguments["format"] ?? .string("pades")
             arguments["level"] = arguments["level"] ?? .string("B")
             guard ["pades", "asice"].contains(arguments["format"]?.string ?? ""), ["B", "T"].contains(arguments["level"]?.string ?? "") else { throw Self.invalid("Use --format pades|asice and --level B|T.") }

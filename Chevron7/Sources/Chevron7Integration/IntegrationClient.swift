@@ -100,7 +100,7 @@ private final class IntegrationCall: @unchecked Sendable {
 
     private func fail(code: String, message: String) {
         lock.lock()
-        let uncertain = dispatched && ["sign", "jobs.save", "jobs.cancel"].contains(request.method)
+        let uncertain = dispatched && ["sign", "files.sign", "jobs.save", "jobs.cancel"].contains(request.method)
         lock.unlock()
         finish(.failure(IntegrationError(code: uncertain ? "OUTCOME_UNKNOWN" : code, message: message)))
     }

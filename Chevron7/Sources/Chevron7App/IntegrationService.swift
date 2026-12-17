@@ -25,6 +25,10 @@ final class IntegrationService {
     @ObservationIgnored private var sessionScopes: [String: IntegrationFileScope] = [:]
     @ObservationIgnored private var closedSessions = Set<String>()
     @ObservationIgnored private var cleanup: Task<Void, Never>?
+    /// Jobs of `files.sign`, which the Finder panel answers instead of the web panel.
+    @ObservationIgnored private var fileJobs = Set<String>()
+    /// Signs files next to their sources for `files.sign` (Finder's Quick Action).
+    @ObservationIgnored var fileSigning: FileSigningCoordinator?
     var isBusy: Bool { activeJob != nil }
 
     init(settingsStore: AppSettingsStore, coordinator: WebSigningCoordinator,
@@ -82,14 +86,14 @@ final class IntegrationService {
         }
         let args = request.arguments
         guard !closedSessions.contains(request.session) else { throw failure("SESSION_CLOSED", "This integration session has ended.") }
-        let scope = try ["inspect", "validate", "sign"].contains(request.method)
+        let scope = try ["inspect", "validate", "sign", "files.sign"].contains(request.method)
             ? fileScope(args, session: request.session) : IntegrationFileScope()
         switch request.method {
         case "status":
             let engine = engineAvailable()
             return .object([
                 "apiVersion": .number(1), "version": .string(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"),
-                "ready": .bool(engine), "engineAvailable": .bool(engine), "busy": .bool(isBusy || coordinator.pending != nil || coordinator.otherSigningIsBusy()),
+                "ready": .bool(engine), "engineAvailable": .bool(engine), "busy": .bool(isBusy || coordinator.pending != nil || coordinator.otherSigningIsBusy() || fileSigning?.isBusy == true),
                 "formats": .array([.string("pades"), .string("asice")]), "levels": .array([.string("B"), .string("T")]),
                 "confirmationRequired": .bool(true), "maximumInputBytes": .number(Double(IntegrationLimits.maximumInputBytes)),
                 "maximumOutputBytes": .number(Double(IntegrationLimits.maximumOutputBytes)),
@@ -122,11 +126,19 @@ final class IntegrationService {
             guard args["allowEzzk"]?.bool == true else { throw failure("ACCESS_DENIED", "Account-wide EZZK lookup requires --allow-ezzk.") }
             return try await reads.execute(method: request.method, arguments: args)
         case "sign": return try begin(request, scope: scope)
+        case "files.sign": return try beginFiles(request, scope: scope)
         case "jobs.get": return try jobs().get(id: required("jobId", args), owner: request.session).json
         case "jobs.cancel":
             let id = try required("jobId", args)
             let job = try jobs().get(id: id, owner: request.session)
             guard !job.state.isTerminal else { return job.json }
+            if fileJobs.contains(id) {
+                // The batch drops a signature in flight before writing it, so the job's
+                // own record (files written so far) is the terminal answer.
+                if activeJob == id { fileSigning?.cancel() }
+                await tasks[id]?.value
+                return try jobs().get(id: id, owner: request.session).json
+            }
             let mayHaveSigned = job.state == .signing
                 || (coordinator.pending?.request.requestID == id && coordinator.isWorking)
             if activeJob == id, coordinator.pending?.request.requestID == id { coordinator.cancel() }
@@ -140,6 +152,7 @@ final class IntegrationService {
             closedSessions.insert(request.session)
             for (id, owner) in owners where owner == request.session {
                 if activeJob == id, coordinator.pending?.request.requestID == id { coordinator.cancel() }
+                if activeJob == id, fileJobs.contains(id) { fileSigning?.cancel() }
                 tasks[id]?.cancel()
             }
             _ = try jobs().closeSession(owner: request.session)
@@ -264,6 +277,80 @@ final class IntegrationService {
         }
     }
 
+    /// Finder's Quick Action: the files stay where they are, the person confirms in the
+    /// Finder panel, and outputs are new `_podpisane` siblings, never a replaced file.
+    private func beginFiles(_ request: IntegrationRequest, scope: IntegrationFileScope) throws -> JSONValue {
+        guard let fileSigning else { throw failure("UNSUPPORTED_METHOD", "This Chevron7 cannot sign files in place.") }
+        guard engineAvailable() else { throw failure("ENGINE_UNAVAILABLE", "The bundled signing engine is unavailable.") }
+        let args = request.arguments
+        guard let values = args["files"]?.array, (1...IntegrationLimits.maximumSignedFiles).contains(values.count) else {
+            throw failure("INVALID_ARGUMENTS", "files must list 1 to \(IntegrationLimits.maximumSignedFiles) local paths.")
+        }
+        var urls: [URL] = []
+        for value in values {
+            guard let path = value.string, path.hasPrefix("/"), !path.utf8.contains(0), path.utf8.count <= 4096 else {
+                throw failure("INVALID_ARGUMENTS", "files must contain absolute paths.")
+            }
+            let url = URL(fileURLWithPath: path).standardizedFileURL
+            var info = stat()
+            guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+                throw failure("FILE_ACCESS", "Only regular local files can be signed: \(url.lastPathComponent).")
+            }
+            guard scope.contains(url) else { throw failure("ACCESS_DENIED", "A file lies outside the permitted roots.") }
+            urls.append(url)
+        }
+        let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
+        let fingerprint = SHA256.hash(data: try encoder.encode(JSONValue.array(urls.map { .string($0.path) })))
+            .map { String(format: "%02x", $0) }.joined()
+        let store = try jobs()
+        let begun = try store.begin(owner: request.session, key: args["requestKey"]?.string, fingerprint: fingerprint, reservedBytes: 0)
+        if !begun.isNew { return begun.job.json }
+        let id = begun.job.id
+        guard activeJob == nil, coordinator.pending == nil, !coordinator.isWorking, !coordinator.otherSigningIsBusy(),
+              !fileSigning.isBusy else {
+            try? store.remove(id: id, owner: request.session)
+            throw failure("BUSY", "Chevron7 is already handling another signing request.")
+        }
+        activeJob = id
+        owners[id] = request.session
+        fileJobs.insert(id)
+        let owner = request.session
+        tasks[id] = Task { [weak self, fileSigning] in
+            let outcome = await fileSigning.run(files: urls)
+            guard let self else { return }
+            self.record(outcome, job: id, owner: owner)
+            self.activeJob = nil
+            self.tasks[id] = nil
+        }
+        return begun.job.json
+    }
+
+    private func record(_ outcome: FileSigningOutcome, job id: String, owner: String) {
+        let files: [JSONValue] = outcome.files.map { file in
+            var fields: [String: JSONValue] = ["source": .string(file.source.path), "state": .string(file.state.rawValue)]
+            if let output = file.output { fields["output"] = .string(output.path) }
+            if let message = file.message { fields["message"] = .string(message) }
+            return .object(fields)
+        }
+        let result: JSONValue = .object(["files": .array(files), "signed": .number(Double(outcome.signed.count)),
+                                         "validation": .string("notValidated")])
+        let state: IntegrationJobState
+        let error: IntegrationError?
+        if outcome.cancelled {
+            state = .cancelled
+            error = failure("USER_CANCELLED", outcome.signed.isEmpty
+                ? "Signing was cancelled in Chevron7; nothing was signed."
+                : "Signing was stopped in Chevron7; only the files listed as signed were written.")
+        } else if outcome.signed.isEmpty || outcome.files.contains(where: { $0.state == .failed || $0.state == .notSigned }) {
+            state = .failed
+            error = failure("NOT_ALL_SIGNED", "Some files were not signed; Chevron7 showed why.")
+        } else {
+            state = .completed
+            error = nil
+        }
+        _ = try? jobs().update(id: id, owner: owner, state: state, result: result, error: error)
+    }
+
     private func save(_ request: IntegrationRequest) throws -> JSONValue {
         let id = try required("jobId", request.arguments)
         let store = try jobs()
@@ -327,7 +414,7 @@ final class IntegrationService {
     private func validateArguments(_ request: IntegrationRequest) throws {
         let common: Set<String> = ["roots", "allowRegister", "allowEzzk"]
         let fields: [String: Set<String>] = ["status": [], "inspect": ["file"], "validate": ["file"],
-            "sign": ["file", "output", "format", "level", "attachments", "requestKey"],
+            "sign": ["file", "output", "format", "level", "attachments", "requestKey"], "files.sign": ["files", "requestKey"],
             "jobs.get": ["jobId"], "jobs.cancel": ["jobId"], "jobs.save": ["jobId", "output"],
             "register.list": ["limit", "cursor"], "register.get": ["recordId"], "ezzk.lookup": ["recordId"], "session.close": []]
         guard Set(request.arguments.keys).isSubset(of: common.union(fields[request.method] ?? [])) else {
