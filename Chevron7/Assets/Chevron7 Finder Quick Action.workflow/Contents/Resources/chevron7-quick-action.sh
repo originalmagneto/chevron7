@@ -6,8 +6,10 @@
 # folders, through the Chevron7 CLI (`sign-files`) without opening the main window.
 # Chevron7 shows a small panel over Finder naming the files, the format and the
 # certificate; the person confirms there, types a card's PIN there or an eID's BOK in the
-# eID client, and gets a notification naming the signed files next to the originals.
-# No PIN passes through this script and nothing is retried: an uncertain result is
+# eID client, and sees each file's state and the outputs next to the originals there.
+# The script hands the request over and ends at once (`--no-wait`), so Finder never
+# waits for the signing; Chevron7's panel reports everything after the hand-over.
+# No PIN passes through this script and nothing is retried: an uncertain hand-over is
 # reported, never repeated.
 set -euo pipefail
 
@@ -102,19 +104,18 @@ if ! cli="$(resolve_cli)"; then
 fi
 
 set +e
-"$cli" --session finder sign-files --timeout 1800 -- "${files[@]}" > /dev/null 2>&1
+"$cli" --session finder sign-files --no-wait -- "${files[@]}" > /dev/null 2>&1
 status=$?
 set -e
 
 case "$status" in
-  # Signed, cancelled, or some files left unsigned: Chevron7's panel said so.
-  0|5|11) exit 0 ;;
+  # Handed over: Chevron7's panel takes it from here and reports every file.
+  0) exit 0 ;;
   # Chevron7 could not be reached and nothing was sent for signing.
   3) open_in_app; exit $? ;;
   4) show_alert "Chevron7 práve podpisuje iný dokument. Skúste to znova po jeho dokončení." ;;
-  6) show_alert "Podpisovanie sa nedokončilo včas, a tak sa zrušilo. Súbory, ktoré sa stihli podpísať, sú vedľa pôvodných s príponou _podpisane; ostatné sa nepodpísali." ;;
   7) show_alert "Niektorý zo súborov sa nedá otvoriť. Podpisujú sa iba súbory uložené na tomto Macu." ;;
-  9) show_alert "Nie je isté, či sa dokumenty podpísali. Skôr než to skúsite znova, pozrite sa vedľa pôvodných súborov, či tam nie sú súbory …_podpisane." ;;
+  9) show_alert "Nie je isté, či Chevron7 požiadavku prijal. Skôr než to skúsite znova, pozrite sa, či je otvorené okno Chevron7 na podpis alebo či vedľa pôvodných súborov nie sú súbory …_podpisane." ;;
   *) show_alert "Podpisovanie sa nepodarilo začať. Otvorte dokumenty v Chevron7." ;;
 esac
 exit 0

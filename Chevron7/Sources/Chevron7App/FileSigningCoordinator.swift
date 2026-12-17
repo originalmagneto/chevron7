@@ -37,7 +37,10 @@ struct FileSigningOutcome: Equatable, Sendable {
 @MainActor
 protocol FileSigningPresenting: AnyObject {
     func show(coordinator: FileSigningCoordinator)
-    func hide()
+    /// - Parameter returnFocus: give the keyboard back to the app that was in front
+    ///   (Finder) when Chevron7 or the eID client took it; false when the main window
+    ///   opens instead.
+    func hide(returnFocus: Bool)
     /// Steps the panel aside while the eID client asks for the BOK in its own window.
     var middlewareInput: any MiddlewareInputHandoff { get }
 }
@@ -81,6 +84,10 @@ final class FileSigningCoordinator {
     /// The final notification was posted, so a successful panel can close by itself.
     private(set) var resultWasNotified = false
     private(set) var outcome: FileSigningOutcome?
+    /// The person asked to stop; the document being signed still finishes.
+    private(set) var isStopping = false
+    /// The output name each PDF would get, shown before the check plans the real one.
+    private(set) var previewOutputNames: [UUID: String] = [:]
 
     @ObservationIgnored private var continuation: CheckedContinuation<FileSigningOutcome, Never>?
     @ObservationIgnored private var cancelledByPerson = false
@@ -109,7 +116,9 @@ final class FileSigningCoordinator {
     static let noCardMessage = "Vložte kartu do čítačky a skúste znova."
     static let pinMessage = "Zadajte PIN karty."
 
-    var isBusy: Bool { phase != .idle }
+    /// A request is open. A finished panel that only shows the summary is not busy: its
+    /// job is already recorded and the card is free, so a new request replaces it.
+    var isBusy: Bool { phase != .idle && phase != .finished }
     /// The card is in use: a cancellation now may come right after a signature.
     var isUsingCard: Bool { phase == .preparing || phase == .signing }
 
@@ -170,6 +179,55 @@ final class FileSigningCoordinator {
     }
 
     var batchItems: [SigningSessionStore.BatchItem] { store?.batchItems ?? [] }
+
+    /// What the panel shows for one PDF, from the batch once it is checked.
+    enum RowState: Equatable {
+        case waiting
+        case signing
+        case signed
+        case failed
+        case notSigned
+    }
+
+    func rowState(for document: SigningSessionStore.SigningQueueItem) -> RowState {
+        guard let item = batchItems.first(where: { $0.id == document.id }) else { return .waiting }
+        switch item.state {
+        case .pending: return .waiting
+        case .signing: return .signing
+        case .signed: return .signed
+        case .failed: return .failed
+        case .skipped, .cancelled: return .notSigned
+        }
+    }
+
+    func batchItem(for document: SigningSessionStore.SigningQueueItem) -> SigningSessionStore.BatchItem? {
+        batchItems.first { $0.id == document.id }
+    }
+
+    /// The output's name: the checked plan, the written file, or the preview before the check.
+    func outputName(for document: SigningSessionStore.SigningQueueItem) -> String? {
+        let item = batchItem(for: document)
+        return item?.outputURL?.lastPathComponent ?? item?.plannedOutputLabel ?? previewOutputNames[document.id]
+    }
+
+    /// Documents done (signed or failed) out of all PDFs, for the progress bar.
+    var progress: (done: Int, total: Int) {
+        let items = batchItems
+        let done = items.filter { $0.state == .signed || $0.state == .failed }.count
+        return (done, max(documents.count, items.count))
+    }
+
+    /// The PDF the card is signing now.
+    var currentDocumentName: String? {
+        guard let index = store?.batchCurrentIndex, batchItems.indices.contains(index) else { return nil }
+        return batchItems[index].displayName
+    }
+
+    /// The folder the PDFs come from, when they share one.
+    var sourceFolderName: String? {
+        let folders = Set(documents.map { $0.url.deletingLastPathComponent().standardizedFileURL })
+        return folders.count == 1 ? folders.first?.lastPathComponent : nil
+    }
     var failureDecision: SigningSessionStore.BatchFailureDecisionRequest? { store?.batchErrorDecisionRequest }
 
     /// The check found some PDFs unsignable while others can go ahead.
@@ -193,6 +251,8 @@ final class FileSigningCoordinator {
 
     /// Shows the panel and returns once the person finished or cancelled.
     func run(files: [URL]) async -> FileSigningOutcome {
+        // The summary of the previous request gives way to the new one.
+        if phase == .finished { dismiss(returnFocus: false) }
         guard phase == .idle else {
             return FileSigningOutcome(files: files.map { .init(source: $0, state: .notSigned, message: Self.busyMessage) },
                                       cancelled: false)
@@ -204,6 +264,7 @@ final class FileSigningCoordinator {
         cancelledByPerson = false
         reviewsResolvedCertificate = false
         resultWasNotified = false
+        isStopping = false
         outcome = nil
         var pdfs: [URL] = []
         var seen = Set<URL>()
@@ -228,6 +289,7 @@ final class FileSigningCoordinator {
             return FileSigningOutcome(files: pdfs.map { .init(source: $0, state: .notSigned) } + skipped,
                                       cancelled: true)
         }
+        previewOutputNames = Self.previewOutputNames(for: store)
         return await withCheckedContinuation { continuation in
             self.continuation = continuation
             presenter.show(coordinator: self)
@@ -315,15 +377,22 @@ final class FileSigningCoordinator {
         await store.startBatch()
         guard self.store === store, phase == .signing else { return }
         recordHistory(store)
+        // A stop that came too late to leave anything out (one container) stopped nothing.
+        if store.batchPhase == .completed { cancelledByPerson = false }
         phase = .finished
+        isStopping = false
         let result = makeOutcome()
         outcome = result
-        if result.failed.isEmpty, setAside.isEmpty, !result.signed.isEmpty, let notifier {
+        // The job is answered and the card is free while the summary stays on screen.
+        complete(with: result)
+        // One document fully signed: the notification names it and the panel steps out
+        // of the way. Several documents, a stop or a problem keep the summary open.
+        let single = result.files.count == 1 && result.signed.count == 1
+        if single, !result.cancelled, let notifier {
             let text = Self.notification(for: result)
             resultWasNotified = await notifier.notifyFilesSigned(title: text.title, body: text.body,
                                                                  outputs: result.signed.compactMap(\.output))
-            // Notified: the panel has said everything and steps out of the way.
-            if resultWasNotified { finish() }
+            if resultWasNotified, self.store === store, phase == .finished { finish() }
         }
     }
 
@@ -331,21 +400,29 @@ final class FileSigningCoordinator {
         store?.decideBatchFailure(decision)
     }
 
-    /// Zrušiť, Esc or the panel's close button. While the card signs, the current file's
-    /// signature is discarded before it is written; files already written stay.
+    /// Zrušiť, Esc or the panel's close button. Before signing nothing is written and the
+    /// panel closes. While the card signs, the batch stops after the document in hand:
+    /// its signature is kept and the summary names what was and was not signed.
     func cancel() {
         guard phase != .idle else { return }
         if phase == .finished { finish(); return }
         cancelledByPerson = true
+        if phase == .signing {
+            isStopping = true
+            store?.stopBatchAfterCurrent()
+            return
+        }
         store?.cancelBatch()
         let result = makeOutcome()
-        end(with: result)
+        complete(with: result)
+        dismiss(returnFocus: true)
     }
 
     /// Hotovo, or the notification took over.
     func finish() {
         guard phase == .finished else { return }
-        end(with: outcome ?? makeOutcome())
+        complete(with: outcome ?? makeOutcome())
+        dismiss(returnFocus: true)
     }
 
     func revealOutputs() {
@@ -359,19 +436,26 @@ final class FileSigningCoordinator {
         guard phase == .confirming || phase == .loadingCard else { return }
         let urls = documents.map(\.url) + setAside.map(\.source)
         cancelledByPerson = true
-        end(with: makeOutcome())
+        complete(with: makeOutcome())
+        dismiss(returnFocus: false)
         openInApp(urls)
     }
 
-    private func end(with result: FileSigningOutcome) {
-        presenter.hide()
+    /// Answers the request once; the panel may stay to show the summary.
+    private func complete(with result: FileSigningOutcome) {
+        let continuation = continuation
+        self.continuation = nil
+        continuation?.resume(returning: result)
+    }
+
+    private func dismiss(returnFocus: Bool) {
+        presenter.hide(returnFocus: returnFocus)
         phase = .idle
         store = nil
         pin = ""
         outcome = nil
-        let continuation = continuation
-        self.continuation = nil
-        continuation?.resume(returning: result)
+        isStopping = false
+        previewOutputNames = [:]
     }
 
     // MARK: - Outcome
@@ -412,6 +496,27 @@ final class FileSigningCoordinator {
     }
 
     // MARK: - Texts
+
+    /// Names the outputs would get next to their sources, without reserving anything.
+    /// A folder Chevron7 cannot write to gets no preview: the check names the real place.
+    static func previewOutputNames(for store: SigningSessionStore) -> [UUID: String] {
+        let ext = store.outputFormat == .embeddedPAdES ? "pdf" : "asice"
+        if store.outputFormat == .attachedASIC, store.batchASiCPackaging == .combined, store.queue.count > 1 {
+            return [:]
+        }
+        var names: [UUID: String] = [:]
+        var occupied = Set<URL>()
+        for document in store.queue {
+            let folder = document.url.deletingLastPathComponent()
+            guard FileManager.default.isWritableFile(atPath: folder.path),
+                  let planned = try? store.outputService.previewUniqueSibling(
+                    for: document.url, in: folder, stemSuffix: "_podpisane", outputExtension: ext,
+                    occupiedURLs: occupied) else { continue }
+            occupied.insert(planned.standardizedFileURL)
+            names[document.id] = planned.lastPathComponent
+        }
+        return names
+    }
 
     static func skipReason(for url: URL) -> String? {
         if ExistingSignatureGuard.hasContainerExtension(url.lastPathComponent) { return containerMessage }

@@ -251,7 +251,8 @@ final class FinderQuickActionServiceTests: XCTestCase {
         return url.path
     }
 
-    private static let signCommand = ["--session", "finder", "sign-files", "--timeout", "1800", "--"]
+    /// `--no-wait`: the script hands the files over and returns, so Finder never waits.
+    private static let signCommand = ["--session", "finder", "sign-files", "--no-wait", "--"]
 
     func testTheSelectionIsSignedThroughTheCLIInOneRequest() throws {
         let first = try makeFile("Zmluva.pdf")
@@ -287,13 +288,20 @@ final class FinderQuickActionServiceTests: XCTestCase {
         XCTAssertEqual(run.alerts, ["Vo výbere sa nenašlo žiadne PDF."])
     }
 
-    func testWhatThePanelReportedNeedsNoSecondMessage() throws {
-        let file = try makeFile("Zmluva.pdf")
-        for status: Int32 in [0, 5, 11] {
-            let run = try runQuickAction([file], cliStatus: status)
-            XCTAssertEqual(run.alerts, [], "exit \(status)")
-            XCTAssertEqual(run.opened, [], "exit \(status)")
-        }
+    func testAHandedOverRequestLeavesTheReportToThePanel() throws {
+        let run = try runQuickAction([try makeFile("Zmluva.pdf")], cliStatus: 0)
+
+        XCTAssertEqual(run.status, 0)
+        XCTAssertEqual(run.alerts, [])
+        XCTAssertEqual(run.opened, [])
+    }
+
+    func testTheScriptNeverWaitsForTheSigning() throws {
+        let script = try String(contentsOf: repositoryRoot.appendingPathComponent(
+            "Assets/Chevron7 Finder Quick Action.workflow/Contents/Resources/chevron7-quick-action.sh"), encoding: .utf8)
+        let invocation = try XCTUnwrap(script.split(separator: "\n").first { $0.contains("sign-files") && $0.contains("$cli") })
+        XCTAssertTrue(invocation.contains("--no-wait"))
+        XCTAssertFalse(invocation.contains("--timeout"))
     }
 
     func testAnUnreachableAppGetsThePDFsInItsWindowInstead() throws {
@@ -312,12 +320,12 @@ final class FinderQuickActionServiceTests: XCTestCase {
         XCTAssertEqual(run.signed.count, 1)
         XCTAssertEqual(run.opened, [])
         XCTAssertEqual(run.alerts.count, 1)
-        XCTAssertTrue(run.alerts[0].hasPrefix("Nie je isté, či sa dokumenty podpísali."))
+        XCTAssertTrue(run.alerts[0].hasPrefix("Nie je isté, či Chevron7 požiadavku prijal."))
     }
 
     func testEveryOtherEndingIsSaidInSlovak() throws {
         let file = try makeFile("Zmluva.pdf")
-        for status: Int32 in [2, 4, 6, 7, 8, 1] {
+        for status: Int32 in [2, 4, 5, 6, 7, 8, 11, 1] {
             let run = try runQuickAction([file], cliStatus: status)
             XCTAssertEqual(run.alerts.count, 1, "exit \(status)")
             XCTAssertFalse(run.alerts.first?.contains("—") ?? true)
