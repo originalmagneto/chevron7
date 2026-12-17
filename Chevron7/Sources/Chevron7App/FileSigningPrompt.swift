@@ -100,6 +100,9 @@ enum FinderFocusReturn {
 @MainActor
 final class FileSigningPrompt: FileSigningPresenting {
     fileprivate var panel: NSPanel?
+    private var hosting: NSHostingView<FileSigningPanel>?
+    /// The content's own height, as SwiftUI last reported it.
+    private var contentHeight: CGFloat?
     private var delegate: FileSigningPanelDelegate?
     private let handoff = FileSigningPanelHandoff()
     /// The app in front when the request arrived; it gets the keyboard back.
@@ -120,8 +123,15 @@ final class FileSigningPrompt: FileSigningPresenting {
         }
         let frontmost = NSWorkspace.shared.frontmostApplication
         requester = frontmost?.processIdentifier == NSRunningApplication.current.processIdentifier ? nil : frontmost
-        let controller = NSHostingController(rootView: FileSigningPanel(coordinator: coordinator))
-        controller.sizingOptions = [.preferredContentSize]
+        // The panel follows the content's height itself, on the next main-queue turn.
+        // Sizing through `NSHostingController.preferredContentSize` let SwiftUI update
+        // its graph inside AppKit's constraint pass; under the transparent title bar that
+        // pass never settled, and AppKit ended the app with "more Update Constraints in
+        // Window passes than there are views in the window" as the panel appeared.
+        let hosting = NSHostingView(rootView: FileSigningPanel(coordinator: coordinator) { [weak self] height in
+            self?.contentHeightChanged(height)
+        })
+        hosting.sizingOptions = []
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: FileSigningPanel.width, height: 420),
             styleMask: [.titled, .closable, .nonactivatingPanel, .fullSizeContentView],
@@ -130,7 +140,7 @@ final class FileSigningPrompt: FileSigningPresenting {
         panel.title = "Podpísať v Chevron7"
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
-        panel.contentViewController = controller
+        panel.contentView = hosting
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -141,7 +151,10 @@ final class FileSigningPrompt: FileSigningPresenting {
         panel.delegate = delegate
         self.delegate = delegate
         self.panel = panel
-        panel.layoutIfNeeded()
+        self.hosting = hosting
+        // The first layout reports the content's height, so the panel opens at its size.
+        hosting.layoutSubtreeIfNeeded()
+        applyContentHeight(animate: false)
         panel.center()
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
@@ -155,8 +168,34 @@ final class FileSigningPrompt: FileSigningPresenting {
         panel?.delegate = nil
         panel?.close()
         panel = nil
+        hosting = nil
+        contentHeight = nil
         delegate = nil
         requester = nil
+    }
+
+    private func contentHeightChanged(_ height: CGFloat) {
+        guard height > 0, height != contentHeight else { return }
+        contentHeight = height
+        // Never resize inside the layout pass that reported the height.
+        DispatchQueue.main.async { [weak self] in self?.applyContentHeight(animate: true) }
+    }
+
+    /// Fits the panel to the content, keeping its top edge where the person sees it.
+    private func applyContentHeight(animate: Bool) {
+        guard let panel, let hosting, let contentHeight else { return }
+        // The hosting view fills the window, title bar included, and keeps the content
+        // below it through its top safe area.
+        let wanted = (contentHeight + hosting.safeAreaInsets.top).rounded(.up)
+        let change = wanted - hosting.bounds.height
+        guard abs(change) > 0.5 else { return }
+        var frame = panel.frame
+        frame.size.height += change
+        frame.origin.y -= change
+        if let visible = panel.screen?.visibleFrame, frame.minY < visible.minY {
+            frame.origin.y = visible.minY
+        }
+        panel.setFrame(frame, display: true, animate: animate && panel.isVisible)
     }
 
     private func returnActivationToRequester() {
@@ -198,7 +237,16 @@ struct FileSigningPanel: View {
     @Bindable var coordinator: FileSigningCoordinator
     /// Narrower only in the review renders that check a tight layout.
     var panelWidth: CGFloat = Self.width
+    /// The content's ideal height whenever it changes, for the panel to follow.
+    var onHeightChange: (CGFloat) -> Void = { _ in }
     @FocusState private var pinFocused: Bool
+
+    init(coordinator: FileSigningCoordinator, panelWidth: CGFloat = Self.width,
+         onHeightChange: @escaping (CGFloat) -> Void = { _ in }) {
+        self.coordinator = coordinator
+        self.panelWidth = panelWidth
+        self.onHeightChange = onHeightChange
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -222,6 +270,9 @@ struct FileSigningPanel: View {
             StickyActionBar { actions }
         }
         .frame(width: panelWidth)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onChange(of: coordinator.needsPIN) { _, needed in pinFocused = needed }
         .onAppear { pinFocused = coordinator.needsPIN }
     }
