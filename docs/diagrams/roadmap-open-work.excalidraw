@@ -1,7 +1,7 @@
 {
   "type": "excalidraw",
   "version": 2,
-  "source": "autogram-macos",
+  "source": "chevron7",
   "elements": [
     {
       "id": "rectangle-1001",
@@ -161,7 +161,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "Aktuálny workflow update",
+      "text": "Stav k 17. 12. 2026 · verzia 1.30.0",
       "fontSize": 13,
       "fontFamily": 2,
       "textAlign": "center",
@@ -169,7 +169,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 10,
-      "originalText": "Aktuálny workflow update",
+      "originalText": "Stav k 17. 12. 2026 · verzia 1.30.0",
       "autoResize": true
     },
     {
@@ -198,7 +198,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "Settings · AI · EZZK OAuth · output buttons · clean install",
+      "text": "EZZK SOAP · Safari · Chrome · CLI a MCP · ZaKo 2027",
       "fontSize": 9,
       "fontFamily": 3,
       "textAlign": "center",
@@ -206,7 +206,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 8,
-      "originalText": "Settings · AI · EZZK OAuth · output buttons · clean install",
+      "originalText": "EZZK SOAP · Safari · Chrome · CLI a MCP · ZaKo 2027",
       "autoResize": true
     },
     {
@@ -644,7 +644,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "EZZK sandbox smoke test",
+      "text": "EZZK od 1. 1. 2027",
       "fontSize": 12,
       "fontFamily": 2,
       "textAlign": "left",
@@ -652,7 +652,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 9,
-      "originalText": "EZZK sandbox smoke test",
+      "originalText": "EZZK od 1. 1. 2027",
       "autoResize": true
     },
     {
@@ -681,7 +681,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "sandbox konto · /ec · serverTime",
+      "text": "záznam 1.2 vopred · karta v teste",
       "fontSize": 9,
       "fontFamily": 3,
       "textAlign": "left",
@@ -689,7 +689,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 8,
-      "originalText": "sandbox konto · /ec · serverTime",
+      "originalText": "záznam 1.2 vopred · karta v teste",
       "autoResize": true
     },
     {
@@ -924,7 +924,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "Externá PDF/A kontrola",
+      "text": "Jeden PDF s doložkou",
       "fontSize": 12,
       "fontFamily": 2,
       "textAlign": "left",
@@ -932,7 +932,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 9,
-      "originalText": "Externá PDF/A kontrola",
+      "originalText": "Jeden PDF s doložkou",
       "autoResize": true
     },
     {
@@ -961,7 +961,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "veraPDF alebo Acrobat Preflight",
+      "text": "overenie v teste · Acrobat Preflight",
       "fontSize": 9,
       "fontFamily": 3,
       "textAlign": "left",
@@ -969,7 +969,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 8,
-      "originalText": "veraPDF alebo Acrobat Preflight",
+      "originalText": "overenie v teste · Acrobat Preflight",
       "autoResize": true
     },
     {
@@ -1204,7 +1204,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "CEZZK 20-hodinové varovanie",
+      "text": "Podpis z Findera kartou",
       "fontSize": 12,
       "fontFamily": 2,
       "textAlign": "left",
@@ -1212,7 +1212,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 9,
-      "originalText": "CEZZK 20-hodinové varovanie",
+      "originalText": "Podpis z Findera kartou",
       "autoResize": true
     },
     {
@@ -1241,7 +1241,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "dashboard · deadline signal",
+      "text": "I.CA · eID · zrušenie · meranie",
       "fontSize": 9,
       "fontFamily": 3,
       "textAlign": "left",
@@ -1249,7 +1249,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 8,
-      "originalText": "dashboard · deadline signal",
+      "originalText": "I.CA · eID · zrušenie · meranie",
       "autoResize": true
     },
     {
@@ -1344,7 +1344,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "Chyby a stavové UI",
+      "text": "Rýchlejší štart podpisu",
       "fontSize": 12,
       "fontFamily": 2,
       "textAlign": "left",
@@ -1352,7 +1352,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 9,
-      "originalText": "Chyby a stavové UI",
+      "originalText": "Rýchlejší štart podpisu",
       "autoResize": true
     },
     {
@@ -1381,7 +1381,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "pilot · validované · prijaté",
+      "text": "trvalá v2 relácia · JVM vopred · AOT",
       "fontSize": 9,
       "fontFamily": 3,
       "textAlign": "left",
@@ -1389,7 +1389,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 8,
-      "originalText": "pilot · validované · prijaté",
+      "originalText": "trvalá v2 relácia · JVM vopred · AOT",
       "autoResize": true
     },
     {
@@ -1484,7 +1484,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "EZZK integračné overenie",
+      "text": "Odpovede MIRRI k EZZK",
       "fontSize": 12,
       "fontFamily": 2,
       "textAlign": "left",
@@ -1492,7 +1492,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 9,
-      "originalText": "EZZK integračné overenie",
+      "originalText": "Odpovede MIRRI k EZZK",
       "autoResize": true
     },
     {
@@ -1521,7 +1521,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "autogram://ezzk/callback · registrácia",
+      "text": "SOAP v 2027 · EZZK 2.0 · LP/2026/337",
       "fontSize": 9,
       "fontFamily": 3,
       "textAlign": "left",
@@ -1529,7 +1529,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 8,
-      "originalText": "autogram://ezzk/callback · registrácia",
+      "originalText": "SOAP v 2027 · EZZK 2.0 · LP/2026/337",
       "autoResize": true
     },
     {
@@ -1624,7 +1624,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "POST /ec + /zzk kontrakty",
+      "text": "E→E v ostrej evidencii",
       "fontSize": 12,
       "fontFamily": 2,
       "textAlign": "left",
@@ -1632,7 +1632,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 9,
-      "originalText": "POST /ec + /zzk kontrakty",
+      "originalText": "E→E v ostrej evidencii",
       "autoResize": true
     },
     {
@@ -1661,7 +1661,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "receipt · error · retry · idempotency",
+      "text": "3 konverzie v teste · kval. overenie",
       "fontSize": 9,
       "fontFamily": 3,
       "textAlign": "left",
@@ -1669,7 +1669,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 8,
-      "originalText": "receipt · error · retry · idempotency",
+      "originalText": "3 konverzie v teste · kval. overenie",
       "autoResize": true
     },
     {
@@ -1764,7 +1764,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "Signed ASiC + P2E v1.3",
+      "text": "Portály bez živej kontroly",
       "fontSize": 12,
       "fontFamily": 2,
       "textAlign": "left",
@@ -1772,7 +1772,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 9,
-      "originalText": "Signed ASiC + P2E v1.3",
+      "originalText": "Portály bez živej kontroly",
       "autoResize": true
     },
     {
@@ -1801,7 +1801,7 @@
       "updated": 1788116993654,
       "link": null,
       "locked": false,
-      "text": "podpis · XSD/XSLT · codelists",
+      "text": "ESKN · insolvencia · ÚVO",
       "fontSize": 9,
       "fontFamily": 3,
       "textAlign": "left",
@@ -1809,7 +1809,7 @@
       "containerId": null,
       "lineHeight": 1.25,
       "baseline": 8,
-      "originalText": "podpis · XSD/XSLT · codelists",
+      "originalText": "ESKN · insolvencia · ÚVO",
       "autoResize": true
     },
     {

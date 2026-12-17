@@ -201,13 +201,27 @@ final class FinderQuickActionServiceTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
 
-    /// Runs the workflow's script with `open` and the alert replaced by files it writes.
-    private func runQuickAction(_ arguments: [String]) throws -> (opened: [String], alerts: [String], status: Int32) {
+    private struct QuickActionRun {
+        let signed: [[String]]
+        let opened: [String]
+        let alerts: [String]
+        let status: Int32
+    }
+
+    /// Runs the workflow's script with the CLI, `open` and the alert replaced by stubs that
+    /// write what they were given; the CLI stub exits with `cliStatus`.
+    private func runQuickAction(_ arguments: [String], cliStatus: Int32 = 0) throws -> QuickActionRun {
+        let cliLog = services.appendingPathComponent("cli.log")
         let openLog = services.appendingPathComponent("open.log")
         let alertLog = services.appendingPathComponent("alerts.log")
-        let stub = services.appendingPathComponent("open-stub.sh")
-        try Data("#!/bin/bash\nprintf '%s\\n' \"$@\" >> '\(openLog.path)'\n".utf8).write(to: stub)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        for log in [cliLog, openLog, alertLog] { try? FileManager.default.removeItem(at: log) }
+        let cli = services.appendingPathComponent("cli-stub.sh")
+        try Data("#!/bin/bash\n{ printf '%s\\t' \"$@\"; printf '\\n'; } >> '\(cliLog.path)'\nexit \(cliStatus)\n".utf8).write(to: cli)
+        let open = services.appendingPathComponent("open-stub.sh")
+        try Data("#!/bin/bash\nprintf '%s\\n' \"$@\" >> '\(openLog.path)'\n".utf8).write(to: open)
+        for stub in [cli, open] {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        }
 
         let process = Process()
         process.executableURL = repositoryRoot.appendingPathComponent(
@@ -215,7 +229,9 @@ final class FinderQuickActionServiceTests: XCTestCase {
         process.arguments = arguments
         process.environment = [
             "PATH": "/usr/bin:/bin",
-            "CHEVRON7_OPEN": stub.path,
+            "HOME": services.path,
+            "CHEVRON7_CLI": cli.path,
+            "CHEVRON7_OPEN": open.path,
             "CHEVRON7_QUICK_ACTION_ALERTS": alertLog.path
         ]
         try process.run()
@@ -223,7 +239,9 @@ final class FinderQuickActionServiceTests: XCTestCase {
         func lines(_ url: URL) -> [String] {
             ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
         }
-        return (lines(openLog), lines(alertLog), process.terminationStatus)
+        let signed = lines(cliLog).map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init).dropLast() }
+        return QuickActionRun(signed: signed.map(Array.init), opened: lines(openLog), alerts: lines(alertLog),
+                              status: process.terminationStatus)
     }
 
     private func makeFile(_ relativePath: String) throws -> String {
@@ -233,7 +251,9 @@ final class FinderQuickActionServiceTests: XCTestCase {
         return url.path
     }
 
-    func testSelectedPDFsOpenInChevron7InOneEvent() throws {
+    private static let signCommand = ["--session", "finder", "sign-files", "--timeout", "1800", "--"]
+
+    func testTheSelectionIsSignedThroughTheCLIInOneRequest() throws {
         let first = try makeFile("Zmluva.pdf")
         let second = try makeFile("Príloha.PDF")
         let note = try makeFile("poznamka.txt")
@@ -241,7 +261,9 @@ final class FinderQuickActionServiceTests: XCTestCase {
         let run = try runQuickAction([first, note, second])
 
         XCTAssertEqual(run.status, 0)
-        XCTAssertEqual(run.opened, ["-b", "app.slovensko.chevron7", first, second])
+        // Chevron7 names the file it does not sign, so the note goes along.
+        XCTAssertEqual(run.signed, [Self.signCommand + [first, note, second]])
+        XCTAssertEqual(run.opened, [])
         XCTAssertEqual(run.alerts, [])
     }
 
@@ -252,15 +274,72 @@ final class FinderQuickActionServiceTests: XCTestCase {
 
         let run = try runQuickAction([services.appendingPathComponent("Spis").path])
 
-        XCTAssertEqual(run.opened.first, "-b")
-        XCTAssertEqual(Set(run.opened.dropFirst(2)), [inside, nested])
+        let command = try XCTUnwrap(run.signed.first)
+        XCTAssertEqual(Array(command.prefix(Self.signCommand.count)), Self.signCommand)
+        XCTAssertEqual(Set(command.dropFirst(Self.signCommand.count)), [inside, nested])
     }
 
-    func testASelectionWithoutPDFsOpensNothingAndSaysSo() throws {
+    func testASelectionWithoutPDFsSignsNothingAndSaysSo() throws {
         let run = try runQuickAction([try makeFile("poznamka.txt")])
 
         XCTAssertEqual(run.status, 0)
-        XCTAssertEqual(run.opened, [])
+        XCTAssertEqual(run.signed, [])
         XCTAssertEqual(run.alerts, ["Vo výbere sa nenašlo žiadne PDF."])
+    }
+
+    func testWhatThePanelReportedNeedsNoSecondMessage() throws {
+        let file = try makeFile("Zmluva.pdf")
+        for status: Int32 in [0, 5, 11] {
+            let run = try runQuickAction([file], cliStatus: status)
+            XCTAssertEqual(run.alerts, [], "exit \(status)")
+            XCTAssertEqual(run.opened, [], "exit \(status)")
+        }
+    }
+
+    func testAnUnreachableAppGetsThePDFsInItsWindowInstead() throws {
+        let pdf = try makeFile("Zmluva.pdf")
+        let note = try makeFile("poznamka.txt")
+
+        let run = try runQuickAction([pdf, note], cliStatus: 3)
+
+        XCTAssertEqual(run.signed.count, 1)
+        XCTAssertEqual(run.opened, ["-b", "app.slovensko.chevron7", pdf])
+    }
+
+    func testAnUncertainResultIsReportedAndNeverRepeated() throws {
+        let run = try runQuickAction([try makeFile("Zmluva.pdf")], cliStatus: 9)
+
+        XCTAssertEqual(run.signed.count, 1)
+        XCTAssertEqual(run.opened, [])
+        XCTAssertEqual(run.alerts.count, 1)
+        XCTAssertTrue(run.alerts[0].hasPrefix("Nie je isté, či sa dokumenty podpísali."))
+    }
+
+    func testEveryOtherEndingIsSaidInSlovak() throws {
+        let file = try makeFile("Zmluva.pdf")
+        for status: Int32 in [2, 4, 6, 7, 8, 1] {
+            let run = try runQuickAction([file], cliStatus: status)
+            XCTAssertEqual(run.alerts.count, 1, "exit \(status)")
+            XCTAssertFalse(run.alerts.first?.contains("—") ?? true)
+            XCTAssertEqual(run.signed.count, 1, "exit \(status): never retried")
+        }
+    }
+
+    func testTooManyFilesAreRefusedBeforeTheApp() throws {
+        let folder = services.appendingPathComponent("Veľa", isDirectory: true)
+        for index in 0...100 { _ = try makeFile("Veľa/\(index).pdf") }
+
+        let run = try runQuickAction([folder.path])
+
+        XCTAssertEqual(run.signed, [])
+        XCTAssertEqual(run.alerts, ["Naraz sa dá podpísať najviac 100 súborov. Vyberte menej súborov."])
+    }
+
+    func testThePromptNeverAsksForAPIN() throws {
+        let script = try String(contentsOf: repositoryRoot.appendingPathComponent(
+            "Assets/Chevron7 Finder Quick Action.workflow/Contents/Resources/chevron7-quick-action.sh"), encoding: .utf8)
+        XCTAssertFalse(script.contains("hidden answer"))
+        XCTAssertFalse(script.contains("--pin"))
+        XCTAssertFalse(script.localizedCaseInsensitiveContains("AutogramCLI"))
     }
 }

@@ -16,6 +16,9 @@ struct Chevron7CLI {
       validate FILE                  Validate signatures (exit 10 unless fully valid)
       sign FILE --output FILE [--format pades|asice] [--level B|T]
                 [--attach FILE ...] [--request-key KEY] [--timeout SECONDS] [--no-wait]
+      sign-files FILE ... [--request-key KEY] [--timeout SECONDS] [--no-wait]
+                                     Sign PDFs next to their sources with the person's saved
+                                     signing choices (format, timestamp, PDF/A, certificate)
       jobs get ID                    Read retained job state/result
       jobs cancel ID                 Cancel this session's pending job
       jobs save ID --output FILE     Save retained signature without signing again
@@ -30,7 +33,8 @@ struct Chevron7CLI {
     CLI session profiles isolate cooperating applications; use a different profile per client.
     Output files must not exist. Results expire after 30 minutes or an app restart.
     Exit codes: 0 completed; 2 arguments; 3 unavailable; 4 busy; 5 cancelled;
-                6 timeout; 7 file/delivery; 8 service; 9 unknown outcome; 10 validation.
+                6 timeout; 7 file/delivery; 8 service; 9 unknown outcome; 10 validation;
+                11 sign-files ended with some files unsigned (Chevron7 showed why).
     """
 
     static var version: String {
@@ -54,15 +58,16 @@ struct Chevron7CLI {
             let session = try SessionProfile.capability(name: options.session)
             let client = IntegrationClient()
             var arguments = options.arguments
-            if options.method == "sign", arguments["requestKey"] == nil { arguments["requestKey"] = .string(id) }
+            let signs = ["sign", "files.sign"].contains(options.method)
+            if signs, arguments["requestKey"] == nil { arguments["requestKey"] = .string(id) }
             let cancelled = CancellationFlag()
-            let monitor = options.method == "sign" ? SignalMonitor { cancelled.set() } : nil
+            let monitor = signs ? SignalMonitor { cancelled.set() } : nil
             defer { monitor?.stop() }
             let response = try await client.execute(IntegrationRequest(requestId: id, session: session, method: options.method, arguments: options.scoped(arguments)))
-            if options.method == "sign", (!options.noWait || cancelled.isSet), response.ok, let job = response.result?["jobId"]?.string {
+            if signs, (!options.noWait || cancelled.isSet), response.ok, let job = response.result?["jobId"]?.string {
                 let final = await waitForJob(job, session: session, options: options, client: client, cancelled: cancelled)
                 try emit(final, json: options.json)
-                exit(exitCode(final, method: "sign"))
+                exit(exitCode(final, method: options.method))
             }
             try emit(response, json: options.json)
             exit(exitCode(response, method: options.method))

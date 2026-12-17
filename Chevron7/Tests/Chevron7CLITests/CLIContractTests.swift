@@ -52,6 +52,43 @@ final class CLIContractTests: XCTestCase {
         }
         XCTAssertEqual(Chevron7CLI.exitCode(IntegrationResponse(requestId: "x", result: .object(["validationState": .string("valid")])), method: "validate"), 0)
     }
+
+    func testSignFilesTakesOnlyFilesAndNeverAPIN() throws {
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let target = folder.appendingPathComponent("Zmluva.pdf")
+        try Data("%PDF-1.7".utf8).write(to: target)
+        let alias = folder.appendingPathComponent("alias.pdf")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
+
+        let options = try CLIOptions(["--session", "finder", "sign-files", "--timeout", "1800", "--", alias.path, "-dash.pdf"])
+        XCTAssertEqual(options.method, "files.sign")
+        XCTAssertEqual(options.session, "finder")
+        XCTAssertEqual(options.timeout, 1800)
+        let files = try XCTUnwrap(options.arguments["files"]?.array?.compactMap(\.string))
+        XCTAssertEqual(files.first, target.path, "a symlink names the file it points to")
+        XCTAssertTrue(files.allSatisfy { $0.hasPrefix("/") })
+        XCTAssertNil(options.arguments["output"])
+        XCTAssertNil(options.arguments["format"])
+
+        for arguments in [["sign-files"], ["sign-files", "/tmp/a.pdf", "--pin", "1234"], ["sign-files", "/tmp/a.pdf", "--output", "/tmp/b.pdf"],
+                          ["sign-files", "/tmp/a.pdf", "--format", "pades"], ["sign-files"] + (0...IntegrationLimits.maximumSignedFiles).map { "/tmp/\($0).pdf" }] {
+            XCTAssertThrowsError(try CLIOptions(arguments)) { XCTAssertEqual(($0 as? IntegrationError)?.exitCode, 2) }
+        }
+    }
+
+    func testSignFilesEndingsHaveTheirOwnExitCodes() {
+        func job(_ state: String, _ code: String?) -> IntegrationResponse {
+            var fields: [String: JSONValue] = ["state": .string(state)]
+            if let code { fields["error"] = .object(["code": .string(code), "message": .string(""), "retryable": .bool(false)]) }
+            return IntegrationResponse(requestId: "x", result: .object(fields))
+        }
+        XCTAssertEqual(Chevron7CLI.exitCode(job("completed", nil), method: "files.sign"), 0)
+        XCTAssertEqual(Chevron7CLI.exitCode(job("cancelled", "USER_CANCELLED"), method: "files.sign"), 5)
+        XCTAssertEqual(Chevron7CLI.exitCode(job("failed", "NOT_ALL_SIGNED"), method: "files.sign"), 11)
+        XCTAssertEqual(Chevron7CLI.exitCode(job("outcomeUnknown", "OUTCOME_UNKNOWN"), method: "files.sign"), 9)
+    }
 }
 
 private actor BeginReplyFixture {

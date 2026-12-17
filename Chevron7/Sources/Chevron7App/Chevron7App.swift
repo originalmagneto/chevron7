@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
+import OSLog
 import SwiftUI
 import Chevron7Kit
 
@@ -15,6 +16,8 @@ final class Chevron7AppModel {
     let signedDocumentStore: SignedDocumentStore
     let integrationService: IntegrationService
     let webSigning: WebSigningCoordinator
+    /// Finder's Quick Action: signs files next to their sources from a small panel.
+    let fileSigning: FileSigningCoordinator
     let cardReader: CardReaderStatus
     let updater: AppUpdater
     let externalOpen = ExternalDocumentOpen()
@@ -73,6 +76,23 @@ final class Chevron7AppModel {
         let checker = settings.statusChecker
         let notifier = RecordFirstNotifier(open: pendingConversionOpen)
         recordFirstNotifier = notifier
+        // Its own store, so the main window's queue and selection stay as they are.
+        let files = FileSigningCoordinator(
+            makeStore: {
+                SigningSessionStore(signingProvider: settings.signingProvider, settingsStore: settings,
+                                    recentDocumentStore: recentDocuments)
+            },
+            presenter: FileSigningPrompt(),
+            notifier: notifier,
+            history: signedDocuments)
+        files.externalSigningIsBusy = { [weak browserSigning, weak signing, weak zako] in
+            browserSigning?.pending != nil || browserSigning?.isWorking == true
+                || signing?.isSigning == true || signing?.isResolvingCertificate == true
+                || signing?.batchPhase == .preflighting || signing?.batchPhase == .signing
+                || zako?.isAuthorizing == true || zako?.isResolvingCertificate == true
+        }
+        fileSigning = files
+        integrations.fileSigning = files
         zako.recordFirstNotifier = notifier
         // ZaKo's own authorization of a conversion is never raced by the watcher.
         let watcher = RecordFirstWatcher(settingsStore: settings,
@@ -84,6 +104,7 @@ final class Chevron7AppModel {
                 || signing.batchPhase == .preflighting || signing.batchPhase == .signing
                 || zako.isAuthorizing || zako.isResolvingCertificate
                 || browserSigning.pending != nil
+                || integrations.isBusy
         }
         // An update found in the background waits while a signature, a ZaKo
         // authorization, a browser request or an EZZK submission is under way.
@@ -401,6 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         becomeRegularApp()
         openMainWindowIfNeeded(bringToFront: true)
         onOpenURLs?(urls)
+        FileSigningPrompt.log.notice("Main window asked to open \(urls.count, privacy: .public) documents from Finder")
     }
 
     /// Set by the app model: where documents opened from Finder go.

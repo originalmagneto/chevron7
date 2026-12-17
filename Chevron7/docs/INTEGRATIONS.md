@@ -31,6 +31,7 @@ CLI=/Applications/Chevron7.app/Contents/Helpers/chevron7
 | `inspect FILE` | `chevron7_inspect` |
 | `validate FILE` | `chevron7_validate` |
 | `sign FILE --output FILE --format pades\|asice --level B\|T` | `chevron7_sign` |
+| `sign-files FILE...` | none (CLI only) |
 | `jobs get ID` | `chevron7_job_get` |
 | `jobs cancel ID` | `chevron7_job_cancel` |
 | `jobs save ID --output FILE` | `chevron7_job_save` |
@@ -39,6 +40,8 @@ CLI=/Applications/Chevron7.app/Contents/Helpers/chevron7
 | `ezzk lookup RECORD_ID --allow-ezzk` | `chevron7_ezzk_lookup` |
 
 Signing supports one PDF as PAdES or ASiC-E, a PDF plus `--attach FILE` entries as one ASiC-E, and a finished XDCF as ASiC-E where the card path supports it. It does not expose batch signing, existing-ASiC extension, raw XML form construction, visual signature placement or guaranteed conversion. Phone restrictions remain those of the app. `B` requests no timestamp; `T` requests timestamping under the app's supported policy.
+
+`sign-files FILE...` (method `files.sign`) is the Finder Quick Action's request and is not offered as an MCP tool. It takes 1 to 100 absolute paths and no format, level, output or PIN: the app shows its own panel naming the files, the person's saved format, timestamp, PDF/A and certificate, and the planned `_podpisane` sibling of each PDF, and signs only after the person confirms there. A PIN card's PIN is typed in that panel; eID BOK stays with the eID client. Outputs are new siblings and never replace a file. Only PDFs are signed; containers and other files are reported as skipped. The job result lists every file with `state` (`signed`, `failed`, `skipped`, `notSigned`), its `output` and a Slovak `message`, plus `validation: "notValidated"`. A partly or wholly unsigned selection ends as a failed job with `NOT_ALL_SIGNED` (exit 11). It waits up to 900 seconds by default and accepts `--timeout` and `--no-wait` like `sign`.
 
 Inspect and validate accept PDF and ASiC-E. Inspection reports structure and does not certify validity. Validation reports `validationState`, including unsigned/invalid/indeterminate outcomes, nested signatures, qualification details and timestamps. Technical validation is separate from a signature successfully being created and saved.
 
@@ -70,6 +73,7 @@ Persist a `requestKey` before sending a signature. Identical inputs with the sam
 | 8 | Engine/service failure |
 | 9 | Outcome unknown, job unknown or expired |
 | 10 | Validation completed but not fully valid |
+| 11 | `sign-files` ended with some or all files unsigned (`NOT_ALL_SIGNED`) |
 
 CLI profiles live in the private `~/Library/Application Support/Chevron7CLI` directory. `--session NAME` accepts 1 to 64 ASCII letters, digits, hyphens and underscores; its capability stays in a mode-0600 file inside a mode-0700 directory. Names isolate cooperating clients, not hostile processes running as the same OS user. Use a distinct LAWOSS profile per selected client and repeat the same `--root` scope on later job commands. A live session cannot change its permitted roots. Do not put client names or secrets in the profile name. MCP uses a fresh in-memory capability for each process.
 
@@ -97,7 +101,7 @@ LAWOSS/OpenCode configuration:
 
 Hosts with an `mcpServers` configuration use the same executable as `command` and `["mcp", "--root", "/absolute/path/to/selected/client"]` as `args`.
 
-One or more existing `--root` directories are mandatory. File arguments must be absolute local paths and fall within these configured roots. Roots apply to both input and output, including resolved symlink targets and existing output parent directories. Tool arguments and MCP roots notifications cannot expand them. Restart the MCP process when the selected client's scope changes. The app snapshots admitted input bytes before confirmation and never overwrites an existing destination. Ordinary tool content does not contain document bytes.
+One or more existing `--root` directories are mandatory for MCP and for any client acting on a matter; the Finder Quick Action's `sign-files` runs without roots because the person selected the files in Finder and confirms them in the app. File arguments must be absolute local paths and fall within these configured roots. Roots apply to both input and output, including resolved symlink targets and existing output parent directories. Tool arguments and MCP roots notifications cannot expand them. Restart the MCP process when the selected client's scope changes. The app snapshots admitted input bytes before confirmation and never overwrites an existing destination. Ordinary tool content does not contain document bytes.
 
 Register and EZZK tools are hidden and refused unless the process is started with `--allow-register` or `--allow-ezzk`. These are **account-wide** grants, not matter filters; filesystem roots cannot scope register records. They remain disabled in the LAWOSS example. EZZK lookup uses the read-only public SOAP lookup in an existing row's recorded environment; it cannot send a record or change its local status.
 
@@ -105,7 +109,7 @@ Register and EZZK tools are hidden and refused unless the process is started wit
 
 See [the reference Node/Electron client](chevron7-client.mjs). It uses argument arrays, captures bounded JSON, retains the caller's idempotency key and polls a non-consuming job. It deliberately does not change LAWOSS, register an MCP server, or sign anything by itself. Integrate it into the existing document action after the host has selected the permitted client root and output. Verify the returned hash before attaching the delivered file to a case.
 
-The Finder Quick Action does not sign: it opens the selected PDFs in the app, where the person reviews and signs them. It is not an integration API and its exit status says nothing about a signature.
+The Finder Quick Action runs `chevron7 --session finder sign-files --timeout 1800` with the selected files (and the PDFs inside selected folders). The person confirms in the app's panel; the script only turns the exit status into a Slovak alert where the panel or notification has not already said it. Exit 3 hands the PDFs to the main window instead; exit 6 and 9 never fall back or repeat the request. A missing helper also falls back to opening the PDFs in the app.
 
 ## Build and isolated protocol checks
 

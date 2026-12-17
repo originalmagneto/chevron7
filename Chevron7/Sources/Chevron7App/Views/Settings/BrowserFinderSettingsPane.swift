@@ -89,7 +89,7 @@ struct BrowserFinderSettingsPane: View {
             } header: {
                 Label("Finder", systemImage: "folder")
             } footer: {
-                Text("Otvorí označené PDF v Chevron7: jedno na kontrolu, viac ako dávku, s vašimi nastaveniami podpisu. Podpisy overíte cez Služby ▸ Overiť podpisy v Chevron7. Medzerník na kontajneri ukáže jeho súbory a podpisy bez overenia.")
+                Text("Podpíše označené PDF kartou priamo z Findera, bez hlavného okna: malé okno ukáže súbory a vaše nastavenia podpisu a podpíše ich až po vašom potvrdení. Podpisy overíte cez Služby ▸ Overiť podpisy v Chevron7. Medzerník na kontajneri ukáže jeho súbory a podpisy bez overenia.")
             }
 
             if showAdvanced || folderActive || retentionActive {
