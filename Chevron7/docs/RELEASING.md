@@ -49,6 +49,12 @@ Missing library validation entitlements do not fail notarization; they fail at r
 
 When Apple refuses a submission, `notarize-release.sh` prints the notary log, which names every rejected file and the reason.
 
+### Debug symbols and DMG size
+
+A release build strips debug and local symbols from the bundled Swift executables (the app, `pkcs11-helper`, the helpers and both appexes) before signing; they were about 25 MB of the installed app. `build_app.sh` first writes one dSYM per build product to `$(swift build -c release --show-bin-path)/Chevron7-dSYMs`, named after the product (`chevron7-cli.dSYM` for `Helpers/chevron7`), with the same UUID as the shipped binary. The release workflow keeps that folder as the `Chevron7-vX.Y.Z-dSYMs` artifact for 90 days. To symbolicate a crash report, download it and run `xcrun atos -o <name>.dSYM/Contents/Resources/DWARF/<name> -arch arm64 -l <load address> <addresses>`, or put the dSYMs next to the report in Console. Sparkle and the Java runtime are not stripped.
+
+The DMG is LZMA compressed (`ULMO` in `Assets/DMG/dmgbuild-settings.py`), about 11 MB smaller than zlib. Most of what remains is the Java signing engine, whose JARs and jlink image are already compressed.
+
 ## Chrome extension key
 
 The app bundles the unpacked Chrome extension with the public key of the Chrome Web Store item `pkfefeodmhkepdibpjncbgndiacbhgob` in `WebExtension/chromium/key.json`, so the bundled copy and the store copy share one ID and one `allowed_origins` entry, and Chrome holds only one of them. The host manifest admits only `ProductIdentity.chromiumExtensionIDs`. `ProductIdentityTests.testTheChromeExtensionKeyGivesTheAdmittedID` fails if `key.json` and that ID disagree, and `package-release.sh` checks the bundled manifest against the same ID.

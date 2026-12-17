@@ -10,7 +10,9 @@ assets = defines["assets"]  # noqa: F821 (dmgbuild global)
 app = defines["app"]  # noqa: F821
 app_name = os.path.basename(app)
 
-format = "UDZO"
+# LZMA: about 11 MB smaller than zlib (UDZO) for the same app; macOS 10.15 and
+# later mount it, Sparkle included, and the app needs macOS 27.
+format = "ULMO"
 filesystem = "HFS+"
 files = [app]
 symlinks = {"Applications": "/Applications"}
