@@ -832,17 +832,23 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             throw SigningError.signingFailed("Neplatný rozmer strany pre vizuálny podpis.")
         }
 
+        // Placements are crop-box-local (see `PDFCoordinateConverter`): a crop box that
+        // starts away from the origin must not clip or shift them.
+        let localBounds = CGRect(origin: .zero, size: cropBox.size)
         let pageRect: CGRect
         if let explicit = stamp.pdfPageRect, explicit.width > 1, explicit.height > 1,
-           cropBox.intersects(explicit) {
-            pageRect = explicit.intersection(cropBox)
+           localBounds.intersects(explicit) {
+            pageRect = explicit.intersection(localBounds)
         } else {
-            let width = max(stamp.normalizedRect.width * cropBox.width, 120)
-            let height = max(stamp.normalizedRect.height * cropBox.height, 60)
+            // Relative to the target page: keep the size and move the stamp inside the
+            // page instead of cutting it, shrinking it only on a page smaller than the card.
+            let width = min(max(stamp.normalizedRect.width * cropBox.width, 120), cropBox.width)
+            let height = min(max(stamp.normalizedRect.height * cropBox.height, 60), cropBox.height)
             let originX = stamp.normalizedRect.x * cropBox.width
             let originY = (1 - stamp.normalizedRect.y - stamp.normalizedRect.height) * cropBox.height
-            pageRect = CGRect(x: originX, y: originY, width: width, height: height)
-                .intersection(cropBox)
+            pageRect = CGRect(x: min(max(originX, 0), cropBox.width - width),
+                              y: min(max(originY, 0), cropBox.height - height),
+                              width: width, height: height)
         }
         guard pageRect.width > 8, pageRect.height > 8 else {
             throw SigningError.signingFailed("Vizuálna pečiatka je mimo strany dokumentu, po prevode do PDF/A sa mohli zmeniť rozmery strany. Umiestnite pečiatku znova a skúste to ešte raz.")
