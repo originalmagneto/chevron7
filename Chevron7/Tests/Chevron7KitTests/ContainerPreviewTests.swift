@@ -5,40 +5,52 @@ import PDFKit
 import XCTest
 @testable import Chevron7Kit
 
-/// Quick Look's view of a container: structure only, and it says it is not a validation.
+/// Quick Look's view of a signed file: structure only, and it says it is not a validation.
 final class ContainerPreviewTests: XCTestCase {
-    /// A container DSS signed for the engine's own tests (sample.pdf, XAdES Baseline B).
-    private var signedSample: Data {
-        get throws {
-            let root = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent()
-            return try Data(contentsOf: root.appendingPathComponent(
-                "engine/src/test/resources/digital/slovensko/autogram/sample_pdf_xades.asice"))
-        }
+    private static var engineResources: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("engine/src/test/resources/digital/slovensko/autogram")
     }
 
-    func testASignedContainerShowsItsFilesSignatureAndPages() throws {
-        let preview = try XCTUnwrap(ContainerPreview(container: try signedSample))
+    /// Files DSS signed for the engine's own tests.
+    private func engineFixture(_ name: String) throws -> Data {
+        try Data(contentsOf: Self.engineResources.appendingPathComponent(name))
+    }
 
-        XCTAssertEqual(preview.files, [ContainerPreview.File(name: "sample.pdf", size: 11577)])
+    // MARK: - Containers
+
+    func testASignedContainerShowsItsFilesSignatureAndPages() throws {
+        let preview = try XCTUnwrap(ContainerPreview(container: try engineFixture("sample_pdf_xades.asice")))
+
+        let inner = try XCTUnwrap(PDFDocument(data: try XCTUnwrap(preview.pdfs.first).data))
+        XCTAssertEqual(preview.kind, .container)
+        XCTAssertEqual(preview.files, [ContainerPreview.File(name: "sample.pdf", size: 11577, pageCount: inner.pageCount)])
         XCTAssertEqual(preview.signatures.count, 1)
         let signature = try XCTUnwrap(preview.signatures.first)
         XCTAssertFalse(signature.signer?.isEmpty ?? true)
         XCTAssertEqual(signature.claimedSigningTime, ISO8601DateFormatter().date(from: "2023-10-27T15:50:56Z"))
         XCTAssertFalse(signature.hasSignatureTimestamp)
+        XCTAssertEqual(signature.format, .xades)
+        XCTAssertEqual(signature.level, "B")
         XCTAssertEqual(signature.covers, ["sample.pdf"])
 
         let lines = preview.summaryLines(containerName: "zmluva.asice")
-        XCTAssertEqual(lines.first, "Kontajner ASiC-E: zmluva.asice")
-        XCTAssertTrue(lines.contains { $0.contains("27. 10. 2023 17:50") && $0.contains("bez časovej pečiatky") }, lines.description)
-        XCTAssertTrue(lines.contains("    Pokrýva: sample.pdf"), lines.description)
-        XCTAssertTrue(lines.contains { $0.hasPrefix("Neoverené.") }, lines.description)
+        XCTAssertEqual(lines.first, "ASiC-E · XAdES · Neoverené")
+        XCTAssertEqual(lines[1], "zmluva.asice")
+        XCTAssertEqual(lines[2], "Podpísaný kontajner · 1 súbor · 1 podpis")
+        XCTAssertTrue(lines.contains("Neoverené"), lines.description)
+        XCTAssertTrue(lines.contains("XAdES BASELINE B"), lines.description)
+        XCTAssertTrue(lines.contains("Čas podpisu: 27. 10. 2023 17:50, údaj z podpisu"), lines.description)
+        XCTAssertTrue(lines.contains("Časová pečiatka: bez časovej pečiatky"), lines.description)
+        XCTAssertTrue(lines.contains("Pokrýva: sample.pdf"), lines.description)
 
         let rendered = try XCTUnwrap(PDFDocument(data: preview.renderedPDF(containerName: "zmluva.asice")))
-        let inner = try XCTUnwrap(PDFDocument(data: try XCTUnwrap(preview.pdfs.first).data))
         XCTAssertEqual(rendered.pageCount, 1 + inner.pageCount)
-        XCTAssertTrue(rendered.page(at: 0)?.string?.contains("Neoverené") == true)
+        let page = try XCTUnwrap(rendered.page(at: 0)?.string)
+        XCTAssertTrue(page.contains("Neoverené"), page)
+        XCTAssertTrue(page.contains("Čas podpisu"), page)
     }
 
     func testAnUnsignedContainerSaysSoAndAPDFIsNoContainer() throws {
@@ -49,7 +61,10 @@ final class ContainerPreviewTests: XCTestCase {
         let preview = try XCTUnwrap(ContainerPreview(container: container))
         XCTAssertTrue(preview.signatures.isEmpty)
         XCTAssertTrue(preview.pdfs.isEmpty)
-        XCTAssertTrue(preview.summaryLines(containerName: "x.asice").contains("Bez podpisu"))
+        let lines = preview.summaryLines(containerName: "x.asice")
+        XCTAssertTrue(lines.contains("Bez podpisu"), lines.description)
+        XCTAssertFalse(lines.contains("Neoverené"), lines.description)
+        XCTAssertTrue(lines.contains("Obsah súborov ukáže Chevron7."), lines.description)
         XCTAssertEqual(PDFDocument(data: preview.renderedPDF(containerName: "x.asice"))?.pageCount, 1)
 
         XCTAssertNil(ContainerPreview(container: Data("%PDF-1.7".utf8)))
@@ -84,13 +99,18 @@ final class ContainerPreviewTests: XCTestCase {
         XCTAssertFalse(short.summaryLines(containerName: "a.asice", pages: (2, 2)).contains { $0.hasPrefix("Náhľad ukazuje") })
     }
 
-    func testATimestampedSignatureWithADiacriticNameIsReadAsClaimed() throws {
+    func testATimestampedMandateSignatureIsReadAsClaimed() throws {
+        let certificate = QuickLookFixtures.signerCertificate.base64EncodedString()
+        let token = QuickLookFixtures.timestampToken.base64EncodedString()
         let xml = """
             <asic:XAdESSignatures xmlns:asic="http://uri.etsi.org/02918/v1.2.1#" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" xmlns:xades="http://uri.etsi.org/01903/v1.3.2#">
             <ds:Signature><ds:SignedInfo><ds:Reference URI="zmluva%20%C4%8D.%201.pdf"/><ds:Reference URI="#xades-props"/></ds:SignedInfo>
+            <ds:KeyInfo><ds:X509Data><ds:X509Certificate>\(certificate)</ds:X509Certificate></ds:X509Data></ds:KeyInfo>
             <ds:Object><xades:QualifyingProperties><xades:SignedProperties><xades:SignedSignatureProperties>
             <xades:SigningTime>2026-12-01T08:30:00Z</xades:SigningTime></xades:SignedSignatureProperties></xades:SignedProperties>
-            <xades:UnsignedProperties><xades:UnsignedSignatureProperties><xades:SignatureTimeStamp/></xades:UnsignedSignatureProperties></xades:UnsignedProperties>
+            <xades:UnsignedProperties><xades:UnsignedSignatureProperties><xades:SignatureTimeStamp>
+            <xades:EncapsulatedTimeStamp>\(token)</xades:EncapsulatedTimeStamp></xades:SignatureTimeStamp>
+            </xades:UnsignedSignatureProperties></xades:UnsignedProperties>
             </xades:QualifyingProperties></ds:Object></ds:Signature></asic:XAdESSignatures>
             """
         let preview = try XCTUnwrap(ContainerPreview(container: try container([
@@ -98,24 +118,211 @@ final class ContainerPreviewTests: XCTestCase {
             ("META-INF/signatures001.xml", Data(xml.utf8)),
         ])))
         let signature = try XCTUnwrap(preview.signatures.first)
-        XCTAssertTrue(signature.hasSignatureTimestamp)
-        XCTAssertNil(signature.signer)
+        XCTAssertEqual(signature.signer, "MANDATÁR JUDr. Jana Vzorová OPRÁVNENIE 9999")
+        XCTAssertEqual(signature.organization, "Advokátska kancelária Vzor")
+        XCTAssertEqual(signature.issuer, "Testovacia CA Chevron7, Chevron7 Test")
+        XCTAssertTrue(signature.isMandate)
+        XCTAssertEqual(signature.level, "T")
+        XCTAssertEqual(signature.timestamp?.authority, "Testovacia TSA Chevron7")
+        XCTAssertEqual(signature.timestamp?.time, ISO8601DateFormatter().date(from: "2026-12-17T18:21:19Z"))
         XCTAssertEqual(signature.covers, ["zmluva č. 1.pdf"])
+
         let lines = preview.summaryLines(containerName: "zmluva.asice")
-        XCTAssertTrue(lines.contains("  Podpisujúci neuvedený · 1. 12. 2026 09:30 · s časovou pečiatkou"), lines.description)
-        XCTAssertTrue(lines.contains("    Pokrýva: zmluva č. 1.pdf"), lines.description)
+        XCTAssertTrue(lines.contains("MANDATÁR JUDr. Jana Vzorová OPRÁVNENIE 9999"), lines.description)
+        XCTAssertTrue(lines.contains("XAdES BASELINE T · Mandátny certifikát · Časová pečiatka"), lines.description)
+        XCTAssertTrue(lines.contains("Čas podpisu: 1. 12. 2026 09:30, údaj z podpisu"), lines.description)
+        XCTAssertTrue(lines.contains("Časová pečiatka: 17. 12. 2026 19:21 · Testovacia TSA Chevron7"), lines.description)
+        XCTAssertTrue(lines.contains("Vydavateľ: Testovacia CA Chevron7, Chevron7 Test"), lines.description)
+        XCTAssertTrue(lines.contains("Pokrýva: zmluva č. 1.pdf"), lines.description)
+
+        // A signature without a certificate or a readable token still says what it has.
+        let bare = try XCTUnwrap(ContainerPreview(container: try container([
+            ("a.pdf", try pdf(pages: 1)),
+            ("META-INF/signatures001.xml", Data(xml
+                .replacingOccurrences(of: certificate, with: "")
+                .replacingOccurrences(of: token, with: "AAAA").utf8)),
+        ])))
+        XCTAssertNil(bare.signatures.first?.signer)
+        XCTAssertTrue(bare.summaryLines(containerName: "a.asice").contains("Podpisujúci neuvedený"))
+        XCTAssertTrue(bare.summaryLines(containerName: "a.asice").contains("Časová pečiatka: áno, údaje neprečítané"))
     }
 
-    func testACadesContainerIsNotCalledUnsigned() throws {
+    func testACadesContainerIsReadFromItsSignatureAndManifest() throws {
+        let preview = try XCTUnwrap(ContainerPreview(container: try engineFixture("sample_pdf_cades.asice")))
+        XCTAssertEqual(preview.unreadableSignatureCount, 0)
+        let signature = try XCTUnwrap(preview.signatures.first)
+        XCTAssertEqual(signature.format, .cades)
+        XCTAssertEqual(signature.level, "B")
+        XCTAssertEqual(signature.signer, "Jano Suchal")
+        XCTAssertEqual(signature.claimedSigningTime, ISO8601DateFormatter().date(from: "2023-10-27T15:45:52Z"))
+        XCTAssertEqual(signature.covers, ["sample.pdf"])
+        XCTAssertEqual(preview.summaryLines(containerName: "faktura.asice").first, "ASiC-E · CAdES · Neoverené")
+    }
+
+    func testAnUnreadableCadesSignatureIsStillCounted() throws {
         let preview = try XCTUnwrap(ContainerPreview(container: try container([
             ("faktura.pdf", try pdf(pages: 1)),
             ("META-INF/ASiCManifest.xml", Data("<ASiCManifest/>".utf8)),
             ("META-INF/signature001.p7s", Data([0x30, 0x82])),
         ])))
-        XCTAssertEqual(preview.cadesSignatureCount, 1)
+        XCTAssertEqual(preview.unreadableSignatureCount, 1)
+        XCTAssertEqual(preview.signatureCount, 1)
         let lines = preview.summaryLines(containerName: "faktura.asice")
         XCTAssertFalse(lines.contains("Bez podpisu"), lines.description)
-        XCTAssertTrue(lines.contains("Podpisy: 1"), lines.description)
-        XCTAssertTrue(lines.contains("  CAdES: 1, podrobnosti ukáže Chevron7"), lines.description)
+        XCTAssertTrue(lines.contains("Podpisy (1)"), lines.description)
+        XCTAssertTrue(lines.contains("1 ďalší podpis CAdES, podrobnosti ukáže Chevron7."), lines.description)
+    }
+
+    // MARK: - PDFs
+
+    /// A PDF with a synthetic signature dictionary appended after its end: enough for the
+    /// scan, which reads structure and verifies nothing.
+    private func signedPDF(cms: Data, documentTimestamp: Data? = nil, dss: Bool = false) throws -> Data {
+        var data = try pdf(pages: 2)
+        func hex(_ bytes: Data) -> String { bytes.map { String(format: "%02X", $0) }.joined() + String(repeating: "0", count: 64) }
+        func append(_ text: String) { data.append(Data(text.utf8)) }
+        let first = data.count + 400
+        append("\n90 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /ETSI.CAdES.detached ")
+        append("/M (D:20261217192119+01'00') /ByteRange [0 100 200 \(first - 200)] /Contents <\(hex(cms))> >>\nendobj\n")
+        if dss { append("91 0 obj\n<< /Type /DSS /Certs [] >>\nendobj\n") }
+        if let documentTimestamp {
+            append("92 0 obj\n<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161 ")
+            append("/ByteRange [0 300 400 \(data.count + 600)] /Contents <\(hex(documentTimestamp))> >>\nendobj\n")
+        }
+        return data
+    }
+
+    func testASignedPDFShowsItsPAdESSignatureAndDocumentTimestamp() throws {
+        let data = try signedPDF(cms: QuickLookFixtures.timestampedCMS, documentTimestamp: QuickLookFixtures.timestampToken, dss: true)
+        let preview = try XCTUnwrap(ContainerPreview(pdf: data, name: "rozsudok.pdf"))
+        XCTAssertEqual(preview.kind, .pdf)
+        XCTAssertEqual(preview.files.first?.pageCount, 2)
+        let signature = try XCTUnwrap(preview.signatures.first)
+        XCTAssertEqual(signature.format, .pades)
+        XCTAssertEqual(signature.level, "LTA")
+        XCTAssertEqual(signature.signer, "MANDATÁR JUDr. Jana Vzorová OPRÁVNENIE 9999")
+        XCTAssertEqual(signature.claimedSigningTime, ISO8601DateFormatter().date(from: "2026-12-17T18:21:19Z"))
+        XCTAssertEqual(signature.timestamp?.authority, "Testovacia TSA Chevron7")
+        XCTAssertNil(signature.embeddedIn)
+        XCTAssertEqual(preview.documentTimestamps.count, 1)
+        XCTAssertEqual(preview.documentTimestamps.first?.timestamp.authority, "Testovacia TSA Chevron7")
+
+        let lines = preview.summaryLines(containerName: "rozsudok.pdf")
+        XCTAssertEqual(lines.first, "PDF · PAdES · Neoverené")
+        XCTAssertEqual(lines[2], "Podpísané PDF · 2 strany · 1 podpis · 1 časová pečiatka")
+        XCTAssertTrue(lines.contains("PAdES BASELINE LTA · Mandátny certifikát · Časová pečiatka"), lines.description)
+        XCTAssertTrue(lines.contains("Časové pečiatky dokumentu (1)"), lines.description)
+        XCTAssertTrue(lines.contains("Čas: 17. 12. 2026 19:21"), lines.description)
+        XCTAssertEqual(PDFDocument(data: preview.renderedPDF(containerName: "rozsudok.pdf"))?.pageCount, 3)
+
+        // Without later validation data the same signature reads as T.
+        let plain = try XCTUnwrap(ContainerPreview(pdf: try signedPDF(cms: QuickLookFixtures.timestampedCMS), name: "a.pdf"))
+        XCTAssertEqual(plain.signatures.first?.level, "T")
+    }
+
+    func testTheEnginesSignedPDFIsRead() throws {
+        let preview = try XCTUnwrap(ContainerPreview(pdf: try engineFixture("sample_signed.pdf"), name: "sample_signed.pdf"))
+        let signature = try XCTUnwrap(preview.signatures.first)
+        XCTAssertEqual(signature.format, .pades)
+        XCTAssertNotNil(signature.signer)
+        XCTAssertNotNil(signature.claimedSigningTime)
+        XCTAssertEqual(signature.covers, ["sample_signed.pdf"])
+    }
+
+    func testAnUnsignedPDFSaysItHasNoSignature() throws {
+        let preview = try XCTUnwrap(ContainerPreview(pdf: try pdf(pages: 3), name: "návrh.pdf"))
+        XCTAssertTrue(preview.signatures.isEmpty)
+        let lines = preview.summaryLines(containerName: "návrh.pdf")
+        XCTAssertEqual(lines.first, "PDF")
+        XCTAssertEqual(lines[2], "PDF bez podpisu · 3 strany")
+        XCTAssertTrue(lines.contains("Bez podpisu"), lines.description)
+        XCTAssertEqual(PDFDocument(data: preview.renderedPDF(containerName: "návrh.pdf"))?.pageCount, 4)
+        XCTAssertNil(ContainerPreview(pdf: Data("PK\u{3}\u{4}".utf8), name: "x.pdf"))
+    }
+
+    func testAPDFSignatureInsideAContainerIsShownWithItsFile() throws {
+        let preview = try XCTUnwrap(ContainerPreview(container: try container([
+            ("rozsudok.pdf", try signedPDF(cms: QuickLookFixtures.timestampedCMS)),
+        ])))
+        XCTAssertEqual(preview.files.first?.embeddedSignatureCount, 1)
+        XCTAssertEqual(preview.signatures.first?.embeddedIn, "rozsudok.pdf")
+        let lines = preview.summaryLines(containerName: "spis.asice")
+        XCTAssertEqual(lines[2], "Kontajner bez vlastného podpisu · 1 súbor · 1 podpis")
+        XCTAssertTrue(lines.contains("Umiestnenie: podpis vnútri súboru rozsudok.pdf"), lines.description)
+        XCTAssertTrue(lines.contains { $0.hasPrefix("rozsudok.pdf · PDF · ") && $0.hasSuffix("2 strany · 1 podpis v PDF") }, lines.description)
+    }
+
+    // MARK: - Honesty and robustness
+
+    func testThePreviewNeverClaimsValidity() throws {
+        let previews = [
+            ContainerPreview(container: try engineFixture("sample_pdf_xades.asice")),
+            ContainerPreview(container: try engineFixture("sample_pdf_cades.asice")),
+            ContainerPreview(container: try engineFixture("fs_forms/signed_indented_ts.asice")),
+            ContainerPreview(pdf: try engineFixture("sample_signed.pdf"), name: "a.pdf"),
+            ContainerPreview(pdf: try signedPDF(cms: QuickLookFixtures.timestampedCMS,
+                                                documentTimestamp: QuickLookFixtures.timestampToken, dss: true), name: "b.pdf"),
+            ContainerPreview(pdf: try pdf(pages: 1), name: "c.pdf"),
+        ]
+        for preview in previews {
+            let text = try XCTUnwrap(preview).summaryLines(containerName: "x").joined(separator: "\n").lowercased()
+            for word in ["platn", "overený", "overená", "overené podp", "dôveryhodn", "kvalifikovan"] {
+                XCTAssertFalse(text.contains(word), "\(word) in \(text)")
+            }
+        }
+    }
+
+    func testHostileBytesNeverTrap() throws {
+        // A length of eight bytes, and one past the end.
+        XCTAssertNil(DERNode.firstTLV(bytes: [0x30, 0x88, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], at: 0))
+        XCTAssertNil(DERNode.firstTLV(bytes: [0x30, 0x84, 0x7F, 0xFF, 0xFF, 0xFF, 0x00], at: 0))
+        XCTAssertNil(DERNode.firstTLV(bytes: [0x30, 0x80], at: 0))
+        XCTAssertNil(CMSSignatureSummary(der: Data([0x30, 0x03, 0x06, 0x01])))
+        XCTAssertNil(CMSSignatureSummary.timestampToken(Data(repeating: 0xA0, count: 64)))
+
+        var generator = SystemRandomNumberGenerator()
+        for _ in 0..<200 {
+            let noise = Data((0..<Int.random(in: 1...300, using: &generator)).map { _ in UInt8.random(in: 0...255, using: &generator) })
+            _ = CMSSignatureSummary(der: Data([0x30, 0x82, 0x01, 0x00]) + noise)
+            _ = CMSSignatureSummary.timestampToken(noise)
+            let hex = noise.map { String(format: "%02x", $0) }.joined()
+            let pdf = Data("%PDF-1.7\n1 0 obj << /ByteRange [0 99999999999999999999 1 2] /Contents <\(hex)> /M (D:9) >> endobj".utf8)
+            _ = ContainerPreview(pdf: pdf, name: "x.pdf")?.summaryLines(containerName: "x.pdf")
+            _ = ContainerPreview(container: try container([("META-INF/signature001.p7s", noise)]))?.summaryLines(containerName: "x")
+        }
+    }
+
+    func testManySignaturesContinueOnAnotherSummaryPage() throws {
+        let card = PreviewSummary.Card(symbol: nil, initials: "JV", title: "MANDATÁR JUDr. Jana Vzorová OPRÁVNENIE 9999",
+                                       subtitle: "Advokátska kancelária Vzor", chips: ["XAdES BASELINE T", "Časová pečiatka"],
+                                       rows: [.init(label: "Čas podpisu", value: "1. 12. 2026 09:30, údaj z podpisu"),
+                                              .init(label: "Pokrýva", value: "zmluva.pdf")])
+        let summary = PreviewSummary(blocks: [
+            .header(.init(badges: ["ASiC-E"], title: "spis.asice", subtitle: "Podpísaný kontajner", symbol: "signature",
+                          showsUnverified: true)),
+            .section(title: "Podpisy", count: 12),
+        ] + Array(repeating: .card(card), count: 12) + [.footer("Ďalej nasledujú strany dokumentu.")])
+        let pages = PreviewSummaryRenderer.paginate(summary.blocks)
+        XCTAssertGreaterThan(pages.count, 1)
+        XCTAssertEqual(pages.flatMap { $0 }.count, summary.blocks.count)
+        let limit = PreviewSummaryRenderer.pageSize.height - PreviewSummaryRenderer.bottom
+        XCTAssertTrue(pages.flatMap { $0 }.allSatisfy { $0.y + $0.height <= limit })
+        let rendered = try XCTUnwrap(PDFDocument(data: PreviewSummaryRenderer.render(summary)))
+        XCTAssertEqual(rendered.pageCount, pages.count)
+        XCTAssertTrue(rendered.page(at: 1)?.string?.contains("Prehľad Chevron7 · 2/\(pages.count)") == true)
+    }
+
+    func testInitialsSkipRolesTitlesAndNumbers() {
+        XCTAssertEqual(ContainerPreview.initials("MANDATÁR JUDr. Jana Vzorová OPRÁVNENIE 9999"), "JV")
+        XCTAssertEqual(ContainerPreview.initials("Jano Suchal"), "JS")
+        XCTAssertEqual(ContainerPreview.initials("Mgr. Ján"), "J")
+        XCTAssertNil(ContainerPreview.initials("OPRÁVNENIE 1046"))
+        XCTAssertNil(ContainerPreview.initials(nil))
+    }
+
+    func testPDFDatesKeepTheirOffset() {
+        XCTAssertEqual(PDFSignatureScan.pdfDate("D:20261217192119+01'00'"), ISO8601DateFormatter().date(from: "2026-12-17T18:21:19Z"))
+        XCTAssertEqual(PDFSignatureScan.pdfDate("D:20261217182119Z"), ISO8601DateFormatter().date(from: "2026-12-17T18:21:19Z"))
+        XCTAssertNil(PDFSignatureScan.pdfDate("D:x"))
     }
 }
