@@ -20,7 +20,7 @@
 
   <rect x="760" y="40" width="368" height="60" rx="8" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1.2"/>
   <text x="944" y="64" text-anchor="middle" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" fill="#2d3142">Aktuálny workflow update</text>
-  <text x="944" y="84" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="9" fill="#4f5d75">Settings · AI · EZZK OAuth · output buttons · clean install</text>
+  <text x="944" y="84" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="9" fill="#4f5d75">Settings · AI · EZZK SOAP · output buttons · clean install</text>
 
   <rect x="32" y="124" width="320" height="296" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
   <rect x="420" y="124" width="320" height="296" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
@@ -36,8 +36,8 @@
   <g font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif">
     <rect x="48" y="160" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="64" y="184" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">01</text>
-    <text x="92" y="184" fill="#2d3142" font-size="12" font-weight="600">EZZK sandbox smoke test</text>
-    <text x="92" y="204" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">sandbox konto · /ec · serverTime</text>
+    <text x="92" y="184" fill="#2d3142" font-size="12" font-weight="600">EZZK od 1. 1. 2027</text>
+    <text x="92" y="204" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">záznam 1.2 vopred · karta v teste</text>
 
     <rect x="48" y="240" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="64" y="264" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">02</text>
@@ -66,13 +66,13 @@
 
     <rect x="824" y="160" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="840" y="184" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">07</text>
-    <text x="868" y="184" fill="#2d3142" font-size="12" font-weight="600">EZZK integračné overenie</text>
-    <text x="868" y="204" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">chevron7://ezzk/callback · registrácia</text>
+    <text x="868" y="184" fill="#2d3142" font-size="12" font-weight="600">Odpovede MIRRI k EZZK</text>
+    <text x="868" y="204" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">SOAP v 2027 · EZZK 2.0 · LP/2026/337</text>
 
     <rect x="824" y="240" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="840" y="264" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">08</text>
-    <text x="868" y="264" fill="#2d3142" font-size="12" font-weight="600">POST /ec + /zzk kontrakty</text>
-    <text x="868" y="284" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">receipt · error · retry · idempotency</text>
+    <text x="868" y="264" fill="#2d3142" font-size="12" font-weight="600">E→E v ostrej evidencii</text>
+    <text x="868" y="284" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">3 konverzie v teste · kval. overenie</text>
 
     <rect x="824" y="320" width="288" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
     <text x="840" y="344" fill="#eb6c36" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600">09</text>
