@@ -53,7 +53,7 @@ When Apple refuses a submission, `notarize-release.sh` prints the notary log, wh
 
 A release build strips debug and local symbols from the bundled Swift executables (the app, `pkcs11-helper`, the helpers and both appexes) before signing; they were about 25 MB of the installed app. `build_app.sh` first writes one dSYM per build product to `$(swift build -c release --show-bin-path)/Chevron7-dSYMs`, named after the product (`chevron7-cli.dSYM` for `Helpers/chevron7`), with the same UUID as the shipped binary. The release workflow keeps that folder as the `Chevron7-vX.Y.Z-dSYMs` artifact for 90 days. To symbolicate a crash report, download it and run `xcrun atos -o <name>.dSYM/Contents/Resources/DWARF/<name> -arch arm64 -l <load address> <addresses>`, or put the dSYMs next to the report in Console. Sparkle and the Java runtime are not stripped.
 
-The DMG is LZMA compressed (`ULMO` in `Assets/DMG/dmgbuild-settings.py`), about 11 MB smaller than zlib. Most of what remains is the Java signing engine, whose JARs and jlink image are already compressed.
+The DMG is LZMA compressed (`ULMO` in `Assets/DMG/dmgbuild-settings.py`), about 11 MB smaller than zlib. `build-engine.sh` links the Java runtime with `--compress=zip-0`: LZMA packs the plain module image much better than jlink's zip, so the DMG is about 70 MB instead of 82 MB, while the installed app grows from 128 MB to about 158 MB. Most of what remains is the Java signing engine, whose JARs are already compressed.
 
 ## Chrome extension key
 
