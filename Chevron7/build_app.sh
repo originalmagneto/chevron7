@@ -57,6 +57,26 @@ CONTENTS="$APP_DIR/Contents"
 rm -rf "$APP_DIR"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
+# Release builds ship our Swift executables without debug and local symbols: they were
+# about a sixth of the installed app (25 MB) and nobody reads them from the bundle.
+# Crash reports still symbolicate from the dSYMs, made here from the unstripped build
+# products before stripping (same UUID) and kept next to the app in $DSYM_DIR.
+# Global symbols stay, so dlsym and the Objective-C runtime see what they saw before.
+DSYM_DIR="$BIN_DIR/Chevron7-dSYMs"
+rm -rf "$DSYM_DIR"
+strip_release_binary() {
+    local source="$1" bundled="$2"
+    [[ "$MODE" == "release" ]] || return 0
+    mkdir -p "$DSYM_DIR"
+    # Named after the build product: the CLI is bundled as "chevron7", which on a
+    # case-insensitive disk would overwrite the app's "Chevron7.dSYM".
+    xcrun dsymutil "$source" -o "$DSYM_DIR/$(basename "$source").dSYM"
+    xcrun strip -S -x "$bundled"
+    # strip voids the linker's ad hoc signature; an arm64 Mac kills an unsigned binary.
+    # Callers that need their own identifier or entitlements sign it again after this.
+    codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$bundled" >/dev/null
+}
+
 cp "$BIN_DIR/Chevron7" "$CONTENTS/MacOS/Chevron7"
 
 # Keep the full notices from the exact resolved native dependencies with the bundle.
@@ -87,8 +107,10 @@ ditto "$SPARKLE_FRAMEWORK" "$CONTENTS/Frameworks/Sparkle.framework"
 if ! otool -l "$CONTENTS/MacOS/Chevron7" | grep -Fq "@executable_path/../Frameworks"; then
     install_name_tool -add_rpath "@executable_path/../Frameworks" "$CONTENTS/MacOS/Chevron7"
 fi
+strip_release_binary "$BIN_DIR/Chevron7" "$CONTENTS/MacOS/Chevron7"
 if [[ -x "$BIN_DIR/pkcs11-helper" ]]; then
     cp "$BIN_DIR/pkcs11-helper" "$CONTENTS/MacOS/pkcs11-helper"
+    strip_release_binary "$BIN_DIR/pkcs11-helper" "$CONTENTS/MacOS/pkcs11-helper"
 fi
 cp "Assets/Chevron7.icns" "$CONTENTS/Resources/Chevron7.icns"
 # The official Buy Me a Coffee button image, the same as on chevron7.slovensko.app.
@@ -343,6 +365,7 @@ fi
 # The agent is a rendezvous point, no document ever passes through it.
 mkdir -p "$CONTENTS/Helpers"
 cp "$BIN_DIR/chevron7-cli" "$CONTENTS/Helpers/chevron7"
+strip_release_binary "$BIN_DIR/chevron7-cli" "$CONTENTS/Helpers/chevron7"
 codesign --force --sign - --identifier chevron7 "$CONTENTS/Helpers/chevron7"
 # Chromium native messaging host. Chrome, Edge, Brave, Arc and Vivaldi start it
 # for the Chevron7 browser extension once the person installs its manifest in
@@ -351,6 +374,7 @@ codesign --force --sign - --identifier chevron7 "$CONTENTS/Helpers/chevron7"
 BROWSER_HOST_BIN="$BIN_DIR/chevron7-browser-host"
 if [[ -x "$BROWSER_HOST_BIN" ]]; then
     cp "$BROWSER_HOST_BIN" "$CONTENTS/Helpers/chevron7-browser-host"
+    strip_release_binary "$BROWSER_HOST_BIN" "$CONTENTS/Helpers/chevron7-browser-host"
     codesign --force --sign - --identifier chevron7-browser-host "$CONTENTS/Helpers/chevron7-browser-host" >/dev/null 2>&1 \
         || echo "  (upozornenie: hostiteľa pre Chromium sa nepodarilo podpísať)"
 elif [[ "$MODE" == "release" ]]; then
@@ -375,6 +399,7 @@ AGENT_BIN="$BIN_DIR/chevron7-webbridge-agent"
 if [[ -x "$AGENT_BIN" ]]; then
     cp "$AGENT_BIN" "$CONTENTS/Helpers/chevron7-webbridge-agent" 2>/dev/null \
         || { mkdir -p "$CONTENTS/Helpers" && cp "$AGENT_BIN" "$CONTENTS/Helpers/chevron7-webbridge-agent"; }
+    strip_release_binary "$AGENT_BIN" "$CONTENTS/Helpers/chevron7-webbridge-agent"
     # The linker signs it as "chevron7-webbridge-agent-<hash>"; the app and the
     # extension check the agent by its plain identifier (WebBridgeCodeRequirement).
     codesign --force --sign - --identifier chevron7-webbridge-agent "$CONTENTS/Helpers/chevron7-webbridge-agent" >/dev/null 2>&1 \
@@ -417,6 +442,7 @@ if [[ -x "$EXTENSION_BIN" ]]; then
     rm -rf "$APPEX"
     mkdir -p "$APPEX/Contents/MacOS" "$APPEX/Contents/Resources"
     cp "$EXTENSION_BIN" "$APPEX/Contents/MacOS/Chevron7WebExtension"
+    strip_release_binary "$EXTENSION_BIN" "$APPEX/Contents/MacOS/Chevron7WebExtension"
 
     if [[ -d "WebExtension/dist" ]]; then
         ditto "WebExtension/dist" "$APPEX/Contents/Resources"
@@ -492,6 +518,7 @@ if [[ -x "$QUICKLOOK_BIN" ]]; then
     rm -rf "$QL_APPEX"
     mkdir -p "$QL_APPEX/Contents/MacOS"
     cp "$QUICKLOOK_BIN" "$QL_APPEX/Contents/MacOS/Chevron7QuickLook"
+    strip_release_binary "$QUICKLOOK_BIN" "$QL_APPEX/Contents/MacOS/Chevron7QuickLook"
     cat > "$QL_APPEX/Contents/Info.plist" <<'QLPLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

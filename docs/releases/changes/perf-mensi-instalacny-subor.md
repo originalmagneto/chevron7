@@ -1,0 +1,1 @@
+- **Menší inštalačný súbor aj aplikácia.** Inštalačný súbor má približne 82 MB namiesto 95 MB a nainštalovaná aplikácia zaberá približne 128 MB namiesto 153 MB, takže sťahovanie aj aktualizácie trvajú kratšie. Z programov v aplikácii sme odstránili pomocné údaje, ktoré slúžia len pri vývoji, a inštalačný súbor je lepšie skomprimovaný. Aplikácia funguje rovnako ako doteraz.

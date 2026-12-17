@@ -162,6 +162,18 @@ jobs:
           swift --version
           ./build_app.sh --release package
 
+      # The bundled executables are stripped; their symbols live only in these dSYMs,
+      # which turn a crash report's addresses back into function names. Not a release
+      # asset: people download only the DMG.
+      - name: Keep the debug symbols
+        if: steps.version.outputs.version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chevron7-v${{ steps.version.outputs.version }}-dSYMs
+          path: Chevron7/.build/out/Products/Release/Chevron7-dSYMs
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Sign and notarize Chevron7.app
         if: steps.signing.outputs.enabled == 'true'
         working-directory: Chevron7
