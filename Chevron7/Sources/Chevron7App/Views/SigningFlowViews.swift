@@ -407,6 +407,7 @@ struct SigningPrepareView: View {
         guard let placement else { return }
         visualState?.update(placement: placement)
         store.visualPlacement = placement
+        store.visualPlacementPageCount = store.document?.pageCount
         store.signaturePage = min(max(placement.pageIndex, 0), max(store.analysis.totalPages - 1, 0))
         if let page = store.document?.page(at: store.signaturePage) {
             let cropBox = page.bounds(for: .cropBox)
@@ -1590,11 +1591,28 @@ struct SigningBatchView: View {
                 }
             }
 
+            if let note = item.stampNote, item.state != .failed {
+                Label(note, systemImage: "signature")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 27)
+            }
+
             if let error = item.errorMessage, !error.isEmpty {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption2)
                     .foregroundStyle(.red)
                     .padding(.leading, 27)
+            }
+
+            if item.stampUnavailable, item.state == .failed, store.batchPhase == .ready {
+                Button("Podpísať bez vizuálnej pečiatky") {
+                    store.signBatchItemWithoutVisualStamp(item.id)
+                }
+                .controlSize(.small)
+                .padding(.leading, 27)
+                .accessibilityLabel("Podpísať dokument \(item.displayName) bez vizuálnej pečiatky")
+                .help("Ostatné dokumenty v dávke dostanú pečiatku na zvolenom mieste.")
             }
         }
         .padding(.vertical, 5)

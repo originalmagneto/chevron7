@@ -127,6 +127,9 @@ final class SigningSessionStore {
     /// Grafika zvolená v novej knižnici vizuálnych podpisov (Autogram macOS 2 štýl).
     var visualArtworkOverride: Data?
     var visualPlacement: VisibleSignaturePlacement?
+    /// Page count of the document the stamp was placed on. A batch reads it to tell
+    /// "the last page" from "page N" when its documents have other lengths.
+    var visualPlacementPageCount: Int?
     var visualSignatureLayout: VisibleSignatureLayout = .detailed
 
     var queue: [SigningQueueItem] = []
@@ -207,6 +210,15 @@ final class SigningSessionStore {
         var inputSignatureState: InputSignatureInspectionResult.State?
         var inputSignatureDetail: String?
         var reviewedDigest: SHA256.Digest?
+        /// The page that takes the visible stamp in this document, resolved by the preflight.
+        var stampPageIndex: Int?
+        /// Says where the stamp goes when that differs from the place chosen in the preview.
+        var stampNote: String?
+        /// The person chose to sign this document without the visible stamp.
+        var stampOmitted = false
+        /// The document failed only because it cannot take the stamp: the row offers to
+        /// sign it without one.
+        var stampUnavailable = false
 
         init(
             id: UUID,
@@ -1315,19 +1327,31 @@ final class SigningSessionStore {
                 blockingErrors.append(placementError)
             } else if let placement = snapshot.visualPlacement {
                 for item in selectedItems {
-                    guard let document = documents[item.id] else { continue }
-                    guard let placementError = Self.validateBatchVisualPlacement(
-                        placement: placement,
+                    guard let document = documents[item.id],
+                          let batchIndex = batchItems.firstIndex(where: { $0.id == item.id }) else {
+                        continue
+                    }
+                    // Each document gets its own page: the place chosen in one preview
+                    // keeps its meaning ("the last page", "page 2") in documents of other lengths.
+                    let resolved = Self.resolveBatchStampPage(
+                        chosenPageIndex: placement.pageIndex,
+                        chosenDocumentPageCount: visualPlacementPageCount,
+                        targetPageCount: document.pageCount)
+                    var resolvedPlacement = placement
+                    resolvedPlacement.pageIndex = resolved.pageIndex
+                    if let placementError = Self.validateBatchVisualPlacement(
+                        placement: resolvedPlacement,
                         normalizedRect: snapshot.signatureRect,
                         pageCount: document.pageCount,
-                        pageBounds: document.page(at: placement.pageIndex)?.bounds(for: .cropBox)) else {
+                        pageBounds: document.page(at: resolved.pageIndex)?.bounds(for: .cropBox)) {
+                        guard batchItems[batchIndex].state != .failed else { continue }
+                        batchItems[batchIndex].state = .failed
+                        batchItems[batchIndex].errorMessage = placementError
+                        batchItems[batchIndex].stampUnavailable = true
                         continue
                     }
-                    guard let batchIndex = batchItems.firstIndex(where: { $0.id == item.id }) else {
-                        continue
-                    }
-                    batchItems[batchIndex].state = .failed
-                    batchItems[batchIndex].errorMessage = placementError
+                    batchItems[batchIndex].stampPageIndex = resolved.pageIndex
+                    batchItems[batchIndex].stampNote = resolved.note
                 }
             }
             if !signingProviderIsDemo && snapshot.selectedIdentityID.isEmpty {
@@ -1614,11 +1638,11 @@ final class SigningSessionStore {
                 var pdfData = original
                 // A signed PDF goes in untouched: the stamp and PDF/A rewrite would drop its signature.
                 let keepsBytes = ExistingSignatureGuard.pdfContainsSignature(pdfData)
-                if snapshot.includeVisibleSignature, !keepsBytes {
+                if let stampPage = Self.batchStampPage(for: item, snapshot: snapshot), !keepsBytes {
                     let stamp = VisibleSignatureStamper.StampData(
                         fullName: snapshot.identityLabel,
                         timestamp: Date(),
-                        pageIndex: snapshot.visualPlacement?.pageIndex ?? snapshot.signaturePage,
+                        pageIndex: stampPage,
                         normalizedRect: snapshot.signatureRect,
                         imagePNG: snapshot.visualArtworkOverride
                             ?? VisualSignatureStore.imageData(for: snapshot.selectedVisualAppearanceID, in: settingsStore.signaturesDirectory),
@@ -1722,6 +1746,29 @@ final class SigningSessionStore {
         return data
     }
 
+    /// The page that takes this item's stamp, or nil when the item is signed without one.
+    static func batchStampPage(for item: BatchItem, snapshot: BatchSettingsSnapshot) -> Int? {
+        guard snapshot.includeVisibleSignature, !item.stampOmitted else { return nil }
+        return item.stampPageIndex ?? snapshot.visualPlacement?.pageIndex ?? snapshot.signaturePage
+    }
+
+    /// The person's answer to a document that cannot take the stamp: sign it without one.
+    /// Only that document changes; the rest of the batch keeps its stamp.
+    func signBatchItemWithoutVisualStamp(_ id: UUID) {
+        guard batchPhase == .ready, let snapshot = batchSettingsSnapshot,
+              let index = batchItems.firstIndex(where: { $0.id == id }),
+              batchItems[index].state == .failed, batchItems[index].stampUnavailable else { return }
+        batchItems[index].state = .pending
+        batchItems[index].errorMessage = nil
+        batchItems[index].stampUnavailable = false
+        batchItems[index].stampOmitted = true
+        batchItems[index].stampPageIndex = nil
+        batchItems[index].stampNote = "Bez vizuálnej pečiatky, podľa vašej voľby."
+        batchFailedCount = batchItems.filter { $0.state == .failed }.count
+        let planningError = planBatchOutputs(for: snapshot)
+        batchOptionsError = Self.batchOptionsError(for: snapshot) ?? planningError
+    }
+
     private static func reviewedPDF(_ item: BatchItem) throws -> (Data, PDFDocument) {
         let secured = item.url.startAccessingSecurityScopedResource()
         defer { if secured { item.url.stopAccessingSecurityScopedResource() } }
@@ -1758,14 +1805,15 @@ final class SigningSessionStore {
         var didFallbackToOriginal = false
         var visualStampWasPreapplied = false
         var attachedStamp: VisibleSignatureStamper.StampData?
+        let stampPage = Self.batchStampPage(for: item, snapshot: snapshot)
         if rewritesPDF,
            snapshot.convertToPDFA,
-           snapshot.includeVisibleSignature,
+           let stampPage,
            snapshot.outputFormat == .attachedASIC {
             let stamp = VisibleSignatureStamper.StampData(
                 fullName: snapshot.identityLabel,
                 timestamp: Date(),
-                pageIndex: snapshot.visualPlacement?.pageIndex ?? snapshot.signaturePage,
+                pageIndex: stampPage,
                 normalizedRect: snapshot.signatureRect,
                 imagePNG: snapshot.visualArtworkOverride
                     ?? VisualSignatureStore.imageData(for: snapshot.selectedVisualAppearanceID, in: settingsStore.signaturesDirectory),
@@ -1816,14 +1864,14 @@ final class SigningSessionStore {
         }
         if rewritesPDF,
            !snapshot.convertToPDFA,
-           snapshot.includeVisibleSignature,
+           let stampPage,
            snapshot.outputFormat == .attachedASIC {
             let imageData = snapshot.visualArtworkOverride
                 ?? VisualSignatureStore.imageData(for: snapshot.selectedVisualAppearanceID, in: settingsStore.signaturesDirectory)
             let stamp = VisibleSignatureStamper.StampData(
                 fullName: snapshot.identityLabel,
                 timestamp: Date(),
-                pageIndex: snapshot.signaturePage,
+                pageIndex: stampPage,
                 normalizedRect: snapshot.signatureRect,
                 imagePNG: imageData,
                 certificateName: snapshot.identityLabel,
@@ -1844,12 +1892,12 @@ final class SigningSessionStore {
         }
 
         let visualStamp: VisualStampSpec?
-        if snapshot.includeVisibleSignature,
+        if let stampPage,
            snapshot.outputFormat == .embeddedPAdES {
             visualStamp = VisualStampSpec(
                 fullName: snapshot.identityLabel,
                 timestamp: Date(),
-                pageIndex: snapshot.visualPlacement?.pageIndex ?? snapshot.signaturePage,
+                pageIndex: stampPage,
                 normalizedRect: snapshot.signatureRect,
                 imagePNG: snapshot.visualArtworkOverride
                     ?? VisualSignatureStore.imageData(for: snapshot.selectedVisualAppearanceID, in: settingsStore.signaturesDirectory),
@@ -1930,6 +1978,28 @@ final class SigningSessionStore {
             pdfaPrepared: didPreparePDFA && !didFallbackToOriginal,
             pdfaAfterSign: PDFAValidator().validate(signed.pdfData).isValid
                 || (signed.asicData != nil && didPreparePDFA && !didFallbackToOriginal))
+    }
+
+    /// The page of a batch document that takes the stamp chosen on page `chosenPageIndex`
+    /// of a document with `chosenDocumentPageCount` pages. A stamp on the last page stays
+    /// on the last page; another page keeps its number while the document has it, and
+    /// goes to the last page otherwise. `note` tells the person when the page differs.
+    static func resolveBatchStampPage(
+        chosenPageIndex: Int,
+        chosenDocumentPageCount: Int?,
+        targetPageCount: Int
+    ) -> (pageIndex: Int, note: String?) {
+        guard targetPageCount > 0 else { return (max(chosenPageIndex, 0), nil) }
+        let lastPage = targetPageCount - 1
+        let chosen = max(chosenPageIndex, 0)
+        if let chosenDocumentPageCount, chosenDocumentPageCount > 0,
+           chosen >= chosenDocumentPageCount - 1 {
+            guard lastPage != chosen else { return (lastPage, nil) }
+            return (lastPage, "Vizuálna pečiatka: posledná strana (\(targetPageCount)).")
+        }
+        guard chosen > lastPage else { return (chosen, nil) }
+        return (lastPage, "Vizuálna pečiatka: posledná strana (\(targetPageCount)), "
+            + "dokument nemá stranu \(chosen + 1).")
     }
 
     static func validateBatchVisualPlacement(
@@ -2086,6 +2156,7 @@ final class SigningSessionStore {
         isAnalyzing = false
         visualArtworkOverride = nil
         visualPlacement = nil
+        visualPlacementPageCount = nil
         resetSignatureTrees()
         sourceSignatureKind = .unsignedPDF
         signedOutputURL = nil
