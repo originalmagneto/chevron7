@@ -1,0 +1,32 @@
+{
+  "name": "chevron7",
+  "version": "1.0.0",
+  "description": "Kontrola podpisov v PDF a ASiC-E a príprava podpisu na osobné potvrdenie v Chevron7 pre macOS.",
+  "author": {
+    "name": "Marián Čuprík"
+  },
+  "license": "EUPL-1.2",
+  "homepage": "https://github.com/originalmagneto/chevron7/tree/main/plugins/chevron7",
+  "repository": "https://github.com/originalmagneto/chevron7",
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json",
+  "interface": {
+    "displayName": "Chevron7",
+    "shortDescription": "Podpisy v PDF a ASiC-E",
+    "longDescription": "Skontrolujte podpisy v dokumentoch vo vyhradenom priečinku na Macu. Žiadosť o nový podpis vždy potvrdíte osobne v aplikácii Chevron7.",
+    "developerName": "Marián Čuprík",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive"
+    ],
+    "logo": "./assets/icon.png",
+    "composerIcon": "./assets/icon.png",
+    "websiteURL": "https://github.com/originalmagneto/chevron7/tree/main/plugins/chevron7",
+    "supportURL": "https://github.com/originalmagneto/chevron7/issues",
+    "defaultPrompt": [
+      "Nechaj ma vybrať dokument a over jeho podpisy.",
+      "Priprav mi PDF na podpis s časovou pečiatkou.",
+      "Je Chevron7 na tomto Macu pripravený?"
+    ]
+  }
+}

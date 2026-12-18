@@ -81,7 +81,7 @@ cp "$BIN_DIR/Chevron7" "$CONTENTS/MacOS/Chevron7"
 
 # Keep the full notices from the exact resolved native dependencies with the bundle.
 # BEGIN_NATIVE_LICENSES
-for dependency in swift-sdk swift-system swift-log eventsource swift-nio swift-atomics swift-collections; do
+for dependency in swift-sdk swift-system swift-log swift-nio swift-atomics swift-collections swift-crypto swift-asn1 Yams; do
     checkout=".build/checkouts/$dependency"
     destination="$CONTENTS/Resources/Licenses/$dependency"
     mkdir -p "$destination"

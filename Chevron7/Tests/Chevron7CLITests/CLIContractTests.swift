@@ -3,6 +3,69 @@ import XCTest
 import Chevron7Integration
 
 final class CLIContractTests: XCTestCase {
+    func testPickerCopiesOnlyTheSelectionWithoutOverwriteOrSourceDisclosure() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: home) }
+        let inbox = PluginInbox(home: home)
+        let source = home.appendingPathComponent("Príloha číslo 1.pdf")
+        try Data("%PDF-1.7".utf8).write(to: source)
+        let alias = home.appendingPathComponent("alias.pdf")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: source)
+        XCTAssertThrowsError(try inbox.importSelection(nil)) {
+            XCTAssertEqual(($0 as? IntegrationError)?.code, "USER_CANCELLED")
+        }
+        XCTAssertThrowsError(try inbox.importSelection(alias))
+        XCTAssertThrowsError(try inbox.importSelection(home.appendingPathComponent("example.command")))
+        XCTAssertFalse(fm.fileExists(atPath: inbox.directory.path))
+        let imported = try inbox.importSelection(source)
+        let copy = URL(fileURLWithPath: try XCTUnwrap(imported["file"]?.string))
+        XCTAssertTrue(imported["copied"]?.bool == true)
+        XCTAssertEqual(copy.deletingLastPathComponent().path, inbox.directory.path)
+        XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: source))
+        XCTAssertEqual(try fm.attributesOfItem(atPath: copy.path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(Set(try XCTUnwrap(imported.object).keys), ["file", "byteCount", "copied"])
+        try Data("%PDF-2.0".utf8).write(to: source)
+        let next = try inbox.importSelection(source)
+        XCTAssertNotEqual(next["file"], imported["file"])
+        XCTAssertEqual(try Data(contentsOf: copy), Data("%PDF-1.7".utf8))
+        XCTAssertEqual(try inbox.importSelection(copy)["copied"], .bool(false))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: inbox.directory.path).count, 2)
+        let options = try CLIOptions(["mcp", "--inbox"], homeDirectory: home)
+        let picker = try XCTUnwrap(IntegrationTool.available(options: options).first { $0.method == "choose" })
+        XCTAssertThrowsError(try picker.validated(["file": .string(source.path)]))
+        XCTAssertFalse(picker.readOnly)
+    }
+
+    func testPluginInboxIsPrivateAndCannotExpandItsScope() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        try fm.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: home) }
+        let folder = home.appendingPathComponent("Chevron7-MCP")
+        let launch = ["mcp", "--inbox"]
+        _ = try CLIOptions(launch, homeDirectory: home)
+        XCTAssertThrowsError(try CLIOptions(launch + ["--read-only"], homeDirectory: home))
+        XCTAssertFalse(fm.fileExists(atPath: folder.path))
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let options = try CLIOptions(launch, homeDirectory: home)
+        XCTAssertEqual(options.roots, [folder.resolvingSymlinksInPath().path])
+        XCTAssertEqual(IntegrationTool.available(options: options).count, 8)
+        let restricted = try CLIOptions(launch + ["--read-only"], homeDirectory: home)
+        XCTAssertEqual(IntegrationTool.available(options: restricted).count, 3)
+        for args in [["--inbox"], ["status", "--inbox"], launch + ["--inbox"], launch + ["--allow-register"],
+                     launch + ["--allow-ezzk"], launch + ["--root", "/"], ["--root", "/"] + launch] {
+            XCTAssertThrowsError(try CLIOptions(args, homeDirectory: home))
+        }
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        XCTAssertThrowsError(try CLIOptions(launch, homeDirectory: home))
+        try fm.removeItem(at: folder)
+        try fm.createSymbolicLink(at: folder, withDestinationURL: home)
+        XCTAssertThrowsError(try CLIOptions(launch, homeDirectory: home))
+        XCTAssertThrowsError(try IntegrationFileScope(roots: options.roots.map { URL(fileURLWithPath: $0) }))
+    }
+
     func testNoSecretsUnknownOptionsAndInvalidFormats() {
         for arguments in [["sign", "/tmp/a.pdf", "--output", "/tmp/b.pdf", "--pin", "1234"], ["sign", "/tmp/a.pdf", "--output", "/tmp/b.pdf", "--format", "exe"], ["jobs", "get"], ["status", "--output", "/tmp/a"], ["validate", "/tmp/a", "extra"]] {
             XCTAssertThrowsError(try CLIOptions(arguments)) { XCTAssertEqual(($0 as? IntegrationError)?.exitCode, 2) }
@@ -31,6 +94,39 @@ final class CLIContractTests: XCTestCase {
         XCTAssertThrowsError(try inspect.validated(["file": .string("relative.pdf")]))
         XCTAssertThrowsError(try inspect.validated(["file": .number(1)]))
         XCTAssertEqual(try inspect.validated(["file": .string("/tmp/a.pdf")])["file"], .string("/tmp/a.pdf"))
+    }
+
+    func testReadOnlyMCPRestrictsToolDiscoveryAndArguments() throws {
+        let launch = ["mcp", "--root", "/tmp"]
+        let restricted = try CLIOptions(launch + ["--read-only"])
+        let tools = IntegrationTool.available(options: restricted)
+        let reads: Set<String> = ["status", "inspect", "validate"]
+        XCTAssertEqual(Set(tools.map(\.method)), reads)
+        XCTAssertTrue(tools.allSatisfy(\.readOnly))
+        let inspect = try XCTUnwrap(tools.first { $0.method == "inspect" })
+        for key in ["readOnly", "allowRegister", "allowEzzk"] {
+            XCTAssertThrowsError(try inspect.validated(["file": .string("/tmp/a.pdf"), key: .bool(true)]))
+        }
+        let standard = reads.union(["sign", "jobs.get", "jobs.save", "jobs.cancel"])
+        XCTAssertEqual(Set(IntegrationTool.available(options: try CLIOptions(launch)).map(\.method)), standard)
+        let granted = try CLIOptions(launch + ["--allow-register", "--allow-ezzk"])
+        XCTAssertEqual(Set(IntegrationTool.available(options: granted).map(\.method)),
+                       standard.union(["register.list", "register.get", "ezzk.lookup"]))
+    }
+
+    func testReadOnlyMCPRejectsConflictingGrantsAndOtherCommands() {
+        let launch = ["mcp", "--root", "/tmp", "--read-only"]
+        for arguments in [
+            ["--read-only"], ["status", "--read-only"], ["--read-only", "--help"],
+            ["sign", "/tmp/a.pdf", "--output", "/tmp/b.pdf", "--read-only"],
+            ["mcp", "--read-only"], ["mcp", "--read-only", "--root", ""],
+            launch + ["--allow-register"], ["--allow-ezzk"] + launch,
+            launch + ["--read-only"], launch + ["--version"], launch + ["--json"]
+        ] {
+            XCTAssertThrowsError(try CLIOptions(arguments), "\(arguments)") {
+                XCTAssertEqual(($0 as? IntegrationError)?.code, "INVALID_ARGUMENTS")
+            }
+        }
     }
 
     func testPrivateProfilesArePersistentAndIsolated() throws {

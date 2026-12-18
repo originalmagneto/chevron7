@@ -31,28 +31,84 @@ def send(process, message):
     process.stdin.write(json.dumps(message) + "\n")
     process.stdin.flush()
 
-for protocol in ["2025-06-18", "2025-11-25"]:
-    with tempfile.TemporaryDirectory(prefix="chevron7-mcp-smoke-") as root:
-        process = subprocess.Popen([str(helper), "mcp", "--root", root], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
-        try:
-            send(process, {"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{"protocolVersion":protocol, "capabilities":{}, "clientInfo":{"name":"independent-smoke", "version":"1"}}})
+READS = {"chevron7_status", "chevron7_inspect", "chevron7_validate"}
+JOBS = {"chevron7_sign", "chevron7_job_get", "chevron7_job_cancel", "chevron7_job_save"}
+ACCOUNT = {"chevron7_register_list", "chevron7_register_get", "chevron7_ezzk_lookup"}
+CLIENT = {"name": "independent-smoke", "version": "1"}
+
+
+def check_mcp(root, protocol, read_only):
+    command = [str(helper), "mcp", "--root", root]
+    if read_only:
+        command.append("--read-only")
+    process = subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, bufsize=1,
+    )
+    try:
+        # SDK 1.0 uses per-request metadata for stateless clients.
+        extra = {}
+        if protocol == "2026-07-28":
+            extra["_meta"] = {
+                "io.modelcontextprotocol/protocolVersion": protocol,
+                "io.modelcontextprotocol/clientCapabilities": {},
+                "io.modelcontextprotocol/clientInfo": CLIENT,
+            }
+        else:
+            send(process, {
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": protocol, "capabilities": {}, "clientInfo": CLIENT},
+            })
             response = receive(process)
             assert response["id"] == 1 and response["result"]["protocolVersion"] == protocol, response
-            send(process, {"jsonrpc":"2.0", "method":"notifications/initialized"})
-            send(process, {"jsonrpc":"2.0", "id":2, "method":"tools/list", "params":{}})
+            send(process, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+        send(process, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": extra})
+        response = receive(process)
+        assert response["id"] == 2, response
+        tools = {tool["name"]: tool for tool in response["result"]["tools"]}
+        assert set(tools) == (READS if read_only else READS | JOBS), tools
+        for name, tool in tools.items():
+            assert tool["inputSchema"]["additionalProperties"] is False
+            if name in READS:
+                assert tool["annotations"]["readOnlyHint"] is True
+
+        # Even a regression in the allowlist must not let this test reach XPC.
+        # All probe arguments include an invalid field, also for register_list.
+        refused = ACCOUNT | (JOBS if read_only else set())
+        for request_id, name in enumerate(["chevron7_inspect", *sorted(refused)], start=3):
+            send(process, {
+                "jsonrpc": "2.0", "id": request_id, "method": "tools/call",
+                "params": {
+                    **extra, "name": name,
+                    "arguments": {"file": root + "/never-read.pdf", "roots": ["/"]},
+                },
+            })
             response = receive(process)
-            tools = {tool["name"]:tool for tool in response["result"]["tools"]}
-            assert len(tools) == 7 and "chevron7_sign" in tools
-            assert "chevron7_register_list" not in tools
-            assert tools["chevron7_sign"]["inputSchema"]["additionalProperties"] is False
-            send(process, {"jsonrpc":"2.0", "id":3, "method":"tools/call", "params":{"name":"chevron7_inspect", "arguments":{"file":root+"/a.pdf", "roots":["/"]}}})
-            response = receive(process)
-            assert response["result"]["isError"] is True
-            assert response["result"]["structuredContent"]["error"]["code"] == "INVALID_ARGUMENTS"
-            process.stdin.close()
-            assert process.wait(timeout=10) == 0, process.stderr.read()
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait(timeout=5)
-print("MCP stdio: both negotiated versions, tools/schema, scope rejection, EOF cleanup passed")
+            assert response["id"] == request_id and response["result"]["isError"] is True, response
+            result = response["result"]
+            assert json.loads(result["content"][0]["text"]) == result["structuredContent"]
+            error = result["structuredContent"]["error"]
+            assert error["code"] == "INVALID_ARGUMENTS", error
+            assert (error["message"] == "Unknown or disabled tool.") == (name in refused), error
+
+        process.stdin.close()
+        assert process.wait(timeout=10) == 0, process.stderr.read()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
+
+
+with tempfile.TemporaryDirectory(prefix="chevron7 MCP test ") as root:
+    for grant in ["--allow-register", "--allow-ezzk"]:
+        invalid = subprocess.run(
+            [str(helper), "mcp", "--root", root, "--read-only", grant],
+            input="", capture_output=True, text=True, timeout=10,
+        )
+        assert invalid.returncode == 2 and not invalid.stdout, invalid
+        assert "INVALID_ARGUMENTS" in invalid.stderr
+    for protocol in ["2025-06-18", "2025-11-25", "2026-07-28"]:
+        for read_only in [False, True]:
+            check_mcp(root, protocol, read_only)
+            print(f"MCP {protocol}, read_only={read_only}: discovery, scope refusal and EOF passed")

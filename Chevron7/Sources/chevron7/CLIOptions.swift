@@ -11,17 +11,20 @@ struct CLIOptions: Sendable {
     var timeout: TimeInterval = 900
     var session = "terminal"
     var roots: [String] = []
+    var pluginInbox: PluginInbox?
+    var readOnly = false
     var allowRegister = false
     var allowEzzk = false
     var arguments: [String: JSONValue] = [:]
 
-    init(_ tokens: [String]) throws {
+    init(_ tokens: [String], homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
         var positional: [String] = []
         var values: [String: String] = [:]
         var attachments: [String] = []
         var index = 0
         var localCommand: String?
-        let flags: Set<String> = ["--json", "--no-wait", "--allow-register", "--allow-ezzk", "--help", "--version"]
+        var inbox = false
+        let flags: Set<String> = ["--json", "--no-wait", "--inbox", "--read-only", "--allow-register", "--allow-ezzk", "--help", "--version"]
         let valued: Set<String> = ["--session", "--root", "--output", "--format", "--level", "--attach", "--request-key", "--limit", "--cursor", "--timeout"]
         while index < tokens.count {
             let token = tokens[index]; index += 1
@@ -30,6 +33,12 @@ struct CLIOptions: Sendable {
                 switch token {
                 case "--json": json = true
                 case "--no-wait": noWait = true
+                case "--inbox":
+                    guard !inbox else { throw Self.invalid("Duplicate option --inbox.") }
+                    inbox = true
+                case "--read-only":
+                    guard !readOnly else { throw Self.invalid("Duplicate option --read-only.") }
+                    readOnly = true
                 case "--allow-register": allowRegister = true
                 case "--allow-ezzk": allowEzzk = true
                 case "--help": localCommand = "help"
@@ -39,11 +48,27 @@ struct CLIOptions: Sendable {
             } else if valued.contains(token) {
                 guard index < tokens.count, !tokens[index].hasPrefix("--") else { throw Self.invalid("Missing value for \(token).") }
                 let value = tokens[index]; index += 1
-                if token == "--root" { roots.append(Self.absolute(value)) }
+                if token == "--root" {
+                    guard !value.isEmpty else { throw Self.invalid("Missing value for --root.") }
+                    roots.append(Self.absolute(value))
+                }
                 else if token == "--attach" { attachments.append(Self.absolute(value)) }
                 else { guard values[token] == nil else { throw Self.invalid("Duplicate option \(token).") }; values[token] = value }
             } else if token.hasPrefix("-") { throw Self.invalid("Unknown option \(token).") }
             else { positional.append(token) }
+        }
+        if inbox {
+            guard positional.first == "mcp", localCommand == nil, roots.isEmpty, !allowRegister, !allowEzzk else {
+                throw Self.invalid("--inbox is an exclusive MCP folder and cannot grant account-wide access.")
+            }
+        }
+        if readOnly {
+            guard positional.first == "mcp", localCommand == nil else {
+                throw Self.invalid("--read-only applies only to mcp.")
+            }
+            guard !allowRegister, !allowEzzk else {
+                throw Self.invalid("--read-only cannot grant account-wide access.")
+            }
         }
         if let localCommand { method = localCommand; return }
         session = values.removeValue(forKey: "--session") ?? session
@@ -75,6 +100,12 @@ struct CLIOptions: Sendable {
         guard operands.count == count else { throw Self.invalid("Unexpected or missing operand for \(method).") }
         guard Set(values.keys).isSubset(of: allowedOptions), (attachments.isEmpty || method == "sign"), (!noWait || method == "sign" || method == "files.sign") else { throw Self.invalid("An option does not apply to \(method).") }
         roots = roots.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+        if inbox {
+            let folder = PluginInbox(home: homeDirectory)
+            try folder.check(allowMissing: !readOnly)
+            pluginInbox = folder
+            roots = [folder.directory.path]
+        }
         if method == "mcp", json { throw Self.invalid("MCP stdout is reserved for protocol messages; omit --json.") }
         if method == "mcp", roots.isEmpty { throw Self.invalid("MCP needs at least one --root directory chosen by the host.") }
         if ["inspect", "validate", "sign"].contains(method) { arguments["file"] = .string(Self.absolute(operands[0])) }

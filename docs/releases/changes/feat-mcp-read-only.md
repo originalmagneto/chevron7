@@ -1,0 +1,1 @@
+- **Prístup asistenta môžete obmedziť iba na kontrolu dokumentov.** Pri ručnom nastavení pripojenia MCP v režime iba na čítanie môže asistent skontrolovať podpisy v zvolenom priečinku. Nemôže vyžiadať podpis, uložiť súbor ani pristupovať k evidencii konverzií.

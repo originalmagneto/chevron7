@@ -52,7 +52,16 @@ struct IntegrationTool: Sendable {
         var tools = [
             IntegrationTool(name: "chevron7_status", method: "status", description: "Read Chevron7 readiness, API version and supported capabilities. Does not log in to a card.", fields: [:], required: []),
             IntegrationTool(name: "chevron7_inspect", method: "inspect", description: "Inspect a local PDF or ASiC-E signature tree. Structural inspection is not trusted validation.", fields: ["file": "string"], required: ["file"]),
-            IntegrationTool(name: "chevron7_validate", method: "validate", description: "Validate signatures of a local PDF or ASiC-E; report unsigned, invalid and indeterminate outcomes explicitly. May fetch trust lists and revocation data.", fields: ["file": "string"], required: ["file"]),
+            IntegrationTool(name: "chevron7_validate", method: "validate", description: "Validate signatures of a local PDF or ASiC-E; report unsigned, invalid and indeterminate outcomes explicitly. May fetch trust lists and revocation data.", fields: ["file": "string"], required: ["file"])
+        ]
+        // The same fixed allowlist drives discovery and dispatch, including direct tool calls.
+        if options.readOnly { return tools }
+        if options.pluginInbox != nil {
+            tools.append(IntegrationTool(name: "chevron7_choose_document", method: "choose",
+                description: "Open the macOS picker for the user to select a PDF or ASiC. Copies the selection into ~/Chevron7-MCP unless already there. Returns its absolute working path for inspection, validation or a separate signature request. Never signs. Stop on cancellation.",
+                fields: [:], required: [], readOnly: false))
+        }
+        tools += [
             IntegrationTool(name: "chevron7_sign", method: "sign", description: "Request a signature and return a job handle immediately. The person must confirm in Chevron7 and choose card or mobile. Never supply a PIN. Use a stable requestKey to recover an uncertain request without repeating the signature. Poll chevron7_job_get. Output must not exist.", fields: ["file": "string", "output": "string", "format": "string", "level": "string", "attachments": "array", "requestKey": "string"], required: ["file", "output", "format", "level", "requestKey"], readOnly: false),
             IntegrationTool(name: "chevron7_job_get", method: "jobs.get", description: "Read this session's job. Completed results remain available for 30 minutes. A job ID does not grant access to another session.", fields: ["jobId": "string"], required: ["jobId"]),
             IntegrationTool(name: "chevron7_job_cancel", method: "jobs.cancel", description: "Cancel this session's pending signing job. Cannot revoke an already created signature.", fields: ["jobId": "string"], required: ["jobId"], readOnly: false),
@@ -88,7 +97,7 @@ enum MCPAdapter {
 
     static func run(options: CLIOptions, version: String) async throws {
         // Roots are host-selected fixed launch configuration. MCP roots notifications are not authority.
-        for path in options.roots {
+        for path in options.roots where options.pluginInbox == nil {
             var directory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: path, isDirectory: &directory), directory.boolValue else { throw CLIOptions.invalid("Every --root must be an existing directory.") }
         }
@@ -98,25 +107,33 @@ enum MCPAdapter {
         let sessionOpened = CancellationFlag()
         let admissions = MCPSigningAdmissions()
         let server = Server(name: "chevron7", version: version, capabilities: .init(tools: .init(listChanged: false)))
-        await server.withMethodHandler(ListTools.self) { _ in .init(tools: available.map(\.tool)) }
-        await server.withMethodHandler(CallTool.self) { params in
+        await server.setHandler(for: ListTools.self) { _, _ in .init(tools: available.map(\.tool)) }
+        await server.setHandler(for: CallTool.self) { params, _ in
             let id = UUID().uuidString
             let response: IntegrationResponse
             do {
                 guard let tool = available.first(where: { $0.name == params.name }) else { throw CLIOptions.invalid("Unknown or disabled tool.") }
                 let input = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(params.arguments ?? [:]))
                 let arguments = try tool.validated(input)
-                let request = IntegrationRequest(requestId: id, session: session, method: tool.method, arguments: options.scoped(arguments))
-                if tool.method == "sign" {
-                    try admissions.enter()
-                    defer { admissions.leave() }
-                    sessionOpened.set()
-                    // Preserve the begin reply if MCP cancels while XPC admits the job. Only that
-                    // handle may be cancelled; closing the session would affect unrelated jobs.
-                    response = try await confirmedBegin(request, execute: { try await client.execute($0, timeout: $1) }, isClosing: { admissions.isClosing })
+                if tool.method == "choose", let inbox = options.pluginInbox {
+                    let selection = try await PluginDocumentPicker.choose()
+                    response = IntegrationResponse(requestId: id, result: try inbox.importSelection(selection))
                 } else {
-                    response = try await client.execute(request)
-                    sessionOpened.set()
+                    if ["inspect", "validate", "sign", "jobs.save"].contains(tool.method) {
+                        try options.pluginInbox?.check()
+                    }
+                    let request = IntegrationRequest(requestId: id, session: session, method: tool.method, arguments: options.scoped(arguments))
+                    if tool.method == "sign" {
+                        try admissions.enter()
+                        defer { admissions.leave() }
+                        sessionOpened.set()
+                        // Preserve the begin reply if MCP cancels while XPC admits the job. Only that
+                        // handle may be cancelled; closing the session would affect unrelated jobs.
+                        response = try await confirmedBegin(request, execute: { try await client.execute($0, timeout: $1) }, isClosing: { admissions.isClosing })
+                    } else {
+                        response = try await client.execute(request)
+                        sessionOpened.set()
+                    }
                 }
             } catch is CancellationError { throw CancellationError() }
             catch let error as IntegrationError {
@@ -127,18 +144,26 @@ enum MCPAdapter {
                 response = IntegrationResponse(requestId: id, error: IntegrationError(code: "INVALID_ARGUMENTS", message: "The request could not be processed."))
             }
             let data = try JSONEncoder().encode(response)
-            return try .init(content: [.text(text: String(decoding: data, as: UTF8.self), annotations: nil, _meta: nil)], structuredContent: response, isError: !response.ok || ["failed", "cancelled", "outcomeUnknown"].contains(response.result?["state"]?.string ?? ""))
+            return try .init(content: [.text(String(decoding: data, as: UTF8.self))], structuredContent: response, isError: !response.ok || ["failed", "cancelled", "outcomeUnknown"].contains(response.result?["state"]?.string ?? ""))
         }
         try await server.start(transport: StdioTransport())
         let shutdown = SignalMonitor {
             Task { await server.stop() }
         }
-        await server.waitUntilCompleted()
+        // A transport failure must still drain admitted signing jobs and close XPC.
+        let transportError: (any Error)?
+        do {
+            try await server.waitUntilFinished()
+            transportError = nil
+        } catch {
+            transportError = error
+        }
         shutdown.stop()
         await admissions.closeAndWait()
         if sessionOpened.isSet {
             _ = try? await client.execute(IntegrationRequest(session: session, method: "session.close", arguments: options.scoped([:])), timeout: 5)
         }
+        if let transportError { throw transportError }
     }
 }
 

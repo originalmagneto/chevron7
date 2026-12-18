@@ -25,10 +25,12 @@ struct Chevron7CLI {
       register list [--limit 1..100] [--cursor TOKEN] --allow-register
       register get ID --allow-register
       ezzk lookup RECORD_ID --allow-ezzk
-      mcp --root DIR [--root DIR ...] [--allow-register] [--allow-ezzk]
+      mcp --root DIR [--root DIR ...] [--read-only | [--allow-register] [--allow-ezzk]]
+                                     --read-only exposes only status, inspect and validate
+      mcp --inbox [--read-only]      Use only the private ~/Chevron7-MCP folder (mode 700)
 
     Signing always needs confirmation in Chevron7. No PIN is accepted by this interface.
-    --root limits local input/output directories. MCP requires at least one root.
+    --root limits local input/output directories. MCP requires --root or --inbox.
     Register/EZZK grants expose account-wide metadata, regardless of roots.
     CLI session profiles isolate cooperating applications; use a different profile per client.
     Output files must not exist. Results expire after 30 minutes or an app restart.

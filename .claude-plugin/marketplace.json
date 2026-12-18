@@ -1,0 +1,14 @@
+{
+  "name": "chevron7",
+  "owner": {
+    "name": "Marián Čuprík"
+  },
+  "description": "Plugin projektu Chevron7 pre macOS na kontrolu a podpisovanie dokumentov.",
+  "plugins": [
+    {
+      "name": "chevron7",
+      "source": "./plugins/chevron7",
+      "description": "Kontrola podpisov v PDF a ASiC-E a príprava podpisu na osobné potvrdenie v Chevron7 pre macOS."
+    }
+  ]
+}

@@ -24,6 +24,7 @@
 - **Ukáže a overí podpisy.** PDF alebo .asice otvorené z Findera ukáže všetky podpisy aj s ich overením voči európskym zoznamom dôveryhodných služieb.
 - **Pre advokátov: zaručená konverzia** podľa zákona č. 305/2013 Z. z. z listiny do elektronickej podoby. Umelá inteligencia na Macu navrhne bezpečnostné prvky, vy ich skontrolujete, podpíšete mandátnym certifikátom a evidenčné číslo aj záznam o konverzii vybaví Chevron7 s EZZK sám.
 - **Register konverzií** so stavom každého záznamu v EZZK, vyhľadávaním a exportom.
+- **[Plugin pre Codex a Claude Code](plugins/chevron7/README.md)** na kontrolu podpisov a prípravu podpisu vo vyhradenom priečinku na Macu. Každý podpis potvrdíte v Chevron7.
 
 Podrobný popis všetkých funkcií je v [príručke](docs/PRIRUCKA.md).
 

@@ -28,6 +28,7 @@ CLI=/Applications/Chevron7.app/Contents/Helpers/chevron7
 | CLI | MCP tool |
 | --- | --- |
 | `status` | `chevron7_status` |
+| Native picker (plugin only) | `chevron7_choose_document` |
 | `inspect FILE` | `chevron7_inspect` |
 | `validate FILE` | `chevron7_validate` |
 | `sign FILE --output FILE --format pades\|asice --level B\|T` | `chevron7_sign` |
@@ -79,31 +80,38 @@ CLI profiles live in the private `~/Library/Application Support/Chevron7CLI` dir
 
 ## MCP host configuration
 
-The adapter uses the official [MCP Swift SDK 0.12.1](https://github.com/modelcontextprotocol/swift-sdk/tree/0.12.1) for negotiation, JSON-RPC, tool listing, calls and stdio framing. No status text is written to MCP stdout. Calls return the same envelope as structured content and JSON text, with tool errors for domain failures. `chevron7_sign` returns immediately; poll its job instead of increasing a tool call timeout to accommodate PIN entry.
+The adapter uses the official [MCP Swift SDK 1.0.0](https://github.com/modelcontextprotocol/swift-sdk/tree/1.0.0) over stdio. It accepts both session-based initialization and stateless requests with protocol metadata. Only protocol messages go to stdout. Calls return the same envelope as structured content and JSON text, with tool errors for domain failures.
 
-LAWOSS/OpenCode configuration:
+The [Chevron7 plugins for Codex and Claude Code](../../plugins/chevron7/README.md)
+run the installed helper directly with `mcp --inbox`. This grants only the
+private `~/Chevron7-MCP` folder. The additional `chevron7_choose_document`
+tool takes no arguments. A native macOS picker lets the person import a PDF
+or ASiC copy without giving the model access to the source directory.
+Copies persist and are visible to other clients with the same inbox grant.
+The picker is unavailable in read-only mode or with explicit roots.
+`--inbox` cannot be combined with explicit roots or account-wide grants.
+
+For read-only access to one existing directory, use this host configuration
+instead of the plugin. Replace the example path with the selected directory.
 
 ```json
 {
-  "mcp": {
+  "mcpServers": {
     "chevron7": {
-      "type": "local",
-      "command": [
-        "/Applications/Chevron7.app/Contents/Helpers/chevron7",
-        "mcp", "--root", "/absolute/path/to/selected/client"
-      ],
-      "enabled": true,
-      "timeout": 120000
+      "command": "/Applications/Chevron7.app/Contents/Helpers/chevron7",
+      "args": ["mcp", "--read-only", "--root", "/absolute/path/to/selected/matter"]
     }
   }
 }
 ```
 
-Hosts with an `mcpServers` configuration use the same executable as `command` and `["mcp", "--root", "/absolute/path/to/selected/client"]` as `args`.
+With `--read-only`, the server exposes and accepts only `chevron7_status`, `chevron7_inspect` and `chevron7_validate`. Validation may fetch trust lists and revocation data. The server rejects signing, all job operations and account-wide grants, even for direct calls to unlisted tools. A client cannot change permissions through tool arguments. This flag applies only to `mcp`.
 
-One or more existing `--root` directories are mandatory for MCP and for any client acting on a matter; the Finder Quick Action's `sign-files` runs without roots because the person selected the files in Finder and confirms them in the app. File arguments must be absolute local paths and fall within these configured roots. Roots apply to both input and output, including resolved symlink targets and existing output parent directories. Tool arguments and MCP roots notifications cannot expand them. Restart the MCP process when the selected client's scope changes. The app snapshots admitted input bytes before confirmation and never overwrites an existing destination. Ordinary tool content does not contain document bytes.
+To enable signing for a trusted workspace, explicitly restart the server without `--read-only`. The default seven tools include signing and job management. The person still confirms each signature in Chevron7. `chevron7_sign` returns immediately. Poll its job instead of extending the tool timeout for PIN entry. Never repeat a signing request automatically after a disconnect.
 
-Register and EZZK tools are hidden and refused unless the process is started with `--allow-register` or `--allow-ezzk`. These are **account-wide** grants, not matter filters; filesystem roots cannot scope register records. They remain disabled in the LAWOSS example. EZZK lookup uses the read-only public SOAP lookup in an existing row's recorded environment; it cannot send a record or change its local status.
+Outside plugin mode, MCP clients must specify one or more existing `--root` directories. The Finder Quick Action's `sign-files` runs without roots because the person selected the files in Finder and confirms them in the app. File arguments must be absolute local paths and fall within these configured roots. Roots apply to both input and output, including resolved symlink targets and existing output parent directories. Tool arguments and MCP roots notifications cannot expand them. Restart the MCP process when the selected client's scope changes. The app snapshots admitted input bytes before confirmation and never overwrites an existing destination. Ordinary tool content does not contain document bytes.
+
+Register and EZZK tools are hidden and refused unless the process is started with `--allow-register` or `--allow-ezzk`. These are **account-wide** grants, not matter filters; filesystem roots cannot scope register records. Both plugins keep these grants disabled. EZZK lookup uses the read-only public SOAP lookup in an existing row's recorded environment; it cannot send a record or change its local status.
 
 ## LAWOSS adapter
 
@@ -120,8 +128,10 @@ From the repository root:
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build --package-path Chevron7 --product chevron7-cli
 python3 Chevron7/Tests/Chevron7CLITests/mcp-stdio-smoke.py Chevron7/.build/out/Products/Debug/chevron7-cli
+# Optional, with the Codex and Claude Code CLIs installed. Uses disposable profiles.
+Chevron7/Tests/Chevron7CLITests/plugin-host-smoke.sh "$PWD/Chevron7/.build/out/Products/Debug/chevron7-cli"
 ```
 
-The smoke test starts no signing request and does not contact the installed app. It checks local help/version, JSON error output, rejection of PIN arguments, MCP negotiation, advertised schemas, refusal of scope injection and EOF shutdown. Unit tests use isolated session files and injected signing callbacks. Real-card and phone signing still require a separate manual acceptance check.
+The smoke test starts no signing request and does not contact the installed app. It checks local help/version, JSON error output, rejection of PIN arguments, MCP negotiation (2025-06-18 and 2025-11-25), stateless requests (2026-07-28), advertised schemas, rejection of disabled tools and scope injection, and EOF shutdown in both permission modes. Unit tests use isolated session files and injected signing callbacks. Real-card and phone signing still require a separate manual acceptance check.
 
 Cancellation of an inspection or validation tool stops that client's wait. An already admitted read in the app may continue until its normal bounded completion; cancellation does not stop another caller's validation. Signing cancellation uses the exact job owner and handle, including cancellation while the initial begin reply is in flight.

@@ -1,0 +1,1 @@
+- **Chevron7 môžete používať v Codexe aj Claude Code.** [Plugin Chevron7](https://github.com/originalmagneto/chevron7/tree/main/plugins/chevron7) otvorí výber dokumentu priamo na Macu. Cestu k súboru nemusíte písať. Asistent môže skontrolovať podpisy a pripraviť dokument na podpis. Každý podpis naďalej potvrdzujete osobne v Chevron7.

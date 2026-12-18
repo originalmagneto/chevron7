@@ -1,0 +1,12 @@
+{
+  "name": "chevron7",
+  "version": "1.0.0",
+  "description": "Kontrola podpisov v PDF a ASiC-E a príprava podpisu na osobné potvrdenie v Chevron7 pre macOS.",
+  "author": {
+    "name": "Marián Čuprík"
+  },
+  "license": "EUPL-1.2",
+  "homepage": "https://github.com/originalmagneto/chevron7/tree/main/plugins/chevron7",
+  "repository": "https://github.com/originalmagneto/chevron7",
+  "mcpServers": "./mcp.json"
+}
