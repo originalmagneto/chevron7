@@ -1,0 +1,1 @@
+- **Spoľahlivejší náhľad kontajnerov a rozšírenie pre Safari.** Náhľad podpísaných kontajnerov medzerníkom vo Finderi a rozšírenie pre Safari sa spúšťajú správnym spôsobom, takže ich nepokazí ani budúca aktualizácia macOS.

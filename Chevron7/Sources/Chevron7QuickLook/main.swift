@@ -26,7 +26,10 @@ final class Chevron7QuickLookPreview: QLPreviewProvider, QLPreviewingController 
 
 // The appex entry point lives in Foundation but is not surfaced to Swift (see the Safari
 // extension handler).
+// It stands in for main and takes main's argc and argv. Called without them it
+// reads whatever the registers hold; a test action extension declared that way
+// trapped at launch.
 @_silgen_name("NSExtensionMain")
-func NSExtensionMain() -> Int32
+func NSExtensionMain(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32
 
-exit(NSExtensionMain())
+exit(NSExtensionMain(CommandLine.argc, CommandLine.unsafeArgv))
