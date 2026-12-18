@@ -1,0 +1,1 @@
+- **Finder po rýchlej akcii hneď reaguje.** Rýchla akcia **Podpísať v Chevron7** odovzdá súbory a vráti sa, takže Finder nečaká, kým sa dokumenty podpíšu. Po zatvorení okna na podpis dostane klávesnicu späť Finder, aj po zadaní BOK v okne eID klienta, a netreba doň najprv kliknúť.

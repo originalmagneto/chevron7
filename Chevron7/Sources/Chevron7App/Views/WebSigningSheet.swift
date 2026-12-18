@@ -445,22 +445,22 @@ struct WebSigningSheet: View {
     }
 }
 
-/// The panel's top band: the app icon on its midnight ground, so a prompt that
-/// appears over the browser is recognisably Chevron7's, and the page that asked.
+/// The top band of Chevron7's floating prompts: the app icon on its midnight ground and
+/// one amber light, so a prompt over Safari or Finder is recognisably Chevron7's.
 ///
-/// It runs under the transparent title bar, so the window title stays for
-/// Mission Control and VoiceOver without being drawn twice.
-struct WebSigningBrandHeader: View {
-    let host: String?
-    var integration = false
-    var browser: WebSignBrowser = .safari
+/// It runs under the transparent title bar, so the window title stays for Mission Control
+/// and VoiceOver without being drawn twice.
+struct Chevron7PromptHeader<Pill: View>: View {
+    let title: String
+    var iconSize: CGFloat = 56
+    @ViewBuilder var pill: () -> Pill
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 56, height: 56)
+                .frame(width: iconSize, height: iconSize)
                 .shadow(color: Chevron7Brand.amber.opacity(0.25), radius: 10)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
@@ -468,10 +468,11 @@ struct WebSigningBrandHeader: View {
                     .font(.caption2.weight(.semibold))
                     .tracking(1.6)
                     .foregroundStyle(Chevron7Brand.duskGrey)
-                Text(integration ? "Podpísať dokument z inej aplikácie" : "Podpísať dokument zo stránky")
+                Text(title)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Chevron7Brand.signalWhite)
-                originPill
+                    .fixedSize(horizontal: false, vertical: true)
+                pill()
             }
             Spacer(minLength: 0)
         }
@@ -495,14 +496,24 @@ struct WebSigningBrandHeader: View {
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .combine)
     }
+}
 
-    private var originPill: some View {
+/// A small capsule under the prompt's title naming where the request came from.
+struct Chevron7PromptPill: View {
+    let symbol: String
+    let emphasis: String
+    let detail: String
+
+    var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: integration ? "app.connected.to.app.below.fill" : browser.symbolName)
-            Text(integration ? "Lokálna integrácia" : (host ?? "webový portál"))
+            Image(systemName: symbol)
+            Text(emphasis)
                 .fontWeight(.medium)
                 .foregroundStyle(Chevron7Brand.signalWhite)
-            Text(integration ? "· potvrdenie podpisu" : "· \(browser.extensionLabel)")
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text(detail)
+                .lineLimit(1)
         }
         .font(.caption)
         .foregroundStyle(Chevron7Brand.haze)
@@ -510,6 +521,25 @@ struct WebSigningBrandHeader: View {
         .padding(.vertical, 4)
         .background(Color.white.opacity(0.08), in: Capsule())
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-        .accessibilityLabel(integration ? "Pôvod: lokálna integrácia" : "Pôvod: \(host ?? "webový portál") cez \(browser.extensionLabel)")
+    }
+}
+
+/// The browser prompt's band: the page that asked, under the brand.
+struct WebSigningBrandHeader: View {
+    let host: String?
+    var integration = false
+    var browser: WebSignBrowser = .safari
+
+    var body: some View {
+        Chevron7PromptHeader(title: integration ? "Podpísať dokument z inej aplikácie" : "Podpísať dokument zo stránky") {
+            originPill
+        }
+    }
+
+    private var originPill: some View {
+        Chevron7PromptPill(symbol: integration ? "app.connected.to.app.below.fill" : browser.symbolName,
+                           emphasis: integration ? "Lokálna integrácia" : (host ?? "webový portál"),
+                           detail: integration ? "· potvrdenie podpisu" : "· \(browser.extensionLabel)")
+            .accessibilityLabel(integration ? "Pôvod: lokálna integrácia" : "Pôvod: \(host ?? "webový portál") cez \(browser.extensionLabel)")
     }
 }

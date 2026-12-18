@@ -140,6 +140,9 @@ final class SigningSessionStore {
     var batchCompletedCount = 0
     var batchFailedCount = 0
     var batchCurrentIndex: Int?
+    /// The person asked to stop once the document being signed is written
+    /// (`stopBatchAfterCurrent`); nothing after it starts.
+    private(set) var batchStopsAfterCurrent = false
     var batchErrorDecisionRequest: BatchFailureDecisionRequest?
     private(set) var batchSettingsSnapshot: BatchSettingsSnapshot?
     /// Name of the shared ASiC-E container, without extension. Empty means the default.
@@ -1490,6 +1493,7 @@ final class SigningSessionStore {
         let generation = UUID()
         batchGeneration = generation
         batchErrorDecisionRequest = nil
+        batchStopsAfterCurrent = false
         batchPhase = .signing
         lastError = nil
         let pin = batchPIN
@@ -1502,6 +1506,7 @@ final class SigningSessionStore {
         for index in batchItems.indices {
             guard batchGeneration == generation else { return }
             guard batchItems[index].state == .pending else { continue }
+            if batchStopsAfterCurrent { break }
             batchCurrentIndex = index
             batchItems[index].state = .signing
             batchItems[index].errorMessage = nil
@@ -1535,6 +1540,8 @@ final class SigningSessionStore {
                     queue[queueIndex].errorMessage = message
                 }
                 batchFailedCount = batchItems.filter { $0.state == .failed }.count
+                // The person already asked to stop: nothing is left to decide.
+                if batchStopsAfterCurrent { break }
                 batchErrorDecisionRequest = BatchFailureDecisionRequest(
                     itemID: batchItems[index].id,
                     displayName: batchItems[index].displayName,
@@ -1556,10 +1563,27 @@ final class SigningSessionStore {
 
         guard batchGeneration == generation else { return }
         batchCurrentIndex = nil
-        batchPhase = .completed
+        if batchStopsAfterCurrent {
+            for index in batchItems.indices where batchItems[index].state == .pending {
+                batchItems[index].state = .cancelled
+            }
+            batchPhase = .cancelled
+        } else {
+            batchPhase = .completed
+        }
         batchCompletedCount = batchItems.filter { $0.state == .signed }.count
         batchFailedCount = batchItems.filter { $0.state == .failed }.count
         batchPIN = nil
+    }
+
+    /// Stops a running batch once the document being signed is written: its signature
+    /// is kept, the documents after it are not started. A failure waiting for the
+    /// person's decision counts as "stop". Unlike `cancelBatch`, nothing in flight is
+    /// discarded, so a file on disk is always reported as signed.
+    func stopBatchAfterCurrent() {
+        guard batchPhase == .signing else { return }
+        batchStopsAfterCurrent = true
+        if batchErrorDecisionRequest != nil { decideBatchFailure(.stopBatch) }
     }
 
     func decideBatchFailure(_ decision: BatchFailureDecision) {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="352" viewBox="0 112 1120 352" role="img" aria-labelledby="finder-quick-action-title finder-quick-action-desc">
-  <title id="finder-quick-action-title">Rýchla akcia vo Finderi - podpis PDF bez hlavného okna</title>
-  <desc id="finder-quick-action-desc">Označené PDF vo Finderi odovzdá rýchla akcia cez chevron7 sign-files aplikácii Chevron7. Malý panel ukáže súbory, zapamätané voľby a certifikát z karty a podpíše až po potvrdení. PIN sa zadáva v paneli, BOK v okne eID klienta. Podpisový engine podpíše dávku s časovou pečiatkou podľa nastavení a podpísané PDF uloží vedľa pôvodných s príponou _podpisane. Notifikácia ich ukáže vo Finderi. Kontajnery, podpis mobilom a umiestnenie pečiatky, rovnako ako nedostupná aplikácia, vedú do hlavného okna.</desc>
+  <title id="finder-quick-action-title">Rýchla akcia vo Finderi - dávka PDF bez hlavného okna</title>
+  <desc id="finder-quick-action-desc">Označené PDF vo Finderi odovzdá rýchla akcia cez chevron7 sign-files --no-wait aplikácii Chevron7 a hneď sa vráti, takže Finder nečaká. Panel dávky ukáže pri každom súbore jeho stav a výstup, zapamätané voľby a certifikát z karty a podpíše až po potvrdení. PIN sa zadáva v paneli, BOK v okne eID klienta. Podpisový engine podpisuje dokumenty po jednom s časovou pečiatkou podľa nastavení; zastavenie nechá rozpracovaný dokument dopodpísať. Podpísané PDF vzniknú vedľa pôvodných s príponou _podpisane. Zhrnutie alebo notifikácia ich ukáže vo Finderi a po zatvorení panela dostane klávesnicu späť Finder. Kontajnery, podpis mobilom a umiestnenie pečiatky, rovnako ako nedostupná aplikácia, vedú do hlavného okna.</desc>
 
   <rect y="112" width="1120" height="352" fill="#f5f5f5"/>
 
@@ -38,12 +38,18 @@
   <!-- 9. Signed PDFs -> notification -->
   <line x1="972" y1="248" x2="972" y2="288" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#fqa-arrow)"/>
 
+  <!-- 10. Panel closes -> keyboard back to Finder (focus return, dotted) -->
+  <polyline points="524,176 524,164 116,164 116,172" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="1.5 3" stroke-linecap="round" marker-end="url(#fqa-arrow)"/>
+
   <!-- ======================= ARROW LABELS (masks with 6-10px gap) ======================= -->
+  <rect x="236" y="158" width="148" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="310" y="167" fill="#4f5d75" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">KLÁVESNICA SPÄŤ FINDERU</text>
+
   <rect x="190" y="192" width="36" height="12" rx="2" fill="#f5f5f5"/>
   <text x="208" y="201" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">VÝBER</text>
 
   <rect x="398" y="192" width="28" height="12" rx="2" fill="#f5f5f5"/>
-  <text x="412" y="201" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">CLI</text>
+  <text x="412" y="201" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">HNEĎ</text>
 
   <rect x="610" y="192" width="36" height="12" rx="2" fill="#f5f5f5"/>
   <text x="628" y="201" fill="#7a8399" font-size="8" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">ÁNO</text>
@@ -73,7 +79,7 @@
   <!-- B: Quick Action script -->
   <rect x="240" y="176" width="152" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
   <text x="316" y="208" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Rýchla akcia</text>
-  <text x="316" y="226" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">chevron7 sign-files</text>
+  <text x="316" y="226" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">sign-files --no-wait</text>
 
   <!-- B2: Main window (fallback) -->
   <rect x="240" y="296" width="152" height="56" rx="6" fill="#f5f5f5"/>
@@ -84,8 +90,8 @@
   <!-- C: Confirmation panel (focal) -->
   <rect x="440" y="176" width="168" height="72" rx="6" fill="#f5f5f5"/>
   <rect x="440" y="176" width="168" height="72" rx="6" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1.2"/>
-  <text x="524" y="208" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Panel na potvrdenie</text>
-  <text x="524" y="226" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">súbory · voľby · certifikát</text>
+  <text x="524" y="208" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Panel dávky</text>
+  <text x="524" y="226" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">stav súborov · voľby · karta</text>
 
   <!-- C2: Card (external hardware) -->
   <rect x="440" y="296" width="168" height="56" rx="6" fill="#f5f5f5"/>
@@ -96,7 +102,7 @@
   <!-- D: Signing engine -->
   <rect x="656" y="176" width="160" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
   <text x="736" y="208" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Podpisový engine</text>
-  <text x="736" y="226" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">dávka · PAdES · ASiC-E</text>
+  <text x="736" y="226" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">po jednom · PAdES · ASiC-E</text>
 
   <!-- D2: Qualified TSA (external) -->
   <rect x="656" y="296" width="160" height="56" rx="6" fill="#f5f5f5"/>
@@ -113,8 +119,8 @@
   <!-- E2: Notification -->
   <rect x="872" y="296" width="200" height="56" rx="6" fill="#f5f5f5"/>
   <rect x="872" y="296" width="200" height="56" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-  <text x="972" y="320" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Notifikácia</text>
-  <text x="972" y="336" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">klik ukáže súbory vo Finderi</text>
+  <text x="972" y="320" fill="#2d3142" font-size="12" font-weight="600" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Zhrnutie / notifikácia</text>
+  <text x="972" y="336" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">Ukázať vo Finderi</text>
 
   <!-- ======================= LEGEND (horizontal bottom strip) ======================= -->
   <line x1="40" y1="392" x2="1080" y2="392" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
@@ -137,6 +143,9 @@
 
   <line x1="800" y1="410" x2="828" y2="410" stroke="#7a8399" stroke-width="1.2" stroke-dasharray="4 3"/>
   <text x="836" y="414" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Do hlavného okna</text>
+
+  <line x1="952" y1="410" x2="980" y2="410" stroke="#4f5d75" stroke-width="1" stroke-dasharray="1.5 3" stroke-linecap="round"/>
+  <text x="988" y="414" fill="#4f5d75" font-size="9" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Klávesnica</text>
 
   <defs>
     <marker id="fqa-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">

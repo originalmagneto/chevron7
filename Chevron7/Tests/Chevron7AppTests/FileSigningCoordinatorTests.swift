@@ -52,9 +52,106 @@ final class FileSigningCoordinatorTests: XCTestCase {
         XCTAssertEqual(requests.map(\.includeTimestamp), [true, true])
         XCTAssertTrue(requests.allSatisfy { $0.pin == nil })
         XCTAssertEqual(harness.history.entries.count, 2)
-        XCTAssertEqual(harness.notifier.posted.first?.outputs.count, 2)
+        // Several documents: the summary stays in the panel, answered and no longer busy.
+        XCTAssertTrue(harness.notifier.posted.isEmpty)
+        XCTAssertEqual(harness.coordinator.phase, .finished)
+        XCTAssertFalse(harness.coordinator.isBusy)
+        XCTAssertEqual(harness.presenter.hideCount, 0)
+        harness.coordinator.finish()
         XCTAssertEqual(harness.coordinator.phase, .idle)
         XCTAssertEqual(harness.presenter.hideCount, 1)
+        XCTAssertEqual(harness.presenter.returnedFocus, [true], "Finder gets the keyboard back")
+    }
+
+    func testOneSignedDocumentIsNotifiedAndThePanelCloses() async throws {
+        let harness = makeHarness(preferences: .init(format: .pades))
+        harness.presenter.onShow = { await $0.waitForPhase(.confirming); await $0.confirm() }
+
+        let outcome = await harness.coordinator.run(files: [makePDF("Zmluva.pdf")])
+        await harness.coordinator.waitForPhase(.idle)
+
+        XCTAssertEqual(outcome.signed.count, 1)
+        XCTAssertEqual(harness.notifier.posted.first?.outputs.map(\.lastPathComponent), ["Zmluva_podpisane.pdf"])
+        XCTAssertEqual(harness.presenter.hideCount, 1)
+        XCTAssertEqual(harness.presenter.returnedFocus, [true])
+    }
+
+    func testStoppingFinishesTheDocumentInHandAndStartsNoOther() async throws {
+        let provider = FakeFileSigningProvider(delay: .milliseconds(150))
+        let harness = makeHarness(provider: provider, preferences: .init(format: .pades))
+        harness.presenter.onShow = { coordinator in
+            await coordinator.waitForPhase(.confirming)
+            Task { @MainActor in
+                await coordinator.waitUntil { coordinator.batchItems.first?.state == .signing }
+                coordinator.cancel()
+                XCTAssertTrue(coordinator.isStopping)
+                XCTAssertEqual(coordinator.phase, .signing, "the panel stays while the document finishes")
+            }
+            await coordinator.confirm()
+        }
+
+        let outcome = await harness.coordinator.run(files: [makePDF("A.pdf"), makePDF("B.pdf"), makePDF("C.pdf")])
+
+        XCTAssertTrue(outcome.cancelled)
+        XCTAssertEqual(outcome.signed.map(\.source.lastPathComponent), ["A.pdf"])
+        let output = try XCTUnwrap(outcome.signed.first?.output)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: output.path), "the kept signature is on disk and reported")
+        XCTAssertEqual(outcome.files.filter { $0.state == .notSigned }.map(\.source.lastPathComponent), ["B.pdf", "C.pdf"])
+        let count = await provider.requests().count
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(harness.coordinator.phase, .finished, "the summary says what was signed")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("B_podpisane.pdf").path))
+    }
+
+    func testADocumentFailingAfterAStopAsksNothingMore() async throws {
+        let provider = FakeFileSigningProvider(failing: ["A.pdf"], delay: .milliseconds(150))
+        let harness = makeHarness(provider: provider, preferences: .init(format: .pades))
+        harness.presenter.onShow = { coordinator in
+            await coordinator.waitForPhase(.confirming)
+            Task { @MainActor in
+                await coordinator.waitUntil { coordinator.batchItems.first?.state == .signing }
+                coordinator.cancel()
+            }
+            await coordinator.confirm()
+        }
+
+        let outcome = await harness.coordinator.run(files: [makePDF("A.pdf"), makePDF("B.pdf")])
+
+        XCTAssertNil(harness.coordinator.failureDecision)
+        XCTAssertEqual(outcome.files.map(\.state), [.failed, .notSigned])
+        let count = await provider.requests().count
+        XCTAssertEqual(count, 1)
+    }
+
+    func testANewRequestReplacesAFinishedSummary() async throws {
+        let harness = makeHarness(preferences: .init(format: .pades))
+        harness.presenter.onShow = { await $0.waitForPhase(.confirming); await $0.confirm() }
+        _ = await harness.coordinator.run(files: [makePDF("A.pdf"), makePDF("B.pdf")])
+        XCTAssertEqual(harness.coordinator.phase, .finished)
+
+        harness.presenter.onShow = { await $0.waitForPhase(.confirming); $0.cancel() }
+        let second = await harness.coordinator.run(files: [makePDF("C.pdf")])
+
+        XCTAssertTrue(second.cancelled)
+        XCTAssertEqual(harness.presenter.returnedFocus.first, false, "the old summary closes without moving focus")
+        XCTAssertEqual(harness.coordinator.phase, .idle)
+    }
+
+    func testRowsNameTheOutputBeforeTheCheckAndTheStateAfter() async throws {
+        let harness = makeHarness(preferences: .init(format: .pades))
+        let existing = folder.appendingPathComponent("Zmluva_podpisane.pdf")
+        try Data("x".utf8).write(to: existing)
+        harness.presenter.onShow = { coordinator in
+            await coordinator.waitForPhase(.confirming)
+            let document = try? XCTUnwrap(coordinator.documents.first)
+            if let document {
+                XCTAssertEqual(coordinator.outputName(for: document), "Zmluva_podpisane (2).pdf")
+                XCTAssertEqual(coordinator.rowState(for: document), .waiting)
+            }
+            XCTAssertEqual(coordinator.sourceFolderName, self.folder.lastPathComponent)
+            coordinator.cancel()
+        }
+        _ = await harness.coordinator.run(files: [makePDF("Zmluva.pdf")])
     }
 
     func testAnExistingOutputIsNeverReplaced() async throws {
@@ -219,6 +316,29 @@ final class FileSigningCoordinatorTests: XCTestCase {
         let outcome = await harness.coordinator.run(files: [source])
         XCTAssertEqual(opened, [source])
         XCTAssertTrue(outcome.cancelled)
+        XCTAssertEqual(harness.presenter.returnedFocus, [false], "the main window takes the keyboard instead")
+    }
+
+    // MARK: - Focus
+
+    func testFinderGetsTheKeyboardBackOnlyWhenChevron7OrTheEIDClientTookIt() {
+        let finder = WebSigningFocusReturn.App(processIdentifier: 10, bundleIdentifier: "com.apple.Finder",
+                                               executableURL: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"))
+        let eID = WebSigningFocusReturn.App(processIdentifier: 20, bundleIdentifier: nil,
+                                            executableURL: URL(fileURLWithPath: "/Applications/eID klient.app/Contents/MacOS/VirtualKeyboard"))
+        let mail = WebSigningFocusReturn.App(processIdentifier: 30, bundleIdentifier: "com.apple.mail")
+        let running = [finder, eID, mail]
+        func target(frontmost: WebSigningFocusReturn.App?, active: Bool) -> pid_t? {
+            FinderFocusReturn.target(requester: finder, running: running, frontmost: frontmost,
+                                     ownProcessIdentifier: 99, isActive: active)
+        }
+        XCTAssertEqual(target(frontmost: nil, active: true), 10, "Chevron7 holds activation with no window left")
+        XCTAssertEqual(target(frontmost: eID, active: false), 10, "the eID client kept it after the BOK")
+        XCTAssertNil(target(frontmost: finder, active: false), "Finder still has it")
+        XCTAssertNil(target(frontmost: mail, active: false), "the person switched to another app")
+        let quit = WebSigningFocusReturn.App(processIdentifier: 10, bundleIdentifier: "com.apple.Finder", isTerminated: true)
+        XCTAssertNil(FinderFocusReturn.target(requester: finder, running: [quit], frontmost: nil,
+                                              ownProcessIdentifier: 99, isActive: true))
     }
 
     // MARK: - Through the integration service
@@ -267,6 +387,7 @@ final class FileSigningCoordinatorTests: XCTestCase {
         XCTAssertEqual(job["error"]?["code"]?.string, "NOT_ALL_SIGNED")
         XCTAssertEqual(IntegrationError(code: "NOT_ALL_SIGNED", message: "").exitCode, 11)
         XCTAssertEqual(job["result"]?["files"]?.array?.map { $0["state"]?.string ?? "" }, ["signed", "failed", "notSigned"])
+        await harness.coordinator.waitForPhase(.idle)
 
         harness.presenter.onShow = { await $0.waitForPhase(.confirming); $0.cancel() }
         let second = try await service.execute(request("files.sign", ["files": .array([.string(makePDF("D.pdf").path)])]))
@@ -293,6 +414,25 @@ final class FileSigningCoordinatorTests: XCTestCase {
         XCTAssertEqual(harness.coordinator.phase, .idle)
         let count = await harness.provider.requests().count
         XCTAssertEqual(count, 0)
+    }
+
+    func testJobsCancelWhileSigningKeepsTheDocumentInHand() async throws {
+        let provider = FakeFileSigningProvider(delay: .milliseconds(150))
+        let harness = makeHarness(provider: provider, preferences: .init(format: .pades))
+        harness.presenter.onShow = { await $0.waitForPhase(.confirming); await $0.confirm() }
+        let service = makeService(harness)
+        let started = try await service.execute(request("files.sign", ["files": .array([
+            .string(makePDF("A.pdf").path), .string(makePDF("B.pdf").path)])]))
+        let id = try XCTUnwrap(started["jobId"]?.string)
+        await harness.coordinator.waitUntil { harness.coordinator.batchItems.first?.state == .signing }
+
+        let cancelled = try await service.execute(request("jobs.cancel", ["jobId": .string(id)]))
+
+        XCTAssertEqual(cancelled["state"]?.string, "cancelled")
+        XCTAssertEqual(cancelled["result"]?["files"]?.array?.map { $0["state"]?.string ?? "" }, ["signed", "notSigned"])
+        XCTAssertFalse(service.isBusy, "the card is free while the summary shows")
+        let count = await provider.requests().count
+        XCTAssertEqual(count, 1)
     }
 
     func testFilesOutsideTheRootsOrNotRegularAreRefusedBeforeThePanel() async throws {
@@ -331,7 +471,8 @@ final class FileSigningCoordinatorTests: XCTestCase {
                                               label: "Karta I.CA", issuerSummary: "I.CA", requiresPIN: true)
         let resolved = SigningIdentityInfo(id: EngineBridgeSigningProvider.certificateIdentityPrefix + "1",
                                            label: "Mgr. Ján Vzorový OPRÁVNENIE 1001", issuerSummary: "I.CA", requiresPIN: true)
-        let provider = FakeFileSigningProvider(available: [placeholder], resolved: [resolved], failing: ["Návrh na súhlas.pdf"])
+        let provider = FakeFileSigningProvider(available: [placeholder], resolved: [resolved], failing: ["Návrh na súhlas.pdf"],
+                                               delay: .milliseconds(400))
         let harness = makeHarness(provider: provider, preferences: .init(format: .pades, qualifiedTimestamp: true,
                                                                           visibleSignature: true, convertToPDFA: true))
         harness.notifier.allowed = false
@@ -339,10 +480,13 @@ final class FileSigningCoordinatorTests: XCTestCase {
         try Data("x".utf8).write(to: note)
         let files = [makePDF("Upovedomenie o začatí exekúcie.pdf"), makePDF("Návrh na súhlas.pdf"), makePDF("Plná moc.pdf"), note]
         let render: @MainActor (String) -> Void = { name in
-            for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-                let host = NSHostingView(rootView: FileSigningPanel(coordinator: harness.coordinator)
+            let variants: [(String, NSAppearance.Name, CGFloat)] = [("light", .aqua, FileSigningPanel.width),
+                                                                    ("dark", .darkAqua, FileSigningPanel.width),
+                                                                    ("narrow", .aqua, 420)]
+            for (suffix, appearance, width) in variants {
+                let host = NSHostingView(rootView: FileSigningPanel(coordinator: harness.coordinator, panelWidth: width)
                     .background(Color(nsColor: .windowBackgroundColor)))
-                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: FileSigningPanel.width, height: 600),
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600),
                                       styleMask: [.titled], backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: appearance)
                 window.contentView = host
@@ -363,11 +507,13 @@ final class FileSigningCoordinatorTests: XCTestCase {
             await coordinator.confirm()
             render("2-review")
             Task { @MainActor in
+                await coordinator.waitUntil { coordinator.batchItems.first?.state == .signing }
+                render("3-signing")
                 await coordinator.waitUntil { coordinator.failureDecision != nil }
-                render("3-failure")
+                render("4-failure")
                 coordinator.decide(.continueBatch)
                 await coordinator.waitForPhase(.finished)
-                render("4-finished")
+                render("5-finished")
                 coordinator.finish()
             }
             await coordinator.confirm()
@@ -458,6 +604,7 @@ extension FileSigningCoordinator {
 private final class ScriptedFileSigningPresenter: FileSigningPresenting {
     var onShow: (@MainActor (FileSigningCoordinator) async -> Void)?
     private(set) var hideCount = 0
+    private(set) var returnedFocus: [Bool] = []
     private let handoff = NoHandoff()
     var middlewareInput: any MiddlewareInputHandoff { handoff }
 
@@ -466,7 +613,10 @@ private final class ScriptedFileSigningPresenter: FileSigningPresenting {
         Task { @MainActor in await onShow(coordinator) }
     }
 
-    func hide() { hideCount += 1 }
+    func hide(returnFocus: Bool) {
+        hideCount += 1
+        returnedFocus.append(returnFocus)
+    }
 
     private final class NoHandoff: MiddlewareInputHandoff {
         func begin() {}
@@ -490,9 +640,12 @@ private actor FakeFileSigningProvider: QualifiedSigningProviding {
     private let available: [SigningIdentityInfo]
     private let resolved: [SigningIdentityInfo]
     private let failing: Set<String>
+    private let delay: Duration?
     private var recorded: [SigningRequest] = []
 
-    init(available: [SigningIdentityInfo]? = nil, resolved: [SigningIdentityInfo]? = nil, failing: Set<String> = []) {
+    init(available: [SigningIdentityInfo]? = nil, resolved: [SigningIdentityInfo]? = nil, failing: Set<String> = [],
+         delay: Duration? = nil) {
+        self.delay = delay
         let identity = SigningIdentityInfo(id: EngineBridgeSigningProvider.certificateIdentityPrefix + "test",
                                            label: "Mgr. Test Advokát", issuerSummary: "Test")
         self.available = available ?? [identity]
@@ -508,6 +661,7 @@ private actor FakeFileSigningProvider: QualifiedSigningProviding {
 
     func sign(_ request: SigningRequest) async throws -> SignedConversionResult {
         recorded.append(request)
+        if let delay { try? await Task.sleep(for: delay) }
         if failing.contains(request.filename ?? "") { throw SigningError.signingFailed("Karta odmietla podpis.") }
         return SignedConversionResult(pdfData: request.pdfData,
                                       asicData: request.outputFormat == .attachedASIC ? Data([0x50, 0x4B, 0x03, 0x04]) : nil,
