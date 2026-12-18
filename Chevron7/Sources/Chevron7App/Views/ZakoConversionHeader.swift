@@ -23,7 +23,7 @@ struct ZakoConversionHeader: View {
                         .frame(minWidth: 100, alignment: .leading)
                 } icon: {
                     Image(systemName: "doc.text")
-                        .foregroundStyle(.secondary)
+                        .chevronSymbol()
                 }
                 .layoutPriority(-1)
                 Spacer(minLength: 8)

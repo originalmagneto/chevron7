@@ -74,7 +74,7 @@ struct OnboardingView: View {
             }
         }
         .frame(minWidth: 480, idealWidth: Self.defaultSize.width, minHeight: 500, idealHeight: Self.defaultSize.height)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .chevronWorkspace()
         .task {
             actions.presented()
             await refresh()
@@ -120,7 +120,7 @@ struct OnboardingView: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(String(format: "%02d", index + 1))
                     .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(OnboardingStyle.accent)
+                    .chevronSymbol()
                 TrackedLabel(info.label)
                 Spacer(minLength: 0)
                 Glyph(info.symbol, size: 20)
@@ -363,17 +363,6 @@ struct OnboardingView: View {
 }
 
 // MARK: - Style
-
-/// The guide's one accent: the amber of the app icon's seventh chevron, used as light
-/// (glyphs, the step index, the current step's marker), never as a fill. On a light
-/// window it is deepened so a thin glyph still reads against white.
-enum OnboardingStyle {
-    static let accent = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 1.0, green: 0xB2 / 255, blue: 0x3E / 255, alpha: 1)
-            : NSColor(srgbRed: 0x9A / 255, green: 0x62 / 255, blue: 0x0A / 255, alpha: 1)
-    })
-}
 
 /// The guide's two buttons. The primary one is solid ink (black on a light window, white on
 /// a dark one) rather than amber, which stays light, never fill. Both draw their own ground,
@@ -624,7 +613,7 @@ private struct Glyph: View {
         Image(systemName: name)
             .symbolRenderingMode(.monochrome)
             .font(.system(size: size, weight: .light))
-            .foregroundStyle(OnboardingStyle.accent)
+            .chevronSymbol()
             .accessibilityHidden(true)
     }
 }
@@ -723,7 +712,7 @@ private struct GridRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
             Text(String(format: "%02d", index))
                 .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                .foregroundStyle(OnboardingStyle.accent)
+                .chevronSymbol()
                 .frame(width: 22, alignment: .leading)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.body.weight(.medium))

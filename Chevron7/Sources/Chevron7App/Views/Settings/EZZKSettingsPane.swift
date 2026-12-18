@@ -120,6 +120,7 @@ struct EZZKSettingsPane: View {
             }
         } header: {
             Label("Účet EZZK", systemImage: "person.badge.key")
+                .labelStyle(ChevronSectionLabelStyle())
         } footer: {
             Text("Heslo sa uloží iba do Keychainu tohto Macu, a to až po úspešnom overení v EZZK.")
         }
@@ -164,7 +165,7 @@ struct EZZKSettingsPane: View {
                     if isConnecting {
                         ProgressView().controlSize(.small)
                     } else {
-                        Label("Pripojiť k EZZK", systemImage: "link")
+                        Text("Pripojiť k EZZK")
                     }
                 }
                 .buttonStyle(.glassProminent)
@@ -180,6 +181,7 @@ struct EZZKSettingsPane: View {
             Label(status.title, systemImage: status.symbol)
         } header: {
             Label("Odosielanie záznamov", systemImage: "arrow.up.doc")
+                .labelStyle(ChevronSectionLabelStyle())
         } footer: {
             Text(status.detail)
         }

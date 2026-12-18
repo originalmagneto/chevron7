@@ -14,8 +14,7 @@ enum E2EDateText {
     }
 }
 
-/// One titled group of the ZaKo screens: a secondary label with its symbol over a glass card,
-/// the same shape as the P→E clause form's sections.
+/// Shared by the verification inspector and both conversion clause forms.
 struct ZakoSection<Content: View>: View {
     let title: String
     let symbol: String
@@ -24,8 +23,7 @@ struct ZakoSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .labelStyle(ChevronSectionLabelStyle())
             VStack(alignment: .leading, spacing: 10) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .glassCard(padding: 14)
@@ -39,11 +37,6 @@ struct ZakoSection<Content: View>: View {
 /// analysis step: the document on the left, an inspector of cards on the right.
 struct ZakoVerificationView: View {
     @Bindable var store: ZakoSessionStore
-    /// Signatures whose "Technický detail" is open.
-    @State private var expandedDetails: Set<String> = []
-    @State private var confirmingUndetermined = false
-    /// Measured heights of the file rows, so the reorderable list shows every row in the inspector.
-    @State private var fileRowHeights: [String: CGFloat] = [:]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -57,32 +50,7 @@ struct ZakoVerificationView: View {
                 }
                 .frame(minWidth: 300, maxWidth: .infinity)
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        header
-                        if store.isVerifying {
-                            verifyingCard
-                        } else if let error = store.verificationError {
-                            ZakoNotice(title: "Podpisy sa nepodarilo overiť", message: error, tone: .failure)
-                        } else if let original = store.electronicOriginal {
-                            verdictLine(original)
-                            verdictCard(original)
-                            if original.kind == .asicEMultiple {
-                                filesSection(original)
-                            }
-                            authorizationsSection(original)
-                            documentSection(original)
-                            newDocumentSection(original)
-                            qualifiedSection
-                        }
-                    }
-                    .padding(18)
-                }
-                .frame(minWidth: 380, idealWidth: 440, maxWidth: 480)
-                .background(.regularMaterial)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1)
-                }
+                ZakoVerificationInspector(store: store)
             }
 
             StickyActionBar {
@@ -118,6 +86,63 @@ struct ZakoVerificationView: View {
                 .disabled(!store.canLeaveVerification)
             }
         }
+    }
+
+    nonisolated static func detailKey(_ authorization: ElectronicOriginal.Authorization) -> String {
+        SignatureRowModel.detailKey(authorization)
+    }
+
+    private func saveReport() {
+        guard let report = store.validationReportForSaving else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = report.fileName
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try report.data.write(to: url, options: [.atomic])
+            } catch {
+                store.verificationError = "Správu o overení sa nepodarilo uložiť: \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+/// The independent inspector owns expansion and measurement state for its rows.
+struct ZakoVerificationInspector: View {
+    @Bindable var store: ZakoSessionStore
+    @State private var confirmingUndetermined = false
+    /// Signatures whose "Technický detail" is open.
+    @State private var expandedDetails: Set<String> = []
+    /// Measured heights of the file rows, so the reorderable list shows every row in the inspector.
+    @State private var fileRowHeights: [String: CGFloat] = [:]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                header
+                if store.isVerifying {
+                    verifyingCard
+                } else if let error = store.verificationError {
+                    ZakoNotice(title: "Podpisy sa nepodarilo overiť", message: error, tone: .failure)
+                } else if let original = store.electronicOriginal {
+                    verdictLine(original)
+                    verdictCard(original)
+                    if original.kind == .asicEMultiple {
+                        filesSection(original)
+                    }
+                    authorizationsSection(original)
+                    documentSection(original)
+                    newDocumentSection(original)
+                    qualifiedSection
+                }
+            }
+            .padding(18)
+        }
+        .frame(minWidth: 380, idealWidth: 440, maxWidth: 480)
+        .chevronWorkspace()
+        .overlay(alignment: .leading) {
+            Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1)
+        }
         .confirmationDialog("Platnosť podpisu sa nedá zistiť", isPresented: $confirmingUndetermined,
                             titleVisibility: .visible) {
             Button("Pokračovať aj tak") { store.confirmUndetermined() }
@@ -127,10 +152,18 @@ struct ZakoVerificationView: View {
         }
     }
 
+    private var undeterminedMessage: String {
+        guard case .needsConfirmation(let list) = store.e2eDecision else { return "" }
+        return list.map { authorization in
+            let reason = DSSSubIndicationText.trimmedSentence(authorization.reason ?? "dôvod overenie neuviedlo")
+            return "Podpis \(authorization.signerName) sa nepodarilo overiť: \(reason)."
+        }.joined(separator: " ") + " Do doložky aj záznamu sa zapíše „nie je možné zistiť“."
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("Overenie podpisov klienta", systemImage: "checkmark.seal")
-                .font(.headline)
+                .labelStyle(ChevronSectionLabelStyle())
             Text("Platnosť autorizácie a časovej pečiatky pôvodného dokumentu (§ 36 ods. 4 písm. a) a b) zákona č. 305/2013 Z. z.).")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -214,14 +247,6 @@ struct ZakoVerificationView: View {
         }
     }
 
-    private var undeterminedMessage: String {
-        guard case .needsConfirmation(let list) = store.e2eDecision else { return "" }
-        return list.map { authorization in
-            let reason = DSSSubIndicationText.trimmedSentence(authorization.reason ?? "dôvod overenie neuviedlo")
-            return "Podpis \(authorization.signerName) sa nepodarilo overiť: \(reason)."
-        }.joined(separator: " ") + " Do doložky aj záznamu sa zapíše „nie je možné zistiť“."
-    }
-
     private func authorizationsSection(_ original: ElectronicOriginal) -> some View {
         ZakoSection(title: original.authorizations.count == 1 ? "Podpis" : "Podpisy a pečate",
                     symbol: "signature") {
@@ -236,10 +261,6 @@ struct ZakoVerificationView: View {
         }
     }
 
-    static func detailKey(_ authorization: ElectronicOriginal.Authorization) -> String {
-        SignatureRowModel.detailKey(authorization)
-    }
-
     private func detailExpansion(_ key: String) -> Binding<Bool> {
         Binding(get: { expandedDetails.contains(key) },
                 set: { open in
@@ -252,7 +273,7 @@ struct ZakoVerificationView: View {
         SignatureRowView(model: SignatureRowModel(authorization: authorization, fileName: fileName,
                                                   showsDocuments: showsDocument),
                          density: .regular,
-                         detailExpanded: detailExpansion(Self.detailKey(authorization)))
+                         detailExpanded: detailExpansion(ZakoVerificationView.detailKey(authorization)))
     }
 
     /// The files of a container with several files, in the order the new document joins them.
@@ -501,20 +522,6 @@ struct ZakoVerificationView: View {
         }
     }
 
-    private func saveReport() {
-        guard let report = store.validationReportForSaving else { return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = report.fileName
-        panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
-            do {
-                try report.data.write(to: url, options: [.atomic])
-            } catch {
-                store.verificationError = "Správu o overení sa nepodarilo uložiť: \(error.localizedDescription)"
-            }
-        }
-    }
-
     private func attachReport() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
@@ -676,7 +683,7 @@ struct E2EAttestationFormView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Label("Osvedčovacia doložka zaručenej konverzie", systemImage: "building.columns.fill")
-                    .font(.headline)
+                    .labelStyle(ChevronSectionLabelStyle())
                 Spacer()
                 Button {
                     store.saveProfileFromForm()
@@ -810,7 +817,7 @@ struct E2EAttestationFormView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("Živý náhľad doložky", systemImage: "doc.plaintext")
-                    .font(.subheadline.weight(.semibold))
+                    .labelStyle(ChevronSectionLabelStyle())
                 Spacer()
                 Text("§ 35 ods. 1 písm. c)")
                     .font(.caption2.monospaced())
@@ -849,7 +856,7 @@ struct E2EAttestationFormView: View {
             }
         }
         .padding(16)
-        .background(.regularMaterial)
+        .chevronWorkspace()
         .overlay(alignment: .leading) {
             Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1)
         }

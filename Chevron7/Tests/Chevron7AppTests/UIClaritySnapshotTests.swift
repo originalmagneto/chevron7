@@ -51,7 +51,8 @@ final class UIClaritySnapshotTests: XCTestCase {
             recentDocumentStore: RecentDocumentStore(settingsStore: settings, defaults: MemoryUserDefaults()))
         demo.lastError = "Súbor sa nepodarilo otvoriť. Vyberte iný dokument."
         for scheme in Scheme.allCases {
-            render(SigningFlowView(store: demo, openFiles: {}), named: "intake-demo",
+            render(SigningIntakeView(store: demo, openFiles: {}, isTargeted: false).chevronWorkspace(),
+                   named: "intake-demo",
                    scheme: scheme, to: output, size: NSSize(width: 510, height: 500))
         }
     }
@@ -77,6 +78,46 @@ final class UIClaritySnapshotTests: XCTestCase {
                 render(inspector, named: "inspector-\(Int(width))", scheme: scheme, to: output,
                        size: NSSize(width: width, height: 750))
             }
+        }
+    }
+
+    func testRenderSigningBatchAndDialogs() async throws {
+        let output = try requireOutput()
+        let settings = makeSettingsStore()
+        let provider = ClaritySnapshotProvider(payload: Data(), identities: [
+            SigningIdentityInfo(id: "example", label: "Ján Testovací", issuerSummary: "Test",
+                                isMandateCertificate: false, isQualified: true)
+        ])
+        settings.useRealSigningProvider(provider)
+        let store = SigningSessionStore(
+            signingProvider: provider, settingsStore: settings,
+            recentDocumentStore: RecentDocumentStore(settingsStore: settings, defaults: MemoryUserDefaults()))
+        let folder = makeTemporaryDirectory("batch-preview")
+        let files = ["Zmluva", "Príloha číslo 1", "Splnomocnenie"].map { folder.appendingPathComponent($0 + ".pdf") }
+        for file in files { try Self.samplePDF.write(to: file) }
+        await store.refreshIdentities()
+        await store.openDocuments(files)
+        XCTAssertEqual(store.batchItems.count, files.count)
+        let mobile = AVMSigningSession(client: AVMClient(transport: NoMobileTransport()))
+        let identity = EidentitaSigningSession(client: AGPClient(
+            minter: AGPTokenMinter(userID: "preview", keyLoader: { throw URLError(.unsupportedURL) }),
+            transport: NoMobileTransport()))
+        for scheme in Scheme.allCases {
+            render(SigningFlowView(store: store, openFiles: {}), named: "batch", scheme: scheme, to: output,
+                   size: NSSize(width: 780, height: 740))
+            render(SigningPINSheet(store: store), named: "card-dialog", scheme: scheme, to: output,
+                   size: NSSize(width: 360, height: 212))
+            render(MobileSigningSheet(session: mobile, onCancel: {}), named: "mobile", scheme: scheme, to: output,
+                   size: NSSize(width: 400, height: 550))
+            render(EidentitaSigningSheet(session: identity, onCancel: {}), named: "eidentita", scheme: scheme, to: output,
+                   size: NSSize(width: 400, height: 550))
+        }
+    }
+
+    private struct NoMobileTransport: AVMHTTPTransport {
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            XCTFail("Rendering must not send a document.")
+            throw URLError(.unsupportedURL)
         }
     }
 
@@ -340,7 +381,7 @@ final class UIClaritySnapshotTests: XCTestCase {
                 Button("Pokračovať") {}.buttonStyle(.borderedProminent).disabled(overview.continueBlockedReason != nil)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .chevronWorkspace()
         for scheme in Scheme.allCases {
             render(window, named: "5a-detector-training-overview", scheme: scheme, to: output, size: size)
         }
@@ -392,7 +433,7 @@ final class UIClaritySnapshotTests: XCTestCase {
         }
         .padding(12)
         .frame(width: 500, alignment: .topLeading)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .chevronWorkspace()
         for scheme in Scheme.allCases {
             render(bubble, named: "6-banner-rows-compact", scheme: scheme, to: output,
                    size: NSSize(width: 500, height: 280))

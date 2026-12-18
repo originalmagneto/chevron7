@@ -7,22 +7,99 @@ import AppKit
 
 public extension View {
     func glassCard(cornerRadius: CGFloat = 12, padding: CGFloat = 16) -> some View {
-        self.padding(padding)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-            )
+        modifier(ChevronPanel(cornerRadius: cornerRadius, padding: padding, compact: false))
     }
 
-    /// Lighter container for inspector panels that avoids multiple frosted material layers.
     func inspectorCard(cornerRadius: CGFloat = 12, padding: CGFloat = 12) -> some View {
-        self.padding(padding)
-            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
-            )
+        modifier(ChevronPanel(cornerRadius: cornerRadius, padding: padding, compact: true))
+    }
+}
+
+extension View {
+    /// Apply to window content, never to the paper or a rendered form.
+    func chevronWorkspace() -> some View {
+        background { ChevronWorkspaceBackground().allowsHitTesting(false).accessibilityHidden(true) }
+    }
+
+    /// System secondary labels can become tertiary inside a vibrant macOS inspector.
+    func chevronDetail() -> some View {
+        modifier(ChevronDetail())
+    }
+
+    func chevronSymbol() -> some View {
+        modifier(ChevronSymbol())
+    }
+}
+
+private struct ChevronWorkspaceBackground: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        ZStack {
+            Color(nsColor: .windowBackgroundColor)
+            if contrast != .increased {
+                LinearGradient(
+                    colors: scheme == .dark
+                        ? [Chevron7Brand.deepIndigo.opacity(0.82), Chevron7Brand.midnight.opacity(0.64)]
+                        : [Chevron7Brand.sky.opacity(0.24), Color.white.opacity(0.18)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// A single opaque backing in high contrast. No live blur behind scrolling inspectors.
+private struct ChevronPanel: ViewModifier {
+    let cornerRadius: CGFloat
+    let padding: CGFloat
+    let compact: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var fill: Color {
+        if contrast == .increased || reduceTransparency {
+            return Color(nsColor: .controlBackgroundColor)
+        }
+        return scheme == .dark
+            ? Chevron7Brand.sky.opacity(compact ? 0.065 : 0.09)
+            : Color.white.opacity(compact ? 0.65 : 0.82)
+    }
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let line = scheme == .dark ? Chevron7Brand.sky : Chevron7Brand.blue
+        content
+            .padding(padding)
+            .background(fill, in: shape)
+            .overlay {
+                shape.strokeBorder(contrast == .increased ? Color.primary.opacity(0.5) : line.opacity(0.16),
+                                   lineWidth: contrast == .increased ? 1 : 0.75)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+private struct ChevronDetail: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(contrast == .increased ? Color.primary :
+                                (scheme == .dark ? Chevron7Brand.haze : Chevron7Brand.deepIndigo.opacity(0.76)))
+    }
+}
+
+private struct ChevronSymbol: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(contrast == .increased ? Color.primary :
+                                (scheme == .dark ? Chevron7Brand.amber : Chevron7Brand.bronze))
     }
 }
 
@@ -39,6 +116,30 @@ enum Chevron7Brand {
     static let sky = Color(red: 0xBD / 255, green: 0xD8 / 255, blue: 0xFF / 255)
     static let blue = Color(red: 0x17 / 255, green: 0x3E / 255, blue: 0x83 / 255)
     static let bronze = Color(red: 0x85 / 255, green: 0x50 / 255, blue: 0x0B / 255)
+}
+
+/// Keep the symbol legible on both the selected sidebar row and the detail canvas.
+struct ChevronSymbolTile: View {
+    let symbol: String
+    let size: CGFloat
+
+    var body: some View {
+        let tile = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+        Image(systemName: symbol)
+            .resizable()
+            .scaledToFit()
+            .symbolRenderingMode(.monochrome)
+            .fontWeight(.medium)
+            .frame(width: size * 0.66, height: size * 0.60)
+            .foregroundStyle(Chevron7Brand.amber)
+            .frame(width: size, height: size)
+            .background(
+                LinearGradient(colors: [Chevron7Brand.blue, Chevron7Brand.deepIndigo, Chevron7Brand.midnight],
+                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: tile)
+            .overlay(tile.strokeBorder(Chevron7Brand.sky.opacity(0.28), lineWidth: 0.75))
+            .accessibilityHidden(true)
+    }
 }
 
 /// The same continuous corners as the iPhone mark, even for an opaque icon file.
@@ -97,19 +198,17 @@ struct SigningIntakeMark: View {
     }
 }
 
-struct SigningSectionLabelStyle: LabelStyle {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
+struct ChevronSectionLabelStyle: LabelStyle {
+    var font: Font = .headline
 
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 8) {
             configuration.icon
                 .frame(width: 18)
-                .foregroundStyle(contrast == .increased ? Color.primary :
-                                    (scheme == .dark ? Chevron7Brand.amber : Chevron7Brand.bronze))
+                .chevronSymbol()
             configuration.title
         }
-        .font(.headline)
+        .font(font)
         .accessibilityAddTraits(.isHeader)
     }
 }
@@ -127,7 +226,7 @@ struct StickyActionBar<Content: View>: View {
             }
             .padding(12)
         }
-        .background(.regularMaterial)
+        .chevronWorkspace()
     }
 }
 
@@ -248,6 +347,8 @@ struct EIDASBadge: View {
 struct FlowStepBar: View {
     let steps: [(title: String, symbol: String)]
     let currentStepIndex: Int
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 8) {
@@ -269,7 +370,7 @@ struct FlowStepBar: View {
                         } else {
                             Image(systemName: step.symbol)
                                 .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(isActive ? .white : .secondary)
+                                .foregroundStyle(isActive ? (scheme == .dark ? Chevron7Brand.midnight : .white) : Color.secondary)
                         }
                     }
 
@@ -283,7 +384,7 @@ struct FlowStepBar: View {
                     if isActive {
                         Capsule()
                             .fill(Color.primary.opacity(0.06))
-                            .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.3), lineWidth: 1))
+                            .overlay(Capsule().strokeBorder((scheme == .dark ? Chevron7Brand.amber : Chevron7Brand.blue).opacity(0.45), lineWidth: 1))
                     }
                 }
 
@@ -299,13 +400,14 @@ struct FlowStepBar: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: currentStepIndex)
     }
 
     private func stepFill(isComplete: Bool, isActive: Bool) -> AnyShapeStyle {
         if isComplete {
             return AnyShapeStyle(Color.green)
         } else if isActive {
-            return AnyShapeStyle(Color.accentColor)
+            return AnyShapeStyle(scheme == .dark ? Chevron7Brand.amber : Chevron7Brand.blue)
         } else {
             return AnyShapeStyle(Color.secondary.opacity(0.18))
         }
@@ -315,9 +417,11 @@ struct FlowStepBar: View {
 // MARK: - Dropzone Artwork
 struct DropzoneArtwork: View {
     let icon: String
-    var tint: Color = .accentColor
+    @Environment(\.colorScheme) private var scheme
+    var tint: Color? = nil
 
     var body: some View {
+        let tint = tint ?? (scheme == .dark ? Chevron7Brand.amber : Chevron7Brand.bronze)
         ZStack {
             // Outer ring
             Circle()
@@ -331,9 +435,8 @@ struct DropzoneArtwork: View {
                 )
                 .frame(width: 130, height: 130)
 
-            // Inner material circle
             Circle()
-                .fill(.ultraThinMaterial)
+                .fill(tint.opacity(0.075))
                 .frame(width: 104, height: 104)
                 .overlay(
                     Circle()
@@ -374,11 +477,7 @@ struct StatChip: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
-        )
+        .inspectorCard(cornerRadius: 10, padding: 0)
     }
 }
 

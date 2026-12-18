@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
-import SwiftUI
-
 /// One entry of the Settings sidebar, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
     case profile, ezzk, signing, mobile, browserFinder, ai, general
@@ -27,9 +25,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .ezzk: "Evidencia zaručených konverzií"
         case .signing: "Časová pečiatka a formát PDF/A"
         case .mobile: "Podpis občianskym preukazom cez iPhone a eIdentitu"
-        case .browserFinder: "Podpisovanie zo Safari a z kontextovej ponuky Findera"
+        case .browserFinder: "Podpisovanie z prehliadačov a kontextovej ponuky Findera"
         case .ai: "Detekcia bezpečnostných prvkov a učenie na tomto Macu"
-        case .general: "Správanie aplikácie"
+        case .general: "Naposledy otvorené dokumenty a sprievodca aplikáciou"
         }
     }
 
@@ -42,18 +40,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .browserFinder: "safari.fill"
         case .ai: "eye.fill"
         case .general: "gearshape.fill"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .profile: .blue
-        case .ezzk: .green
-        case .signing: .indigo
-        case .mobile: .orange
-        case .browserFinder: .teal
-        case .ai: .purple
-        case .general: .gray
         }
     }
 

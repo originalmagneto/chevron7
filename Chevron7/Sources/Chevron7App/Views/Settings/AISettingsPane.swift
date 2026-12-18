@@ -120,6 +120,7 @@ struct AISettingsPane: View {
     let showAdvanced: Bool
     var waitForLearningWrites: @MainActor () async -> Void = {}
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.settingsReadDeviceStatus) private var readDeviceStatus
     @State private var selectedPromptPreset: AIPromptPreset = .legalDocuments
     @State private var counts: [BankLabel: Int] = [:]
     @State private var reviewedPages: Int?
@@ -150,6 +151,7 @@ struct AISettingsPane: View {
                 .pickerStyle(.radioGroup)
             } header: {
                 Label("Detekcia", systemImage: "viewfinder")
+                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
                 Text("Vstavané pravidlá na tomto Macu bežia vždy. Zvolený režim dopĺňa detekciu bezpečnostných prvkov podľa § 37.")
             }
@@ -174,6 +176,7 @@ struct AISettingsPane: View {
                 }
             } header: {
                 Label("Učenie", systemImage: "graduationcap")
+                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
                 Text(learningFooter)
             }
@@ -202,6 +205,7 @@ struct AISettingsPane: View {
                 }
             } header: {
                 Label("Vlastný detektor", systemImage: "scope")
+                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
                 Text("Dosť skontrolovaných strán natrénuje detektor aj pre nové dokumenty, iba na tomto Macu. Prenos detektora nesie iba model, nikdy vaše skeny.")
             }
@@ -257,8 +261,9 @@ struct AISettingsPane: View {
                           prompt: Text("https://api.openai.com/v1"))
                 TextField("Model", text: $settingsStore.settings.openAICompatibleModel, prompt: Text("gpt-4o-mini"))
                 SecureField("API kľúč", text: Binding(
-                    get: { KeychainStore.load(account: "ai.apikey") ?? "" },
+                    get: { readDeviceStatus ? KeychainStore.load(account: "ai.apikey") ?? "" : "" },
                     set: { newValue in
+                        guard readDeviceStatus else { return }
                         if newValue.isEmpty {
                             KeychainStore.delete(account: "ai.apikey")
                         } else {
@@ -266,7 +271,7 @@ struct AISettingsPane: View {
                         }
                     }), prompt: Text("sk-…"))
                 readinessRow("Base URL", ready: validEndpoint(settingsStore.settings.openAICompatibleBaseURL))
-                readinessRow("API kľúč v Keychaine", ready: !trimmed(KeychainStore.load(account: "ai.apikey") ?? "").isEmpty)
+                readinessRow("API kľúč v Keychaine", ready: readDeviceStatus && !trimmed(KeychainStore.load(account: "ai.apikey") ?? "").isEmpty)
             case .builtInOnDevice, .disabled:
                 EmptyView()
             }

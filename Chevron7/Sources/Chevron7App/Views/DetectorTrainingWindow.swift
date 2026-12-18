@@ -362,6 +362,7 @@ struct DetectorTrainingView: View {
             }
         }
         .frame(minWidth: 640, minHeight: 520)
+        .chevronWorkspace()
         .onAppear { flow = DetectorTrainingFlow(settingsStore: settingsStore) }
         .task { await flow?.loadReport() }
         .onChange(of: scenePhase) { _, phase in flow?.notifyIfAway(scenePhase: phase) }
@@ -378,6 +379,8 @@ struct DetectorTrainingView: View {
                     if let message = flow.errorText {
                         Label(message, systemImage: "xmark.circle.fill")
                             .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
                             .background(.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
@@ -473,12 +476,13 @@ struct DetectorTrainingView: View {
         @Bindable var flow = flow
         VStack(alignment: .leading, spacing: 6) {
             Label("Odhad času", systemImage: "clock")
-                .font(.headline)
+                .labelStyle(ChevronSectionLabelStyle())
             Text(flow.estimateText)
-                .font(.title3)
+                .font(.title2.weight(.semibold).monospacedDigit())
             Text("Prvý odhad je hrubý, po prvom behu sa prepočíta z vášho Macu.")
                 .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard()
         VStack(alignment: .leading, spacing: 8) {
             Label("Nechajte Mac na napájaní.", systemImage: "powerplug")
@@ -486,7 +490,8 @@ struct DetectorTrainingView: View {
             Label("Zatvorenie aplikácie beh zruší a nič sa nestratí.", systemImage: "xmark.circle")
             Label("Mac môže byť medzitým pomalší.", systemImage: "speedometer")
         }
-        .glassCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .inspectorCard(padding: 16)
     }
 
     @ViewBuilder
@@ -494,17 +499,20 @@ struct DetectorTrainingView: View {
         @Bindable var flow = flow
         VStack(spacing: 12) {
             Image(systemName: "cpu")
-                .font(.system(size: 44))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 44, weight: .medium))
+                .chevronSymbol()
+                .accessibilityHidden(true)
             Text(flow.phaseText)
-                .font(.headline)
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
             ProgressView(value: flow.progressFraction)
             Text("\(Int((flow.progressFraction * 100).rounded())) %")
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
-        .glassCard()
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity)
+        .glassCard()
     }
 
     @ViewBuilder
@@ -514,11 +522,15 @@ struct DetectorTrainingView: View {
             Image(systemName: flow.resultPromotable ? "checkmark.seal.fill" : "info.circle.fill")
                 .font(.system(size: 44))
                 .foregroundStyle(flow.resultPromotable ? .green : .secondary)
+                .accessibilityHidden(true)
             Text(flow.resultText)
+                .font(.body.weight(.medium))
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .glassCard()
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity)
+        .glassCard()
     }
 }
 
@@ -553,8 +565,7 @@ struct DetectorTrainingOfferBanner: View {
                     }
                     .controlSize(.small)
                 }
-                .padding(10)
-                .glassCard(cornerRadius: 10, padding: 0)
+                .inspectorCard(cornerRadius: 10, padding: 10)
             }
         }
         .task { await refresh() }
@@ -594,7 +605,9 @@ struct DetectorTrainingProgressLine: View {
     var body: some View {
         Group {
             if let line {
-                Text(line).font(.caption).foregroundStyle(.secondary)
+                Label(line, systemImage: "chart.bar")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .task { await refresh() }

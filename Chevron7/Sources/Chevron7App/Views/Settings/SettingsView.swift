@@ -14,27 +14,10 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(SettingsPane.allCases, selection: $selection) { pane in
-                Label {
-                    Text(pane.title)
-                } icon: {
-                    SettingsIcon(symbol: pane.symbol, tint: pane.tint)
-                }
-                .tag(pane)
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
-            .safeAreaInset(edge: .bottom) {
-                Toggle("Rozšírené nastavenia", isOn: $showAdvanced)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help("Zobrazí technické nastavenia v každej sekcii.")
-            }
+            SettingsSidebar(selection: $selection, showAdvanced: $showAdvanced)
         } detail: {
-            detail(for: selection ?? .profile)
+            SettingsDetail(pane: selection ?? .profile, settingsStore: settingsStore,
+                           showAdvanced: showAdvanced, waitForLearningWrites: waitForLearningWrites)
         }
         .toolbar(removing: .sidebarToggle)
         .onAppear {
@@ -53,9 +36,15 @@ struct SettingsView: View {
             if let pane = SettingsPane(rawValue: raw), pane != selection { selection = pane }
         }
     }
+}
 
-    @ViewBuilder
-    private func detail(for pane: SettingsPane) -> some View {
+struct SettingsDetail: View {
+    let pane: SettingsPane
+    let settingsStore: AppSettingsStore
+    let showAdvanced: Bool
+    var waitForLearningWrites: @MainActor () async -> Void = {}
+
+    var body: some View {
         switch pane {
         case .profile:
             ProfileSettingsPane(settingsStore: settingsStore)
@@ -72,6 +61,44 @@ struct SettingsView: View {
                            waitForLearningWrites: waitForLearningWrites)
         case .general:
             GeneralSettingsPane(settingsStore: settingsStore)
+        }
+    }
+}
+
+/// Keep the sidebar independent of preference storage and live account discovery.
+struct SettingsSidebar: View {
+    @Binding var selection: SettingsPane?
+    @Binding var showAdvanced: Bool
+
+    var body: some View {
+        List(SettingsPane.allCases, selection: $selection) { pane in
+            Label {
+                Text(pane.title)
+            } icon: {
+                ChevronSymbolTile(symbol: pane.symbol, size: 22)
+            }
+            .tag(pane)
+            .padding(.vertical, 2)
+        }
+        .listStyle(.sidebar)
+        .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 9) {
+                Chevron7Mark(size: 32)
+                Text("Chevron7").font(.title3.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 10)
+        }
+        .safeAreaInset(edge: .bottom) {
+            Toggle("Rozšírené nastavenia", isOn: $showAdvanced)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help("Zobrazí technické nastavenia v každej sekcii.")
         }
     }
 }

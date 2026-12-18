@@ -7,6 +7,15 @@ import Foundation
 import XCTest
 @testable import Chevron7App
 
+/// Avoid even an initial Keychain scan while creating a test store. Tests that
+/// need certificates install their specific provider before presenting a view.
+private struct OfflineTestProvider: QualifiedSigningProviding {
+    func availableIdentities() async -> [SigningIdentityInfo] { [] }
+    func sign(_ request: SigningRequest) async throws -> SignedConversionResult {
+        throw CocoaError(.featureUnsupported)
+    }
+}
+
 extension XCTestCase {
     /// An `AppSettingsStore` whose evidence register, vision bank, output, templates and
     /// signature images live in a temporary folder removed when the test ends, never in
@@ -30,7 +39,7 @@ extension XCTestCase {
             transportFactory: { _ in ScriptedTransport([]) }, productionPolicy: .refused)
         return AppSettingsStore(ezzkAccountController: controller,
                                  storageRoot: makeTemporaryDirectory("app-storage"),
-                                 defaults: MemoryUserDefaults())
+                                 defaults: MemoryUserDefaults(), signingProvider: OfflineTestProvider())
     }
 
     /// A second `AppSettingsStore` on the same temporary root and EZZK controller as `store`,
@@ -38,7 +47,7 @@ extension XCTestCase {
     @MainActor
     func makeRestartedSettingsStore(from store: AppSettingsStore) -> AppSettingsStore {
         AppSettingsStore(ezzkAccountController: store.ezzkAccountController,
-                         storageRoot: store.storageRoot, defaults: MemoryUserDefaults())
+                         storageRoot: store.storageRoot, defaults: MemoryUserDefaults(), signingProvider: OfflineTestProvider())
     }
 
     /// An `AppSettingsStore` whose register.json is unreadable from the start (a temporary
@@ -56,7 +65,7 @@ extension XCTestCase {
             credentialStore: MemoryCredentialStore(),
             transportFactory: { _ in ScriptedTransport([]) }, productionPolicy: .refused)
         return AppSettingsStore(ezzkAccountController: controller, storageRoot: storageRoot,
-                                 defaults: MemoryUserDefaults())
+                                 defaults: MemoryUserDefaults(), signingProvider: OfflineTestProvider())
     }
 }
 

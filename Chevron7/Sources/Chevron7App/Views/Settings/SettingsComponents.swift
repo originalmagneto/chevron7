@@ -3,23 +3,6 @@
 
 import SwiftUI
 
-/// A white SF Symbol on a tinted rounded square, as System Settings draws its panes.
-struct SettingsIcon: View {
-    let symbol: String
-    let tint: Color
-    var size: CGFloat = 20
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * 0.55, weight: .semibold))
-            .symbolRenderingMode(.monochrome)
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(tint.gradient, in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
-            .accessibilityHidden(true)
-    }
-}
-
 extension StatusPillModel.Tone {
     var symbol: String {
         switch self {
@@ -47,34 +30,42 @@ struct StatusPill: View {
     var paneTitle: String?
 
     var body: some View {
-        Label(model.text, systemImage: model.tone.symbol)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(model.tone.color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(model.tone.color.opacity(0.15), in: Capsule())
-            .lineLimit(1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(paneTitle.map { "\($0): \(model.text)" } ?? model.text)
+        Label {
+            Text(model.text).foregroundStyle(.primary)
+        } icon: {
+            Image(systemName: model.tone.symbol).foregroundStyle(model.tone.color)
+        }
+        .font(.caption.weight(.medium))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(model.tone.color.opacity(0.11), in: Capsule())
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(paneTitle.map { "\($0): \(model.text)" } ?? model.text)
     }
 }
 
-struct SettingsPaneHeader: View {
-    let pane: SettingsPane
-    let pills: [StatusPillModel]
+/// Shared by the seven panes and their setup sheets. Only panes report live status.
+struct SettingsHeader: View {
+    let title: String
+    let subtitle: String
+    let symbol: String
+    var pills: [StatusPillModel] = []
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            SettingsIcon(symbol: pane.symbol, tint: pane.tint, size: 48)
+            ChevronSymbolTile(symbol: symbol, size: 50)
             VStack(alignment: .leading, spacing: 4) {
-                Text(pane.title)
+                Text(title)
                     .font(.title2.weight(.semibold))
-                Text(pane.subtitle)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle)
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !pills.isEmpty {
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) { pillViews }
+                        HStack(spacing: 6) { pillViews }.fixedSize(horizontal: true, vertical: false)
                         VStack(alignment: .leading, spacing: 4) { pillViews }
                     }
                     .padding(.top, 2)
@@ -83,11 +74,12 @@ struct SettingsPaneHeader: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 6)
+        .listRowBackground(Color.clear)
         .accessibilityElement(children: .contain)
     }
 
     private var pillViews: some View {
-        ForEach(pills.indices, id: \.self) { StatusPill(model: pills[$0], paneTitle: pane.title) }
+        ForEach(pills.indices, id: \.self) { StatusPill(model: pills[$0], paneTitle: title) }
     }
 }
 
@@ -100,11 +92,66 @@ struct SettingsPaneForm<Content: View>: View {
     var body: some View {
         Form {
             Section {
-                SettingsPaneHeader(pane: pane, pills: pills)
+                SettingsHeader(title: pane.title, subtitle: pane.subtitle, symbol: pane.symbol, pills: pills)
             }
             content()
         }
-        .formStyle(.grouped)
+        .settingsForm()
+        .chevronWorkspace()
+    }
+}
+
+extension EnvironmentValues {
+    /// An offline preview must not query this Mac's Keychain, extensions or installed apps.
+    @Entry var settingsReadDeviceStatus = true
+}
+
+extension View {
+    func settingsForm() -> some View {
+        formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .contentMargins(.top, 8, for: .scrollContent)
+    }
+}
+
+/// A single scrolling guide with the default action always within reach.
+struct SettingsGuide<Content: View>: View {
+    let title: String
+    let subtitle: String
+    let symbol: String
+    let steps: [String]
+    let onClose: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    SettingsHeader(title: title, subtitle: subtitle, symbol: symbol)
+                }
+                Section {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Image(systemName: "\(index + 1).circle.fill")
+                                .font(.title3)
+                                .chevronSymbol()
+                                .accessibilityLabel("Krok \(index + 1)")
+                            Text(step).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                content()
+            }
+            .settingsForm()
+            StickyActionBar {
+                Spacer()
+                Button("Hotovo", action: onClose)
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.glassProminent)
+            }
+        }
+        .chevronWorkspace()
     }
 }
 
@@ -126,6 +173,7 @@ struct AdvancedSectionHeader: View {
 
     var body: some View {
         Label(title, systemImage: "slider.horizontal.3")
+            .labelStyle(ChevronSectionLabelStyle())
     }
 }
 

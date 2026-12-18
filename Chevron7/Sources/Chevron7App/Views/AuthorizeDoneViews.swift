@@ -121,7 +121,7 @@ struct AuthorizeView: View {
     @ViewBuilder
     private var leadingNotices: some View {
         Label("Pred autorizáciou: kontrolný zoznam", systemImage: "checklist")
-            .font(.headline)
+            .labelStyle(ChevronSectionLabelStyle())
 
         tokenStatusRow
 
@@ -205,7 +205,7 @@ struct AuthorizeView: View {
         let plan = ZakoDeliveryPlanView(plan: store.deliveryPlan)
         return VStack(alignment: .leading, spacing: 12) {
             Label("Čo podpíšete", systemImage: "signature")
-                .font(.headline)
+                .labelStyle(ChevronSectionLabelStyle())
                 .frame(height: ZakoAuthorizeLayout.headingHeight - 12, alignment: .leading)
             if columns.planBesidePage {
                 HStack(alignment: .top, spacing: ZakoAuthorizeLayout.planGap) {
@@ -271,9 +271,8 @@ struct AuthorizeView: View {
     /// card says what will be signed instead of checking the form again.
     private func loadedConversionCard(_ pending: RecordFirstPending) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Čakajúca konverzia")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+            Label("Čakajúca konverzia", systemImage: "clock")
+                .labelStyle(ChevronSectionLabelStyle())
             Label(RecordFirstPendingPresentation.documentName(pending), systemImage: "doc.text")
                 .font(.callout.weight(.semibold))
             Label("Evidenčné číslo \(pending.evidenceNumber)", systemImage: "number")
@@ -303,9 +302,8 @@ struct AuthorizeView: View {
     private var formChecklistCard: some View {
         let checklist = store.authorizeChecklist
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Zákonné náležitosti doložky")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+            Label("Zákonné náležitosti doložky", systemImage: "list.clipboard")
+                .labelStyle(ChevronSectionLabelStyle())
             // What is still missing leads; the met items fold into one row.
             ForEach(checklist.unmet) { item in
                 checklistRow(item)
@@ -345,9 +343,8 @@ struct AuthorizeView: View {
 
     private var certificateCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Podpisový certifikát pre autorizáciu")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+            Label("Podpisový certifikát pre autorizáciu", systemImage: "creditcard.fill")
+                .labelStyle(ChevronSectionLabelStyle())
 
             if store.identities.isEmpty {
                 ProgressView("Vyhľadávam certifikáty…")
@@ -768,9 +765,8 @@ struct DoneView: View {
 
     private func summaryCard(_ summary: ZakoDoneSummary) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Konverzia")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+            Label("Konverzia", systemImage: "doc.on.doc")
+                .labelStyle(ChevronSectionLabelStyle())
             if let document = previewCache.previewDocument(for: store),
                let image = previewCache.firstPage(of: document) {
                 ZakoPagePreview(image: image, accessibilityLabel: "Prvá strana nového dokumentu")

@@ -8,6 +8,13 @@ import SwiftUI
 struct ZakoConversionTimelineView: View {
     let timeline: ZakoConversionTimeline
     var compact = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var currentColor: Color {
+        if contrast == .increased { return .primary }
+        return scheme == .dark ? Chevron7Brand.amber : Chevron7Brand.blue
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 10) {
@@ -45,7 +52,7 @@ struct ZakoConversionTimelineView: View {
         .background {
             if isCurrent, !compact {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.08))
+                    .fill(currentColor.opacity(0.08))
             }
         }
         .accessibilityElement(children: .combine)
@@ -56,7 +63,7 @@ struct ZakoConversionTimelineView: View {
     private func color(_ state: ZakoConversionTimeline.StepState) -> Color {
         switch state {
         case .done: .green
-        case .current: .accentColor
+        case .current: currentColor
         case .upcoming: .secondary
         case .attention: .orange
         case .failed: .red

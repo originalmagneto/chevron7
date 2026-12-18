@@ -39,7 +39,8 @@ final class AppSettingsStore {
     /// and a `MemoryUserDefaults` so one test's saved settings never reach another test.
     init(ezzkAccountController: EZZKAccountController? = nil,
          storageRoot: URL = ProductIdentity.applicationSupportDirectory(),
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard,
+         signingProvider: (any QualifiedSigningProviding)? = nil) {
         let loaded = AppSettings.load(defaults: defaults)
         self.defaults = defaults
         self.settings = loaded
@@ -58,7 +59,7 @@ final class AppSettingsStore {
         self.recordFirstPendingStore = RecordFirstPendingStore(
             directory: RecordFirstPendingStore.directory(inStorageRoot: storageRoot))
         self.exampleBank = ExampleBank(directory: Self.exampleBankDirectory(in: storageRoot))
-        self.signingProvider = SigningProviderFactory.makeDefault()
+        self.signingProvider = signingProvider ?? SigningProviderFactory.makeDefault()
         self.ezzkAccountController.configure(
             person: { [weak self] in
                 guard let self else { return EZZKPerson(corporateBodyFullName: "", ico: "") }

@@ -30,22 +30,30 @@ struct EvidenceDashboardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The separator sits on the bar: as a sibling between the bar and the table it had
-            // nothing opaque behind it and drew as a bright line in dark mode.
             summaryHeader
                 .overlay(alignment: .bottom) { Divider() }
 
             if let loadError = settingsStore.evidenceStore.loadError {
                 // Never an empty register over one that could not be read.
                 ContentUnavailableView {
-                    Label("Register konverzií sa nepodarilo načítať", systemImage: "exclamationmark.triangle.fill")
+                    Label {
+                        Text("Register konverzií sa nepodarilo načítať")
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
                 } description: {
                     Text(loadError)
                 }
             } else if records.isEmpty {
-                ContentUnavailableView("Register je prázdny",
-                                       systemImage: "archivebox",
-                                       description: Text("Po dokončení prvej zaručenej konverzie sa tu zobrazí evidenčný záznam."))
+                ContentUnavailableView {
+                    Label {
+                        Text("Register je prázdny")
+                    } icon: {
+                        Image(systemName: "archivebox").chevronSymbol()
+                    }
+                } description: {
+                    Text("Po dokončení prvej zaručenej konverzie sa tu zobrazí evidenčný záznam.")
+                }
             } else if filteredRecords.isEmpty && hasActiveFilter {
                 ContentUnavailableView.search(text: filterText)
             } else {
@@ -107,6 +115,7 @@ struct EvidenceDashboardView: View {
                     }
                     .width(min: 110, ideal: 170)
                 }
+                .scrollContentBackground(.hidden)
                 .onKeyPress(.return) {
                     guard selectedRecordID != nil else { return .ignored }
                     showDetail = true
@@ -117,6 +126,7 @@ struct EvidenceDashboardView: View {
                 }
             }
         }
+        .chevronWorkspace()
         .searchable(text: $filterText, prompt: "Hľadať podľa názvu alebo čísla")
         .toolbar {
             ToolbarItem(placement: .automatic) {
@@ -314,7 +324,6 @@ struct EvidenceDashboardView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .background(.bar)
     }
 
     private func summaryTiles(_ tiles: [EvidenceSummaryTile], compact: Bool) -> some View {
@@ -515,8 +524,8 @@ struct SummaryCard: View {
     var body: some View {
         HStack(spacing: compact ? 6 : 8) {
             Image(systemName: symbol)
-                .font(compact ? .callout : .body)
-                .foregroundStyle(tint.gradient)
+                .font(compact ? .callout : .body.weight(.medium))
+                .foregroundStyle(tint)
             if compact {
                 Text(value)
                     .font(.callout.monospacedDigit().weight(.bold))
@@ -524,9 +533,9 @@ struct SummaryCard: View {
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(value)
-                        .font(.callout.monospacedDigit().weight(.bold))
+                        .font(.headline.monospacedDigit())
                     Text(title)
-                        .font(.caption2)
+                        .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
@@ -534,11 +543,7 @@ struct SummaryCard: View {
         }
         .padding(.horizontal, compact ? 8 : 10)
         .padding(.vertical, 6)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
-        )
+        .inspectorCard(cornerRadius: 9, padding: 0)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title): \(value)")
     }
@@ -583,6 +588,7 @@ struct RecordDetailView: View {
             }
             .padding(22)
             .frame(minWidth: 320, minHeight: 200)
+            .chevronWorkspace()
         }
     }
 
@@ -632,6 +638,7 @@ struct RecordDetailView: View {
         .frame(minWidth: Self.minimumSize.width, idealWidth: Self.idealSize.width, maxWidth: .infinity,
                minHeight: Self.minimumSize.height, idealHeight: scrollsOverview ? Self.idealSize.height : nil,
                maxHeight: .infinity)
+        .chevronWorkspace()
         .confirmationDialog("Naozaj chcete vymazať tento záznam?", isPresented: $showDeleteConfirm) {
             Button("Zmazať záznam", role: .destructive) {
                 if settingsStore.statusChecker.delete(id: record.id) {
@@ -666,8 +673,18 @@ struct RecordDetailView: View {
 
     private func header(_ record: EvidenceRecord) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(record.originalName)
-                .font(.title3.weight(.bold))
+            Label {
+                Text(record.originalName)
+                    .font(.title3.weight(.bold))
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .help(record.originalName)
+            } icon: {
+                Image(systemName: "doc.text")
+                    .font(.title3)
+                    .chevronSymbol()
+            }
+            .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 if let waiting = pendingState(record) {
                     Label(waiting.label, systemImage: waiting.symbol)
@@ -846,15 +863,18 @@ struct RecordDetailView: View {
     }
 
     private func attestationPreview(_ record: EvidenceRecord) -> some View {
-        GroupBox("Záznam o konverzii (XML dáta)") {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Záznam o konverzii (XML dáta)", systemImage: "chevron.left.forwardslash.chevron.right")
+                .labelStyle(ChevronSectionLabelStyle())
             ScrollView {
                 Text(record.attestationXML)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.callout.monospaced())
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
-            .frame(height: 240)
+            .frame(maxHeight: .infinity)
         }
+        .glassCard(padding: 12)
     }
 }
 
@@ -941,27 +961,28 @@ struct StatusTimeline: View {
     let stages: [(label: String, done: Bool, failed: Bool)]
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .top, spacing: 0) {
             ForEach(Array(stages.enumerated()), id: \.offset) { index, stage in
                 if index > 0 {
-                    Rectangle()
+                    Capsule()
                         .fill(stage.done ? Color.accentColor : Color.primary.opacity(0.15))
                         .frame(height: 2)
+                        .padding(.top, 10)
                 }
                 VStack(spacing: 5) {
                     ZStack {
                         Circle()
-                            .fill(stage.done ? Color.accentColor : Color.primary.opacity(0.06))
-                            .strokeBorder(stage.done ? Color.clear : Color.primary.opacity(0.2), lineWidth: 1)
+                            .fill(stage.failed ? Color.red : (stage.done ? Color.accentColor : Color.primary.opacity(0.06)))
+                            .strokeBorder(stage.done || stage.failed ? Color.clear : Color.primary.opacity(0.2), lineWidth: 1)
                             .frame(width: 22, height: 22)
                         Image(systemName: stage.failed ? "xmark" :
                                 (stage.done ? "checkmark" : "circle"))
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(stage.done ? .white : .secondary)
+                            .foregroundStyle(stage.done || stage.failed ? .white : .secondary)
                     }
                     Text(stage.label)
                         .font(.caption2)
-                        .foregroundStyle(stage.done ? .primary : .secondary)
+                        .foregroundStyle(stage.done || stage.failed ? .primary : .secondary)
                         .lineLimit(1)
                         .fixedSize()
                 }

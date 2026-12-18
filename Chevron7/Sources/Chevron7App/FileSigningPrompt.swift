@@ -270,6 +270,7 @@ struct FileSigningPanel: View {
             StickyActionBar { actions }
         }
         .frame(width: panelWidth)
+        .chevronWorkspace()
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -441,7 +442,7 @@ struct FileSigningPanel: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Label("Dokumenty", systemImage: "doc.on.doc")
-                    .labelStyle(SigningSectionLabelStyle())
+                    .labelStyle(ChevronSectionLabelStyle())
                 Spacer()
                 Text("\(rows.count + others.count)")
                     .font(.caption.weight(.semibold).monospacedDigit())
@@ -510,7 +511,7 @@ struct FileSigningPanel: View {
     private var settingsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Nastavenie podpisu", systemImage: "slider.horizontal.3")
-                .labelStyle(SigningSectionLabelStyle())
+                .labelStyle(ChevronSectionLabelStyle())
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
                 settingRow("Certifikát", symbol: "person.text.rectangle") { certificate }
                 if coordinator.needsPIN, coordinator.store?.batchPhase != .ready {

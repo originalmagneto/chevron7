@@ -76,8 +76,8 @@ struct WebSigningFormPreview: View {
     private var enlargedPreview: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(filename)
-                    .font(.headline)
+                Label(filename, systemImage: "doc.text")
+                    .labelStyle(ChevronSectionLabelStyle())
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer()
@@ -85,6 +85,7 @@ struct WebSigningFormPreview: View {
                     .keyboardShortcut(.cancelAction)
             }
             .padding(12)
+            .chevronWorkspace()
             Divider()
             Group {
                 switch preview {

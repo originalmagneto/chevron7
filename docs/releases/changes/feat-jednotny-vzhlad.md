@@ -1,0 +1,1 @@
+- **Podpisovanie, zaručená konverzia, register aj nastavenia majú jednotný vzhľad.** Vo svetlom aj tmavom režime ľahšie rozoznáte jednotlivé časti formulárov. V užších oknách sa názvy polí presunú nad hodnoty a tlačidlá sa zoradia pod seba.

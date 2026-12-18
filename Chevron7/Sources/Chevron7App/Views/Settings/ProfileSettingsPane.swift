@@ -20,7 +20,7 @@ struct ProfileSettingsPane: View {
 
     var body: some View {
         SettingsPaneForm(pane: .profile, pills: SettingsStatus.profile(settingsStore.settings)) {
-            Section("Profily") {
+            Section {
                 if profiles.isEmpty {
                     Text("Pridajte profil s údajmi advokáta. Použije sa v doložke aj v zázname o konverzii.")
                         .foregroundStyle(.secondary)
@@ -29,13 +29,20 @@ struct ProfileSettingsPane: View {
                     profileRow(profile)
                 }
                 HStack(spacing: 8) {
-                    Button { addProfile() } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Pridať profil")
-                    Button {
-                        profileToDelete = editingID
-                    } label: { Image(systemName: "minus") }
+                    Button { addProfile() } label: {
+                        Label("Pridať profil", systemImage: "plus")
+                    }
+                    .help("Pridať profil")
+                    if !profiles.isEmpty {
+                        Button {
+                            profileToDelete = editingID
+                        } label: {
+                            Label("Odstrániť", systemImage: "minus")
+                        }
                         .accessibilityLabel("Odstrániť profil")
+                        .help("Odstrániť profil")
                         .disabled(editingID == nil || profiles.count < 2)
+                    }
                     Spacer()
                     if let editingID, editingID != activeID {
                         Button("Nastaviť ako aktívny") {
@@ -44,10 +51,13 @@ struct ProfileSettingsPane: View {
                     }
                 }
                 .buttonStyle(.borderless)
+            } header: {
+                Label("Profily", systemImage: "person.2")
+                    .labelStyle(ChevronSectionLabelStyle())
             }
 
             if let index = profiles.firstIndex(where: { $0.id == editingID }) {
-                Section("Údaje profilu") {
+                Section {
                     TextField("Meno a priezvisko", text: $settingsStore.settings.profiles[index].fullName,
                               prompt: Text("JUDr. Meno Priezvisko"))
                     TextField("Funkcia", text: $settingsStore.settings.profiles[index].position,
@@ -61,6 +71,9 @@ struct ProfileSettingsPane: View {
                     TextField("Adresa kancelárie", text: $settingsStore.settings.profiles[index].officeAddress,
                               prompt: Text("Ulica, PSČ a mesto"))
                     Toggle("Právnická osoba (kancelária)", isOn: $settingsStore.settings.profiles[index].isLegalEntity)
+                } header: {
+                    Label("Údaje profilu", systemImage: "person.text.rectangle")
+                        .labelStyle(ChevronSectionLabelStyle())
                 }
             }
         }

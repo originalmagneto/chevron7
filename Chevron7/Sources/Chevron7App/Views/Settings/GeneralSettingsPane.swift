@@ -13,8 +13,9 @@ struct GeneralSettingsPane: View {
                 Toggle("Pamätať naposledy otvorené dokumenty", isOn: $settingsStore.settings.retainRecentDocuments)
             } header: {
                 Label("Naposledy otvorené dokumenty", systemImage: "clock.arrow.circlepath")
+                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
-                Text("Uloží najviac osem bezpečných bookmarkov pre rýchly návrat po reštarte. Obsah dokumentov sa do zoznamu neukladá.")
+                Text("Po reštarte môžete znova otvoriť posledných osem dokumentov. V zozname sa ukladajú iba odkazy na súbory.")
             }
 
             Section {
@@ -29,8 +30,9 @@ struct GeneralSettingsPane: View {
                 }
             } header: {
                 Label("Sprievodca", systemImage: "sparkles")
+                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
-                Text("Sprievodca sa sám otvorí len po novej inštalácii. Tu ho spustíte od začiatku kedykoľvek. Nič v ňom sa nezapne bez vášho kliknutia.")
+                Text("Po novej inštalácii sa sprievodca otvorí automaticky. Každé rozšírenie zapnete sami.")
             }
         }
     }

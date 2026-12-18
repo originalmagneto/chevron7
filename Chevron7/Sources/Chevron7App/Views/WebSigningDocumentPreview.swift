@@ -20,7 +20,8 @@ struct WebSigningDocumentPreview: View {
                         .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
                 )
             HStack {
-                Text(document.pageCount == 1 ? "1 strana" : "\(document.pageCount) strán")
+                Label(document.pageCount == 1 ? "1 strana" : "\(document.pageCount) strán", systemImage: "doc.on.doc")
+                    .labelStyle(.titleAndIcon)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()

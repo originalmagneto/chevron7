@@ -243,15 +243,25 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $sidebarHidden.sidebarVisibility) {
             List(selection: $selection) {
-                Section("Kancelária") {
-                    Label(SidebarSection.signing.rawValue, systemImage: SidebarSection.signing.symbol)
-                        .tag(SidebarSection.signing)
-
-                    Label(SidebarSection.zako.rawValue, systemImage: SidebarSection.zako.symbol)
-                        .tag(SidebarSection.zako)
-
-                    Label(SidebarSection.evidence.rawValue, systemImage: SidebarSection.evidence.symbol)
-                        .tag(SidebarSection.evidence)
+                Section {
+                    ForEach(SidebarSection.allCases) { section in
+                        Label {
+                            Text(section.rawValue)
+                                .fontWeight(selection == section ? .semibold : .regular)
+                        } icon: {
+                            ChevronSymbolTile(symbol: section.symbol, size: 22)
+                        }
+                        .tag(section)
+                        .padding(.vertical, 2)
+                    }
+                } header: {
+                    HStack(spacing: 7) {
+                        Chevron7Mark(size: 24)
+                        Text("Kancelária")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(.vertical, 4)
                 }
 
                 if !signedDocumentStore.entries.isEmpty {
@@ -438,7 +448,7 @@ struct RootView: View {
                 // An opaque bar: without it the list scrolled underneath and the
                 // document names ran through the reader status.
                 sidebarBottomBar
-                    .background(.regularMaterial)
+                    .chevronWorkspace()
             }
             .task(id: settingsStore.settings.webSigningRetentionDays) {
                 signedDocumentStore.purgeBrowserCopies(olderThanDays: settingsStore.settings.webSigningRetentionDays)
@@ -589,6 +599,7 @@ struct RootView: View {
         } icon: {
             Image(systemName: systemImage)
                 .frame(width: SidebarMetrics.iconWidth)
+                .chevronSymbol()
         }
         .font(.callout)
         .frame(maxWidth: .infinity, alignment: .leading)

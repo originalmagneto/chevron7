@@ -51,16 +51,19 @@ final class E2EScreenSnapshotTests: XCTestCase {
                                      exampleBank: ExampleBank(directory: makeTemporaryDirectory("e2e-snapshot-bank")))
         store.direction = .electronicToElectronic
 
-        render(ZakoFlowView(store: store), named: "1-intake", to: outputDirectory)
+        try render(ZakoFlowView(store: store), named: "1-intake", to: outputDirectory)
 
         await store.loadElectronicOriginal(at: source)
         store.isVerifying = true
-        render(ZakoFlowView(store: store), named: "2a-verification-running", to: outputDirectory)
+        try render(ZakoFlowView(store: store), named: "2a-verification-running", to: outputDirectory)
         store.isVerifying = false
-        render(ZakoFlowView(store: store), named: "2b-verification", to: outputDirectory)
+        try render(ZakoFlowView(store: store), named: "2b-verification", to: outputDirectory)
+        // The separate PDFKit layer is not composited by an offscreen hosting view.
+        try render(ZakoVerificationInspector(store: store),
+                   named: "inspector-document", to: outputDirectory, size: NSSize(width: 460, height: 900))
 
         store.step = .attestation
-        render(ZakoFlowView(store: store), named: "3-dolozka", to: outputDirectory)
+        try render(ZakoFlowView(store: store), named: "3-dolozka", to: outputDirectory)
 
         store.attestation.originalDocumentTypeLabel = "Zmluva"
         store.identities = [SigningIdentityInfo(id: "card", label: "Mgr. Ján Advokát (OPRÁVNENIE 1042)",
@@ -70,7 +73,7 @@ final class E2EScreenSnapshotTests: XCTestCase {
         store.lastError = E2EFormIssue.from(FormSchemaValidator.Failure.invalid(
             details: "riadok 1: element UsedDevice: Schemas validity error : Element '{urn:x}UsedDevice': [facet 'minLength'] The value has a length of '0'")).advice
         store.step = .authorize
-        render(ZakoFlowView(store: store), named: "4-autorizacia", to: outputDirectory)
+        try render(ZakoFlowView(store: store), named: "4-autorizacia", to: outputDirectory)
     }
 
     /// The verification screen of a container with three files: names, formats, pages, the
@@ -136,23 +139,19 @@ final class E2EScreenSnapshotTests: XCTestCase {
         XCTAssertNil(store.verificationError)
         XCTAssertEqual(store.electronicOriginal?.files.count, 3)
         store.attestation.originalDocumentTypeLabels[scan.name] = "Iný dokument"
-        render(ZakoFlowView(store: store), named: "2c-verification-multi-file", to: outputDirectory)
-        render(ZakoFlowView(store: store), named: "2d-verification-multi-file-tall", to: outputDirectory,
+        try render(ZakoFlowView(store: store), named: "2c-verification-multi-file", to: outputDirectory)
+        // The separate PDFKit layer is not composited by an offscreen hosting view.
+        try render(ZakoVerificationInspector(store: store),
+                   named: "inspector-attachments", to: outputDirectory, size: NSSize(width: 460, height: 900))
+        try render(ZakoFlowView(store: store), named: "2d-verification-multi-file-tall", to: outputDirectory,
                size: NSSize(width: 1100, height: 1500))
     }
 
     private func render<V: View>(_ view: V, named name: String, to directory: URL,
-                                 size: NSSize = NSSize(width: 1100, height: 720)) {
-        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
-        host.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-        host.layoutSubtreeIfNeeded()
-        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        try? bitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("\(name).png"))
+                                 size: NSSize = NSSize(width: 1100, height: 720)) throws {
+        for dark in [false, true] {
+            try captureAppScreen(view, named: name, dark: dark, size: size, in: directory)
+        }
     }
 }
 

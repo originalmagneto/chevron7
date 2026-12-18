@@ -67,16 +67,23 @@ enum EZZKEnvironmentBadgeModel {
 struct EZZKEnvironmentBadge: View {
     let mode: AppSettings.EZZKMode?
     var form: EZZKEnvironmentBadgeModel.Form = .list
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         if let mode, let text = EZZKEnvironmentBadgeModel.text(for: mode, form: form) {
             let tint = Self.color(for: EZZKEnvironmentBadgeModel.tone(for: mode))
             Text(text)
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(tint)
+                .foregroundStyle(contrast == .increased ? Color.primary : tint)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(tint.opacity(0.15), in: Capsule())
+                .background(tint.opacity(0.12), in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(tint.opacity(contrast == .increased ? 0.8 : 0.28),
+                                      lineWidth: contrast == .increased ? 1 : 0.5)
+                        .allowsHitTesting(false)
+                }
                 .lineLimit(1)
                 .fixedSize()
                 .help(EZZKEnvironmentBadgeModel.help(for: mode))

@@ -22,6 +22,7 @@ struct ZakoCardPromptSheet: View {
         }
         .padding(24)
         .frame(width: 420)
+        .chevronWorkspace()
     }
 
     private var purpose: String {
@@ -33,7 +34,7 @@ struct ZakoCardPromptSheet: View {
     private var checkingCard: some View {
         Group {
             Label("Kontrolujem kartu…", systemImage: "creditcard.and.123")
-                .font(.headline)
+                .labelStyle(ChevronSectionLabelStyle())
             Text("Zisťujem, aká karta je v čítačke. \(purpose)")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -54,7 +55,7 @@ struct ZakoCardPromptSheet: View {
     private var insertCard: some View {
         Group {
             Label("Vložte kartu s mandátnym certifikátom", systemImage: "creditcard.and.123")
-                .font(.headline)
+                .labelStyle(ChevronSectionLabelStyle())
             Text("Vložte advokátsky preukaz SAK s mandátnym certifikátom (MQC) do čítačky. \(purpose)")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -76,7 +77,7 @@ struct ZakoCardPromptSheet: View {
     private var enterPIN: some View {
         Group {
             Label("PIN karty", systemImage: "key.horizontal")
-                .font(.headline)
+                .labelStyle(ChevronSectionLabelStyle())
             Text("Zadajte PIN podpisového certifikátu. \(purpose) PIN si aplikácia pamätá len do ukončenia a zabudne ho, keď kartu vyberiete.")
                 .font(.callout)
                 .foregroundStyle(.secondary)

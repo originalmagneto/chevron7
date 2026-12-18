@@ -46,6 +46,7 @@ struct WebSigningSheet: View {
             actions
         }
         .frame(minWidth: 860, idealWidth: 920, maxWidth: 1100)
+        .chevronWorkspace()
         .onChange(of: coordinator.pinFocusRequest) {
             pinFocused = true
         }
@@ -126,12 +127,7 @@ struct WebSigningSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 } else {
-                    Image(systemName: documentSymbol(pending))
-                        .font(.title3)
-                        .foregroundStyle(.tint)
-                        .frame(width: 40, height: 40)
-                        .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .accessibilityHidden(true)
+                    ChevronSymbolTile(symbol: documentSymbol(pending), size: 40)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -239,7 +235,7 @@ struct WebSigningSheet: View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: "clock.badge.checkmark")
                 .font(.title3)
-                .foregroundStyle(.secondary)
+                .chevronSymbol()
                 .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -273,7 +269,7 @@ struct WebSigningSheet: View {
         HStack(spacing: 12) {
             Image(systemName: "iphone.gen3.radiowaves.left.and.right")
                 .font(.title3)
-                .foregroundStyle(.tint)
+                .chevronSymbol()
                 .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -298,12 +294,7 @@ struct WebSigningSheet: View {
                     .disabled(coordinator.isWorking)
             }
         }
-        .padding(12)
-        .background(.tint.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(0.18), lineWidth: 0.5)
-        )
+        .inspectorCard(padding: 12)
     }
 
     private func confirmViaMobile(_ method: MobileSigningMethod) {
@@ -331,7 +322,7 @@ struct WebSigningSheet: View {
             HStack(spacing: 12) {
                 Image(systemName: "creditcard")
                     .font(.title3)
-                    .foregroundStyle(.secondary)
+                    .chevronSymbol()
                     .frame(width: 28)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {

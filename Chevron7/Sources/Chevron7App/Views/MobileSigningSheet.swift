@@ -10,8 +10,8 @@ struct MobileSigningSheet: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Text("Podpísať mobilom")
-                .font(.title2.weight(.semibold))
+            Label("Podpísať mobilom", systemImage: "iphone")
+                .labelStyle(ChevronSectionLabelStyle(font: .title2.weight(.semibold)))
 
             qrArea
                 .frame(width: 260, height: 260)
@@ -22,6 +22,8 @@ struct MobileSigningSheet: View {
                 .frame(maxWidth: 320)
 
             statusRow
+                .multilineTextAlignment(.center)
+                .inspectorCard(padding: 10)
 
             Button("Zrušiť", role: .cancel, action: onCancel)
                 .keyboardShortcut(.cancelAction)
@@ -29,6 +31,7 @@ struct MobileSigningSheet: View {
         }
         .padding(28)
         .frame(width: 400)
+        .chevronWorkspace()
     }
 
     @ViewBuilder

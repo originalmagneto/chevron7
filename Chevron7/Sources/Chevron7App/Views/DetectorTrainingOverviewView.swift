@@ -27,8 +27,11 @@ struct DetectorTrainingOverviewView: View {
                 Text(overview.headline)
                     .font(.title3.weight(.semibold))
             } icon: {
-                Image(systemName: overview.readiness == .ready ? "checkmark.circle.fill" : "hourglass")
-                    .foregroundStyle(overview.readiness == .ready ? Color.green : Color.secondary)
+                if overview.readiness == .ready {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Image(systemName: "hourglass").chevronSymbol()
+                }
             }
             Text(overview.requirement)
                 .font(.callout)
@@ -68,11 +71,8 @@ struct DetectorTrainingOverviewView: View {
 
     private var kindsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Label("Druhy prvkov", systemImage: "square.grid.2x2")
-                    .font(.headline)
-                Spacer()
-            }
+            Label("Druhy prvkov", systemImage: "square.grid.2x2")
+                .labelStyle(ChevronSectionLabelStyle())
             Text(overview.kindsExplanation)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -129,11 +129,14 @@ struct DetectorTrainingOverviewView: View {
 
     private var secondaryNotes: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Iba na tomto Macu: detektor sa učí z vašich skontrolovaných strán, nič nikam neposiela a nové návrhy bude stále potvrdzovať človek.",
-                  systemImage: "lock.shield")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Label {
+                Text("Iba na tomto Macu: detektor sa učí z vašich skontrolovaných strán, nič nikam neposiela a nové návrhy bude stále potvrdzovať človek.")
+                    .foregroundStyle(.secondary)
+            } icon: {
+                Image(systemName: "lock.shield").chevronSymbol()
+            }
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
             DisclosureGroup(isExpanded: $importExpanded) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Dovezený detektor pochádza z cudzieho Macu a vašim dokumentom môže škodiť. Overím ho preto na vašich skontrolovaných stranách a aktivujem ho, len keď prejde rovnakou bránou ako vlastné trénovanie. Prenáša sa iba model, nikdy vaše skeny.")
@@ -146,7 +149,7 @@ struct DetectorTrainingOverviewView: View {
                 .padding(.top, 4)
             } label: {
                 Text("Detektor z iného Macu")
-                    .font(.callout)
+                    .font(.callout.weight(.medium))
             }
         }
         .padding(.horizontal, 4)

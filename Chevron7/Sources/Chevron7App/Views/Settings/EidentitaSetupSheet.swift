@@ -17,6 +17,7 @@ enum EidentitaKey {
 /// The portal-side eIdentita setup, kept out of the pane so the pane shows only status.
 struct EidentitaSetupSheet: View {
     @Bindable var settingsStore: AppSettingsStore
+    @Environment(\.settingsReadDeviceStatus) private var readDeviceStatus
     let onClose: () -> Void
     @State private var keyStored = false
     @State private var publicPEM = ""
@@ -35,76 +36,52 @@ struct EidentitaSetupSheet: View {
     ]
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section {
-                    HStack(spacing: 12) {
-                        SettingsIcon(symbol: "person.badge.key.fill", tint: .orange, size: 40)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Nastaviť eIdentitu").font(.title3.weight(.semibold))
-                            Text("Podpis cez portál Autogram: QR kód z portálu naskenujete aplikáciou eIDENTITA.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                Section("Postup") {
-                    ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
-                        Label {
-                            Text(step).fixedSize(horizontal: false, vertical: true)
-                        } icon: {
-                            Image(systemName: "\(index + 1).circle.fill").foregroundStyle(.orange)
-                        }
-                    }
-                }
-                Section("Portál") {
-                    TextField("Portál", text: $settingsStore.settings.agpBaseURL,
-                              prompt: Text(AGPClient.defaultBaseURL.absoluteString))
-                    TextField("ID organizácie", text: $settingsStore.settings.agpUserID,
-                              prompt: Text("číslo „sub“ z Nastavení na portáli"))
-                }
-                Section {
-                    HStack {
-                        Button(keyStored ? "Vygenerovať nový kľúč" : "Vygenerovať kľúč") { generateKey() }
-                        Button("Overiť") { verify() }
-                            .disabled(!keyStored)
-                        Spacer()
-                        if busy { ProgressView().controlSize(.small) }
-                        if verified {
-                            Label("Overené", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
-                        }
-                    }
-                    .disabled(busy)
-                    if !publicPEM.isEmpty {
-                        Text(publicPEM)
-                            .font(.caption.monospaced())
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(publicPEM, forType: .string)
-                        } label: {
-                            Label("Skopírovať verejný kľúč", systemImage: "doc.on.doc")
-                        }
-                    }
-                    if let error { InlineError(message: error) }
-                } header: {
-                    Text("Kľúč")
-                } footer: {
-                    Text("Súkromný kľúč žije iba v Keychaine tohto Macu. Token sa razí nanovo pre každý request a platí pár minút.")
-                }
+        SettingsGuide(title: "Nastaviť eIdentitu",
+                      subtitle: "QR kód z portálu Autogram naskenujete v aplikácii eIDENTITA.",
+                      symbol: "person.badge.key.fill", steps: Self.steps, onClose: onClose) {
+            Section {
+                TextField("Portál", text: $settingsStore.settings.agpBaseURL,
+                          prompt: Text(AGPClient.defaultBaseURL.absoluteString))
+                TextField("ID organizácie", text: $settingsStore.settings.agpUserID,
+                          prompt: Text("číslo „sub“ z Nastavení na portáli"))
+            } header: {
+                Label("Portál", systemImage: "globe")
+                    .labelStyle(ChevronSectionLabelStyle())
             }
-            .formStyle(.grouped)
-            HStack {
-                Spacer()
-                Button("Hotovo") { onClose() }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.glassProminent)
+            Section {
+                HStack {
+                    Button(keyStored ? "Vygenerovať nový kľúč" : "Vygenerovať kľúč") { generateKey() }
+                    Button("Overiť") { verify() }
+                        .disabled(!keyStored)
+                    Spacer()
+                    if busy { ProgressView().controlSize(.small) }
+                    if verified {
+                        Label("Overené", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                    }
+                }
+                .disabled(busy)
+                if !publicPEM.isEmpty {
+                    Text(publicPEM)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(publicPEM, forType: .string)
+                    } label: {
+                        Label("Skopírovať verejný kľúč", systemImage: "doc.on.doc")
+                    }
+                }
+                if let error { InlineError(message: error) }
+            } header: {
+                Label("Kľúč", systemImage: "key")
+                    .labelStyle(ChevronSectionLabelStyle())
+            } footer: {
+                Text("Súkromný kľúč zostáva v Kľúčenke tohto Macu. Pre každú požiadavku sa vytvorí nový token s platnosťou niekoľko minút.")
             }
-            .padding()
         }
         .frame(width: 560, height: 620)
-        .onAppear { loadKey() }
+        .onAppear { if readDeviceStatus { loadKey() } }
     }
 
     private func loadKey() {

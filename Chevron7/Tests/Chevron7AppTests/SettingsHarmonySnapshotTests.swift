@@ -1,0 +1,48 @@
+// SPDX-FileCopyrightText: 2026 Marián Čuprík
+// SPDX-License-Identifier: EUPL-1.2
+
+import AppKit
+import Chevron7Kit
+import SwiftUI
+import XCTest
+@testable import Chevron7App
+
+/// Render actual settings content without AppStorage or on-device status probes.
+/// cacheDisplay cannot composite the native sidebar's vibrancy, so capture the
+/// remaining column at both window widths, excluding the 220-point sidebar.
+@MainActor
+final class SettingsHarmonySnapshotTests: XCTestCase {
+    func testRenderSettings() throws {
+        guard let path = ProcessInfo.processInfo.environment["CHEVRON7_SNAPSHOT_DIR"] else {
+            throw XCTSkip("Set CHEVRON7_SNAPSHOT_DIR to render Settings.")
+        }
+        let output = URL(fileURLWithPath: path).appendingPathComponent("settings", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let store = makeSettingsStore()
+        store.settings.aiMode = .builtInOnDevice
+        for dark in [false, true] {
+            for pane in SettingsPane.allCases {
+                for advanced in [false, true] {
+                    let screen = SettingsDetail(pane: pane, settingsStore: store, showAdvanced: advanced)
+                        .environment(store.ezzkAccountController)
+                    let size = advanced ? NSSize(width: 540, height: 560) : NSSize(width: 680, height: 640)
+                    try captureAppScreen(screen, named: "\(pane.rawValue)-\(Int(size.width))", dark: dark, size: size, in: output)
+                }
+            }
+            let populated = makeSettingsStore()
+            let profile = AdvocateProfile(fullName: "Mgr. Ján Testovací", officeName: "Skúšobná kancelária")
+            populated.settings.profiles = [profile]
+            populated.settings.activeProfileID = profile.id
+            try captureAppScreen(ProfileSettingsPane(settingsStore: populated), named: "profile-filled", dark: dark,
+                        size: NSSize(width: 540, height: 560), in: output)
+            try captureAppScreen(FinderGuideSheet(onClose: {}), named: "finder-guide", dark: dark,
+                        size: NSSize(width: 520, height: 460), in: output)
+            try captureAppScreen(ChromeGuideSheet(onClose: {}), named: "chrome-guide", dark: dark,
+                        size: NSSize(width: 560, height: 620), in: output)
+            try captureAppScreen(EidentitaSetupSheet(settingsStore: store, onClose: {}), named: "identity-setup", dark: dark,
+                        size: NSSize(width: 560, height: 620), in: output)
+            try captureAppScreen(QualifiedValidationServiceSheet(onAdd: { _ in }), named: "validation-service", dark: dark,
+                        size: NSSize(width: 460, height: 332), in: output)
+        }
+    }
+}

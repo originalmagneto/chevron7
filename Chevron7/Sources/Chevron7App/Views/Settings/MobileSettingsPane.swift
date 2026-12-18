@@ -6,6 +6,7 @@ import SwiftUI
 
 struct MobileSettingsPane: View {
     @Bindable var settingsStore: AppSettingsStore
+    @Environment(\.settingsReadDeviceStatus) private var readDeviceStatus
     let showAdvanced: Bool
     @State private var keyStored = false
     @State private var showSetup = false
@@ -22,6 +23,7 @@ struct MobileSettingsPane: View {
                        isOn: $settingsStore.settings.mobileSigningEnabled)
             } header: {
                 Label("Autogram v mobile", systemImage: "iphone.gen3.radiowaves.left.and.right")
+                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
                 Text("Dokument sa zašifruje kľúčom, ktorý pozná len tento Mac, nahrá sa na server Slovensko.Digital a po naskenovaní QR kódu ho podpíšete v aplikácii Autogram v mobile. Server dokument zmaže do 24 hodín.")
             }
@@ -37,6 +39,7 @@ struct MobileSettingsPane: View {
                 }
             } header: {
                 Label("eIdentita (štátna aplikácia)", systemImage: "person.badge.key")
+                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
                 Text("Dokument sa nahrá do vášho balíka na portáli Autogram, QR kód naskenujete aplikáciou eIDENTITA a podpísaný dokument sa stiahne späť.")
             }
@@ -70,8 +73,10 @@ struct MobileSettingsPane: View {
                 }
             }
         }
-        .onAppear { keyStored = EidentitaKey.isStored() }
-        .sheet(isPresented: $showSetup, onDismiss: { keyStored = EidentitaKey.isStored() }) {
+        .onAppear { if readDeviceStatus { keyStored = EidentitaKey.isStored() } }
+        .sheet(isPresented: $showSetup, onDismiss: {
+            if readDeviceStatus { keyStored = EidentitaKey.isStored() }
+        }) {
             EidentitaSetupSheet(settingsStore: settingsStore) { showSetup = false }
         }
     }

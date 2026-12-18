@@ -27,7 +27,8 @@ struct PhysicalSecurityElementSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Prvok skontrolovaný na origináli").font(.title2.bold())
+            Label("Prvok skontrolovaný na origináli", systemImage: "doc.text.magnifyingglass")
+                .labelStyle(ChevronSectionLabelStyle(font: .title2.weight(.semibold)))
             Text("Zaznamenajte fyzickú kontrolu prvku na strane \(store.previewPageIndex + 1). Rámček v skene sa nevytvorí.")
                 .foregroundStyle(.secondary)
             Menu { SecurityElementKindOptions { kind = $0 } } label: {
@@ -58,6 +59,7 @@ struct PhysicalSecurityElementSheet: View {
         }
         .textFieldStyle(.roundedBorder)
         .padding(24).frame(width: 500)
+        .chevronWorkspace()
     }
 }
 
@@ -78,7 +80,7 @@ struct PhysicalSecurityElementInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Skontrolované na origináli", systemImage: "doc.text.magnifyingglass")
-                .font(.caption.weight(.semibold))
+                .labelStyle(ChevronSectionLabelStyle(font: .callout.weight(.semibold)))
             Picker("Umiestnenie na origináli", selection: Binding(
                 get: { ZakoCodelists.locationItem(code: element.originalLocation)?.code ?? "" },
                 set: { store.updatePhysicalElement(id: element.id, location: $0,

@@ -52,7 +52,8 @@ struct SignatureRowView: View {
             if model.isNew {
                 Text("nový").font(.caption2.weight(.semibold))
                     .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(Color.accentColor.opacity(0.15), in: Capsule())
+                    .chevronSymbol()
+                    .background(Color.primary.opacity(0.075), in: Capsule())
             }
             ForEach(model.badges, id: \.self) { badge in
                 Text(badge).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)

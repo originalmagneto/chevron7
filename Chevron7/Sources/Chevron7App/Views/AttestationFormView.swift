@@ -101,7 +101,7 @@ struct AttestationFormView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Label("Osvedčovacia doložka zaručenej konverzie", systemImage: "building.columns.fill")
-                    .font(.headline)
+                    .labelStyle(ChevronSectionLabelStyle())
 
                 Spacer()
 
@@ -146,7 +146,7 @@ struct AttestationFormView: View {
                 errorCard
             }
 
-            section("Pôvodný listinný dokument", symbol: "doc.text") {
+            ZakoSection(title: "Pôvodný listinný dokument", symbol: "doc.text") {
                 LabeledRow(label: "Názov dokumentu") {
                     TextField("Napr. Plná moc / Kúpna zmluva", text: $store.attestation.originalDocumentName)
                         .textFieldStyle(.roundedBorder)
@@ -201,7 +201,7 @@ struct AttestationFormView: View {
                 .toggleStyle(.switch)
             inlineError(.originNotConfirmed)
 
-            section("Novovzniknutý elektronický dokument", symbol: "doc.badge.gearshape") {
+            ZakoSection(title: "Novovzniknutý elektronický dokument", symbol: "doc.badge.gearshape") {
                 LabeledRow(label: "Názov výstupu (PDF/A)") {
                     TextField("Názov výstupného súboru", text: $store.attestation.newDocumentName)
                         .textFieldStyle(.roundedBorder)
@@ -209,7 +209,7 @@ struct AttestationFormView: View {
             }
             inlineError(.missingNewDocumentName)
 
-            section("Osoba vykonávajúca konverziu", symbol: "person.crop.circle.badge.checkmark") {
+            ZakoSection(title: "Osoba vykonávajúca konverziu", symbol: "person.crop.circle.badge.checkmark") {
                 LabeledRow(label: "Meno a priezvisko") {
                     TextField("JUDr. Meno Priezvisko", text: $store.attestation.performingPerson.fullName)
                         .textFieldStyle(.roundedBorder)
@@ -233,7 +233,7 @@ struct AttestationFormView: View {
             inlineError(.missingPerformingPerson)
             inlineError(.missingRegistrationNumber)
 
-            section("Evidencia záznamov o konverzii (CEZZK)", symbol: "number.square") {
+            ZakoSection(title: "Evidencia záznamov o konverzii (CEZZK)", symbol: "number.square") {
                 LabeledRow(label: "Evidenčné číslo z EZZK") {
                     HStack(spacing: 10) {
                         if let number = store.attestation.evidenceNumber, !number.isEmpty {
@@ -311,7 +311,7 @@ struct AttestationFormView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("Živý náhľad doložky", systemImage: "doc.plaintext")
-                    .font(.subheadline.weight(.semibold))
+                    .labelStyle(ChevronSectionLabelStyle())
                 Spacer()
                 Text("§ 35-39 Zz")
                     .font(.caption2.monospaced())
@@ -369,7 +369,7 @@ struct AttestationFormView: View {
             }
         }
         .padding(16)
-        .background(.regularMaterial)
+        .chevronWorkspace()
         .overlay(alignment: .leading) {
             Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1)
         }
@@ -459,31 +459,29 @@ struct AttestationFormView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
-
-    private func section<Content: View>(_ title: String, symbol: String,
-                                        @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-            VStack(spacing: 8) { content() }
-                .glassCard(padding: 14)
-        }
-    }
 }
 
 struct LabeledRow<Value: View>: View {
     let label: String
     @ViewBuilder var value: Value
 
+    @State private var stacked = true
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 190, idealWidth: 230, alignment: .leading)
+        // Keep the same field and keyboard focus when the live preview appears.
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        layout {
+            if !stacked || !label.isEmpty {
+                Text(label)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: stacked ? nil : 190, idealWidth: stacked ? nil : 230, alignment: .leading)
+            }
             value
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 460 } action: { stacked = $0 }
     }
 }

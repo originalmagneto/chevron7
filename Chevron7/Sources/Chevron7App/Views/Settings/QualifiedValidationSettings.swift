@@ -74,15 +74,22 @@ struct QualifiedValidationServiceSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Form {
-                TextField("Názov", text: $name, prompt: Text("napr. Validácia Disig"))
-                TextField("Poskytovateľ", text: $provider, prompt: Text("napr. Disig, a.s."))
-                TextField("Adresa portálu (nepovinné)", text: $portal, prompt: Text("https://"))
-                if portalIsInvalid {
-                    Text("Zadajte adresu začínajúcu https://").font(.caption).foregroundStyle(.red)
+                Section {
+                    SettingsHeader(title: "Pridať službu validácie",
+                                   subtitle: "Údaje poskytovateľa na overovanie podpisov pri konverzii.",
+                                   symbol: "checkmark.seal")
+                }
+                Section {
+                    TextField("Názov", text: $name, prompt: Text("napr. Validácia Disig"))
+                    TextField("Poskytovateľ", text: $provider, prompt: Text("napr. Disig, a.s."))
+                    TextField("Adresa portálu (nepovinné)", text: $portal, prompt: Text("https://"))
+                    if portalIsInvalid {
+                        Text("Zadajte adresu začínajúcu https://").font(.caption).foregroundStyle(.red)
+                    }
                 }
             }
-            .formStyle(.grouped)
-            HStack {
+            .settingsForm()
+            StickyActionBar {
                 Spacer()
                 Button("Zrušiť", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
@@ -96,8 +103,8 @@ struct QualifiedValidationServiceSheet: View {
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty
                           || provider.trimmingCharacters(in: .whitespaces).isEmpty || portalIsInvalid)
             }
-            .padding()
         }
-        .frame(width: 420)
+        .chevronWorkspace()
+        .frame(width: 460, height: 332)
     }
 }

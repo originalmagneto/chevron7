@@ -7,6 +7,7 @@ import SwiftUI
 
 struct BrowserFinderSettingsPane: View {
     @Bindable var settingsStore: AppSettingsStore
+    @Environment(\.settingsReadDeviceStatus) private var readDeviceStatus
     let showAdvanced: Bool
     @State private var agentStatus: WebBridgeAgentService.Status = .notRegistered
     @State private var quickAction: QuickActionVisibility = .notInstalled
@@ -48,6 +49,7 @@ struct BrowserFinderSettingsPane: View {
                 Toggle("Ukladať podpísané dokumenty aj lokálne", isOn: $settingsStore.settings.webSigningSavesLocally)
             } header: {
                 Label("Safari", systemImage: "safari")
+                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
                 Text("Podpis z prehliadača sa vracia stránke. Bez lokálnej kópie po ňom na Macu nezostane súbor, ktorý by sa dal neskôr overiť.")
             }
@@ -88,6 +90,7 @@ struct BrowserFinderSettingsPane: View {
                 }
             } header: {
                 Label("Finder", systemImage: "folder")
+                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
                 Text("Podpíše označené PDF kartou priamo z Findera, bez hlavného okna: malé okno ukáže súbory a vaše nastavenia podpisu a podpíše ich až po vašom potvrdení. Podpisy overíte cez Služby ▸ Overiť podpisy v Chevron7. Medzerník na kontajneri ukáže jeho súbory a podpisy bez overenia.")
             }
@@ -134,16 +137,19 @@ struct BrowserFinderSettingsPane: View {
             }
         }
         .task {
+            guard readDeviceStatus else { return }
             refreshContainerHandler()
             await refreshExtensionStatus()
         }
         // Back from Safari's settings: the person may have switched the extension on.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard readDeviceStatus else { return }
             refreshContainerHandler()
             chromium = ChromiumIntegration.currentSummary()
             Task { await refreshExtensionStatus() }
         }
         .onAppear {
+            guard readDeviceStatus else { return }
             copyMonitor.refresh()
             agentStatus = WebBridgeAgentService.currentStatus()
             quickAction = FinderQuickActionService.currentVisibility()
@@ -202,6 +208,7 @@ struct BrowserFinderSettingsPane: View {
             }
         } header: {
             Label("Chrome a ďalšie prehliadače", systemImage: "globe")
+                .labelStyle(ChevronSectionLabelStyle())
         } footer: {
             Text(ChromiumIntegration.storeURL == nil
                  ? "Prepojenie je malý súbor v priečinku prehliadača, cez ktorý sa rozšírenie spojí s Chevron7. Zapíše sa až po kliknutí a hostiteľa Chevron7 spustí iba podpísaný Chrome, Edge, Brave, Arc alebo Vivaldi. Rozšírenie zatiaľ nie je v Internetovom obchode Chrome: pridáte ho raz sami v režime pre vývojárov."
@@ -236,6 +243,7 @@ struct BrowserFinderSettingsPane: View {
             }
         } header: {
             Label("Ďalšie kópie Chevron7", systemImage: "square.on.square")
+                .labelStyle(ChevronSectionLabelStyle())
         } footer: {
             Text("Každá kópia pridáva do Safari vlastné rozšírenie Chevron7 a portál môže použiť rozšírenie zo staršej kópie. Podpis potom zlyhá s chybou „-200: Chevron7 nie je dostupný“. Ponechajte iba kópiu, ktorá je spustená teraz (\(DuplicateAppCopies.runningDescription)).")
         }
@@ -408,30 +416,13 @@ struct FinderGuideSheet: View {
     ]
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section("Aktivácia vo Findere") {
-                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                        Label {
-                            Text(step).fixedSize(horizontal: false, vertical: true)
-                        } icon: {
-                            Image(systemName: "\(index + 1).circle.fill").foregroundStyle(.teal)
-                        }
-                    }
-                }
-                Section {
-                    Text("Ak položka nie je ani v Customize…, ukončite a znova spustite Chevron7, v Rozšírených kliknite na Obnoviť služby macOS a reštartujte Finder. Workflow prijíma iba PDF súbory, nie ASiC-E kontajnery. PIN sa nikdy neukladá.")
-                        .foregroundStyle(.secondary)
-                }
+        SettingsGuide(title: "Aktivácia vo Findere",
+                      subtitle: "Ako pridať podpisovanie PDF medzi rýchle akcie.",
+                      symbol: "folder", steps: steps, onClose: onClose) {
+            Section {
+                Text("Ak položka nie je ani v Customize…, ukončite a znova spustite Chevron7, v Rozšírených kliknite na Obnoviť služby macOS a reštartujte Finder. Workflow prijíma iba PDF súbory, nie ASiC-E kontajnery. PIN sa nikdy neukladá.")
+                    .foregroundStyle(.secondary)
             }
-            .formStyle(.grouped)
-            HStack {
-                Spacer()
-                Button("Hotovo") { onClose() }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.glassProminent)
-            }
-            .padding()
         }
         .frame(width: 520, height: 460)
     }
@@ -452,57 +443,48 @@ struct ChromeGuideSheet: View {
     ]
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section("Pridanie rozšírenia") {
-                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                        Label {
-                            Text(step).fixedSize(horizontal: false, vertical: true)
-                        } icon: {
-                            Image(systemName: "\(index + 1).circle.fill").foregroundStyle(.teal)
+        SettingsGuide(title: "Pridanie rozšírenia",
+                      subtitle: "Ručná inštalácia pre Chrome, Edge, Brave, Arc a Vivaldi.",
+                      symbol: "globe", steps: steps, onClose: onClose) {
+            Section {
+                if ChromiumIntegration.hasExtension {
+                    HStack {
+                        Button("Ukázať vo Finderi") { ChromiumIntegration.revealExtension() }
+                        Button(copied ? "Cesta skopírovaná" : "Kopírovať cestu") {
+                            guard let folder = ChromiumIntegration.extensionFolder else { return }
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(folder.path, forType: .string)
+                            copied = true
                         }
                     }
-                    if ChromiumIntegration.hasExtension {
-                        HStack {
-                            Button("Ukázať vo Finderi") { ChromiumIntegration.revealExtension() }
-                            Button(copied ? "Cesta skopírovaná" : "Kopírovať cestu") {
-                                guard let folder = ChromiumIntegration.extensionFolder else { return }
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(folder.path, forType: .string)
-                                copied = true
-                            }
-                        }
-                    } else {
-                        Text("Táto zostava Chevron7 rozšírenie neobsahuje.").foregroundStyle(.secondary)
-                    }
-                }
-                if ChromiumIntegration.storeURL != nil {
-                    Section("Z obchodu") {
-                        Text("Jednoduchšie je pridať Chevron7 z Internetového obchodu Chrome. Režim pre vývojárov potom netreba a rozšírenie sa aktualizuje samo.")
-                            .foregroundStyle(.secondary)
-                        Button("Pridať do Chrome") { storeMessage = ChromiumIntegration.addFromStore() }
-                        if let storeMessage {
-                            Text(storeMessage).font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                Section("Čo uvidíte v prehliadači") {
-                    Text("Rozšírenie funguje, len kým je Režim pre vývojárov zapnutý. Keď ho vypnete, prehliadač rozšírenie vypne. Na stránke rozšírení potom zostanú tlačidlá pre vývojárov a pri Chevron7 odkaz Skontrolovať zobrazenia. Niektoré prehliadače, napríklad Edge, môžu pri spustení upozorniť na rozšírenia v režime pre vývojárov.")
-                        .foregroundStyle(.secondary)
-                    Text("Rozšírenie je súčasťou aplikácie, nová verzia teda príde s aktualizáciou Chevron7. Aby ju prehliadač použil, kliknite po aktualizácii na stránke rozšírení pri Chevron7 na ikonu obnovenia (šípka v kruhu). Ak Chevron7 presuniete, kliknite na Obnoviť prepojenie a rozšírenie pridajte znova.")
-                        .foregroundStyle(.secondary)
-                    Text("Rozšírenie z obchodu aj ručne pridané majú rovnaké označenie a prehliadač drží len jedno. Ak ste Chevron7 pridali ručne, pred pridaním z obchodu ho na stránke rozšírení odstráňte.")
-                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Táto zostava Chevron7 rozšírenie neobsahuje.").foregroundStyle(.secondary)
                 }
             }
-            .formStyle(.grouped)
-            HStack {
-                Spacer()
-                Button("Hotovo") { onClose() }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.glassProminent)
+            if ChromiumIntegration.storeURL != nil {
+                Section {
+                    Text("Jednoduchšie je pridať Chevron7 z Internetového obchodu Chrome. Režim pre vývojárov potom netreba a rozšírenie sa aktualizuje samo.")
+                        .foregroundStyle(.secondary)
+                    Button("Pridať do Chrome") { storeMessage = ChromiumIntegration.addFromStore() }
+                    if let storeMessage {
+                        Text(storeMessage).font(.callout).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Label("Z obchodu", systemImage: "bag")
+                        .labelStyle(ChevronSectionLabelStyle())
+                }
             }
-            .padding()
+            Section {
+                Text("Rozšírenie funguje, len kým je Režim pre vývojárov zapnutý. Keď ho vypnete, prehliadač rozšírenie vypne. Na stránke rozšírení potom zostanú tlačidlá pre vývojárov a pri Chevron7 odkaz Skontrolovať zobrazenia. Niektoré prehliadače, napríklad Edge, môžu pri spustení upozorniť na rozšírenia v režime pre vývojárov.")
+                    .foregroundStyle(.secondary)
+                Text("Rozšírenie je súčasťou aplikácie, nová verzia teda príde s aktualizáciou Chevron7. Aby ju prehliadač použil, kliknite po aktualizácii na stránke rozšírení pri Chevron7 na ikonu obnovenia (šípka v kruhu). Ak Chevron7 presuniete, kliknite na Obnoviť prepojenie a rozšírenie pridajte znova.")
+                    .foregroundStyle(.secondary)
+                Text("Rozšírenie z obchodu aj ručne pridané majú rovnaké označenie a prehliadač drží len jedno. Ak ste Chevron7 pridali ručne, pred pridaním z obchodu ho na stránke rozšírení odstráňte.")
+                    .foregroundStyle(.secondary)
+            } header: {
+                Label("Čo uvidíte v prehliadači", systemImage: "macwindow")
+                    .labelStyle(ChevronSectionLabelStyle())
+            }
         }
         .frame(width: 560, height: 620)
     }

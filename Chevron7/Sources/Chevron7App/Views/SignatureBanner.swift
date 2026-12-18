@@ -62,8 +62,8 @@ struct SignatureBanner: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(tint.opacity(0.35)))
+        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(tint.opacity(0.35)))
     }
 
     /// At most about half a window high; more signatures scroll inside the bubble.
@@ -86,6 +86,7 @@ struct SignatureBanner: View {
             footer.padding(12)
         }
         .frame(width: 500)
+        .chevronWorkspace()
         .defaultFocus($listFocused, true)
         .onAppear { listFocused = true }
     }

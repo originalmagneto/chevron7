@@ -16,14 +16,17 @@ struct SigningFlowView: View {
         stepContent
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaPadding(.top)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .chevronWorkspace()
+            .contentShape(Rectangle())
             .disabled(store.isLoadingDrop)
             .overlay {
                 if isTargeted { targetedOverlay }
                 if store.isLoadingDrop {
                     ProgressView("Načítavam dokumenty…")
                         .padding()
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .chevronWorkspace()
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
                 }
             }
             .onDrop(of: DroppedFileURL.supportedTypes, isTargeted: $isTargeted) { providers in
@@ -74,8 +77,6 @@ struct SigningIntakeView: View {
     let store: SigningSessionStore
     let openFiles: () -> Void
     let isTargeted: Bool
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
 
     private var isDemoProvider: Bool {
         store.signingProvider is DemoSigningProvider
@@ -116,7 +117,7 @@ struct SigningIntakeView: View {
                         .font(.callout)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                        .inspectorCard(cornerRadius: 10, padding: 0)
                 }
 
                 if let error = store.lastError {
@@ -134,17 +135,6 @@ struct SigningIntakeView: View {
         }
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
-        .background {
-            if contrast != .increased {
-                let dark = scheme == .dark
-                LinearGradient(colors: dark
-                               ? [Chevron7Brand.deepIndigo.opacity(0.74), Chevron7Brand.midnight.opacity(0.42)]
-                               : [Chevron7Brand.sky.opacity(0.14), .clear],
-                               startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea(edges: .top)
-                    .allowsHitTesting(false)
-            }
-        }
     }
 }
 
@@ -197,7 +187,7 @@ struct SigningPINSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label("Zadajte PIN karty", systemImage: "lock.shield")
-                .font(.headline)
+                .labelStyle(ChevronSectionLabelStyle())
             if let certificateLabel {
                 Text("Certifikát: \(certificateLabel)")
                     .font(.callout)
@@ -221,6 +211,7 @@ struct SigningPINSheet: View {
         }
         .padding(20)
         .frame(width: 360)
+        .chevronWorkspace()
         .onAppear { pinFocused = true }
     }
 
@@ -491,7 +482,7 @@ struct SigningPrepareView: View {
             if store.identities.isEmpty {
                 Label("Vložte do čítačky eID alebo advokátsky preukaz SAK.", systemImage: "creditcard")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .chevronDetail()
             } else {
                 Label("Karta je pripojená a aktívna.", systemImage: "creditcard.fill")
                     .font(.caption2)
@@ -505,10 +496,10 @@ struct SigningPrepareView: View {
     private var authorizationCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Autorizácia SAK", systemImage: "checkmark.seal")
-                .font(.headline)
+                .labelStyle(ChevronSectionLabelStyle())
             Text("Register autorizácií vygeneruje doložku k PDF, ktoré klient podpísal. Nahrajte doň PDF uložené z tohto kontajnera, pretože portál ho pred podpisom mohol zmeniť.")
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .chevronDetail()
                 .fixedSize(horizontal: false, vertical: true)
             let pdfs = store.signedPDFsInContainer()
             if pdfs.count > 1 {
@@ -538,12 +529,12 @@ struct SigningPrepareView: View {
                         .truncationMode(.middle)
                     Text("SHA-256 \(clause.sha256Hex)")
                         .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
+                        .chevronDetail()
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Váš podpis pokryje dokument aj doložku a dostane časovú pečiatku autority z Nastavení, ktorá musí byť kvalifikovaná. Výsledok nahrajte do registra v deň autorizácie.")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .chevronDetail()
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Button("Odstrániť doložku", systemImage: "minus.circle", role: .destructive) {
@@ -642,6 +633,7 @@ struct SigningPrepareView: View {
                 .padding(16)
         }
         .safeAreaPadding(.top)
+        .chevronWorkspace()
     }
 
     private var settingsContent: some View {
@@ -649,7 +641,7 @@ struct SigningPrepareView: View {
             // Section 1: Podpisový certifikát & PIN
             VStack(alignment: .leading, spacing: 12) {
                 Label("Podpisový certifikát", systemImage: "person.text.rectangle")
-                    .labelStyle(SigningSectionLabelStyle())
+                    .labelStyle(ChevronSectionLabelStyle())
 
                 tokenStatusLine
 
@@ -734,12 +726,12 @@ struct SigningPrepareView: View {
             // Section 2: Parametre výstupu & TSA
             VStack(alignment: .leading, spacing: 12) {
                 Label("Parametre podpisu", systemImage: "slider.horizontal.3")
-                    .labelStyle(SigningSectionLabelStyle())
+                    .labelStyle(ChevronSectionLabelStyle())
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Formát výstupu")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .chevronDetail()
 
                     HStack(spacing: 8) {
                         ForEach(SigningOutputFormatPresentation.allCases) { presentation in
@@ -754,7 +746,7 @@ struct SigningPrepareView: View {
                                          ? "Priamo v PDF"
                                          : "Kontajner s XAdES")
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .chevronDetail()
                                 }
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                 .padding(.horizontal, 10)
@@ -784,12 +776,12 @@ struct SigningPrepareView: View {
 
                     Text(selectedOutputFormatPresentation.explanation)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .chevronDetail()
 
                     if let note = existingSignatureFormatNote {
                         Text(note)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .chevronDetail()
                     }
                 }
 
@@ -804,14 +796,14 @@ struct SigningPrepareView: View {
                 if let note = store.qualifiedTimestampNote {
                     Text(note)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .chevronDetail()
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if let note = store.qualifiedTimestampContentNote {
                     Text(note)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .chevronDetail()
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -833,7 +825,7 @@ struct SigningPrepareView: View {
                         if let note = store.timestampAuthoritySubstitutionNote {
                             Label(note, systemImage: "info.circle")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .chevronDetail()
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         if let note = store.selectedAuthorityQualificationNote {
@@ -856,7 +848,7 @@ struct SigningPrepareView: View {
                 if store.preservesSourceBytes {
                     Text("Podpísaný dokument sa do PDF/A nekonvertuje: konverzia by zrušila jeho existujúce podpisy.")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .chevronDetail()
                 }
             }
             .inspectorCard(cornerRadius: 12, padding: 12)
@@ -869,7 +861,7 @@ struct SigningPrepareView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Label("Vizuálna pečiatka v PDF", systemImage: "seal")
-                        .labelStyle(SigningSectionLabelStyle())
+                        .labelStyle(ChevronSectionLabelStyle())
                     Spacer()
                     Toggle("Vizuálna pečiatka v PDF", isOn: $store.includeVisibleSignature)
                         .labelsHidden()
@@ -882,7 +874,7 @@ struct SigningPrepareView: View {
                          ? "Do dokumentu v kontajneri ASiC-E sa pečiatka nevkladá, podpis sa pridá do kontajnera."
                          : "Pečiatka by v kontajneri ASiC-E prepísala PDF a zrušila jeho podpisy. Pre viditeľnú pečiatku zvoľte PAdES.")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .chevronDetail()
                 }
 
                 if store.includeVisibleSignature, !store.bakedVisualStampIsBlocked, let visualState {
@@ -1013,6 +1005,7 @@ struct SigningDoneView: View {
                     .padding(16)
             }
             .safeAreaPadding(.top)
+            .chevronWorkspace()
             .inspectorColumnWidth(min: 300, ideal: MacOS27Layout.inspectorIdealWidth, max: 480)
         }
         .toolbar {
@@ -1318,7 +1311,7 @@ struct SigningBatchView: View {
     private var settingsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Nastavenie dávky", systemImage: "slider.horizontal.3")
-                .font(.headline)
+                .labelStyle(ChevronSectionLabelStyle())
 
             Form {
                 certificateRow
@@ -1543,7 +1536,7 @@ struct SigningBatchView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("Dokumenty v dávke", systemImage: "doc.on.doc")
-                    .font(.headline)
+                    .labelStyle(ChevronSectionLabelStyle())
                 Spacer()
                 Text("\(store.batchItems.count)")
                     .font(.caption.weight(.semibold).monospacedDigit())
@@ -1651,7 +1644,7 @@ struct SigningBatchView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("Priebeh podpisovania", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.headline)
+                    .labelStyle(ChevronSectionLabelStyle())
                 Spacer()
                 Text("\(completedCount) z \(store.batchItems.count)")
                     .font(.caption.weight(.semibold).monospacedDigit())
@@ -1869,15 +1862,15 @@ struct SigningBatchView: View {
         case .ready:
             hasBlockingItems
                 ? "Niektoré dokumenty obsahujú blokujúce problémy."
-                : "\(pendingCount) dokumentov je pripravených na podpis."
+                : "Počet dokumentov pripravených na podpis: \(pendingCount)"
         case .signing:
             "Dokumenty sa podpisujú postupne. Výstupy sa ukladajú bezpečne."
         case .completed:
             "Skontrolujte výsledky a prípadne zopakujte neúspešné dokumenty."
         case .cancelled:
-            "Podpisovanie bolo zastavené; hotové výstupy zostali zachované."
+            "Podpisovanie sa zastavilo. Hotové výstupy zostali zachované."
         case .idle:
-            "Preflight dávky sa nedokončil."
+            "Kontrola dávky sa nedokončila."
         }
     }
 

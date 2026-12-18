@@ -56,6 +56,7 @@ struct SigningSettingsPane: View {
                 }
             } header: {
                 Label("Časová pečiatka", systemImage: "clock.badge.checkmark")
+                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
                 if settings.activeTSAQualificationIsUnverified {
                     Label(TimestampAuthority.unverifiedQualificationWarning,
@@ -76,6 +77,7 @@ struct SigningSettingsPane: View {
                 .pickerStyle(.segmented)
             } header: {
                 Label("PDF/A", systemImage: "doc.badge.gearshape")
+                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
                 Text("Vektorová konverzia zachováva textovú vrstvu; rasterizovaná garancia (200 dpi) vyrovná problematické skeny. Obe spĺňajú PDF/A-2b.")
             }

@@ -242,7 +242,7 @@ struct AnalysisCanvasView: View {
     private var addElementCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Pridať prvok", systemImage: "plus.circle")
-                .font(.headline)
+                .labelStyle(ChevronSectionLabelStyle())
             Grid(horizontalSpacing: 6, verticalSpacing: 6) {
                 GridRow {
                     toolButton(kind: .officialStamp, title: "Pečiatka", icon: "seal.fill")
@@ -499,7 +499,8 @@ struct AnalysisCanvasView: View {
                     .frame(maxWidth: 320)
             }
             .padding(20)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .chevronWorkspace()
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .transition(.opacity)
         .accessibilityElement(children: .combine)
@@ -613,49 +614,48 @@ struct AnalysisCanvasView: View {
                 }
             }
         }
-        .background(.regularMaterial)
+        .chevronWorkspace()
+    }
+
+    /// Keep bulk decisions separate from the count and undo button in a narrow inspector.
+    @ViewBuilder
+    private func findingActions(pendingOnPage: Int, pendingInDocument: Int) -> some View {
+        if pendingOnPage > 1 {
+            Button("Potvrdiť všetky (\(pendingOnPage))") {
+                store.confirmAllPendingElements(onPage: store.previewPageIndex)
+            }
+            .controlSize(.small)
+            .help("Potvrdí všetky nálezy na tejto strane, ktoré ešte čakajú na kontrolu")
+        }
+        Menu {
+            Button("Na tejto strane (\(pendingOnPage))") {
+                bulkRejectScope = store.previewPageIndex
+            }
+            .disabled(pendingOnPage == 0)
+            Button("V celom dokumente (\(pendingInDocument))") {
+                bulkRejectScope = -1
+            }
+        } label: {
+            Label("Odmietnuť návrhy", systemImage: "xmark.circle")
+        }
+        .menuStyle(.button)
+        .controlSize(.small)
+        .fixedSize()
+        .help("Odmietne naraz všetky nálezy, ktoré ešte čakajú na kontrolu")
     }
 
     /// Findings of the current page plus the collapsed numeric inspector.
     private var findingsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let pendingOnPage = store.securityElements.filter {
-                $0.pageIndex == store.previewPageIndex && $0.reviewState == .pending
-            }.count
             HStack(spacing: 8) {
                 Label("Nálezy", systemImage: "checklist")
-                    .font(.headline)
+                    .labelStyle(ChevronSectionLabelStyle())
                 // Rejected findings are counted in their own group, like on the page thumbnails.
                 let liveInDocument = store.securityElements.filter { !$0.isLockedByRejection }
                 Text("\(liveInDocument.filter { $0.pageIndex == store.previewPageIndex }.count) z \(liveInDocument.count) celkom")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
-                if pendingOnPage > 1 {
-                    Button("Potvrdiť všetky (\(pendingOnPage))") {
-                        store.confirmAllPendingElements(onPage: store.previewPageIndex)
-                    }
-                    .controlSize(.small)
-                    .help("Potvrdí všetky nálezy na tejto strane, ktoré ešte čakajú na kontrolu")
-                }
-                let pendingInDocument = store.pendingElementCount(onPage: nil)
-                if pendingInDocument > 0 {
-                    Menu {
-                        Button("Na tejto strane (\(pendingOnPage))") {
-                            bulkRejectScope = store.previewPageIndex
-                        }
-                        .disabled(pendingOnPage == 0)
-                        Button("V celom dokumente (\(pendingInDocument))") {
-                            bulkRejectScope = -1
-                        }
-                    } label: {
-                        Label("Odmietnuť návrhy", systemImage: "xmark.circle")
-                    }
-                    .menuStyle(.button)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help("Odmietne naraz všetky nálezy, ktoré ešte čakajú na kontrolu")
-                }
                 if store.lastDeletedElement != nil {
                     Button {
                         store.undoDelete()
@@ -664,6 +664,19 @@ struct AnalysisCanvasView: View {
                     }
                     .controlSize(.small)
                     .help("Vrátiť zmazaný prvok")
+                }
+            }
+
+            let pendingInDocument = store.pendingElementCount(onPage: nil)
+            if pendingInDocument > 0 {
+                let pendingOnPage = store.pendingElementCount(onPage: store.previewPageIndex)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        findingActions(pendingOnPage: pendingOnPage, pendingInDocument: pendingInDocument)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        findingActions(pendingOnPage: pendingOnPage, pendingInDocument: pendingInDocument)
+                    }
                 }
             }
 
@@ -777,7 +790,7 @@ struct AnalysisCanvasView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("Kontrola strany", systemImage: "checkmark.shield")
-                    .font(.headline)
+                    .labelStyle(ChevronSectionLabelStyle())
                 Spacer()
                 pageNavBar
             }
@@ -832,7 +845,8 @@ struct AnalysisCanvasView: View {
     /// First-use explainer: the three layers of learning, shown once.
     private var learningExplainer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Ako sa Chevron7 učí").font(.headline)
+            Label("Ako sa Chevron7 učí", systemImage: "brain.head.profile")
+                .labelStyle(ChevronSectionLabelStyle())
             Text("Rovnaký výrez si zapamätá hneď.")
             Text("Rovnaký dokument si nabudúce prinesie vašu kontrolu.")
             Text("Dosť skontrolovaných strán natrénuje detektor aj pre nové dokumenty, iba na tomto Macu.")
@@ -849,7 +863,7 @@ struct AnalysisCanvasView: View {
             } else {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Vybraný prvok: \(element.kind.label)", systemImage: element.kind.sfSymbol)
-                    .font(.caption.weight(.semibold))
+                    .labelStyle(ChevronSectionLabelStyle(font: .callout.weight(.semibold)))
                 Text("Umiestnenie a veľkosť (0 až 1)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)

@@ -151,11 +151,11 @@ struct ZakoDeliveryPlanView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Klient dostane")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                Label("Klient dostane", systemImage: "tray.and.arrow.down")
+                    .labelStyle(ChevronSectionLabelStyle())
                 Text(plan.outputLabel)
                     .font(.callout.weight(.semibold))
+                    .padding(.leading, 26)
             }
             ForEach(plan.items) { item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

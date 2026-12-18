@@ -16,7 +16,8 @@ struct ZakoFlowView: View {
         headedStepContent
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaPadding(.top)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .chevronWorkspace()
+            .contentShape(Rectangle())
             .overlay {
                 if isTargeted { targetedOverlay }
             }
@@ -224,9 +225,18 @@ struct IntakeView: View {
     @Binding var showOpenPanel: Bool
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
+        ScrollView {
+            intakeContent
+                .multilineTextAlignment(.center)
+                .padding(24)
+                .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
+    }
 
+    private var intakeContent: some View {
+        VStack(spacing: 20) {
             VStack(spacing: 8) {
                 Text("Pôvodný dokument je")
                     .font(.callout)
@@ -242,25 +252,25 @@ struct IntakeView: View {
                 .help("Listinný originál sa naskenuje a analyzuje; elektronický, ktorý klient podpísal, sa overí.")
             }
 
-            DropzoneArtwork(icon: isElectronic ? "signature" : "arrow.down.doc.fill", tint: .indigo)
+            DropzoneArtwork(icon: isElectronic ? "signature" : "arrow.down.doc.fill")
+                .accessibilityHidden(true)
 
             VStack(spacing: 8) {
                 Text(isElectronic ? "Potiahnite dokument podpísaný klientom sem" : "Potiahnite naskenovaný dokument sem")
-                    .font(.title2.weight(.bold))
+                    .font(.title.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
 
                 Text(isElectronic
                      ? "PDF alebo kontajner .asice, ktorý klient podpísal. Chevron7 overí jeho podpisy a časové pečiatky (§ 36 ods. 4 zákona č. 305/2013 Z. z.) a pripojí osvedčovaciu doložku."
                      : "Originál alebo úradne osvedčená kópia vo formáte PDF. Chevron7 automaticky analyzuje strany, listy a bezpečnostné prvky podľa § 35-39 zákona č. 305/2013 Z. z.")
-                    .font(.callout)
+                    .font(.body)
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
                     .frame(maxWidth: 500)
 
                 if isElectronic {
                     Text("V ostrej evidencii treba podpisy klienta overiť aj kvalifikovanou službou validácie (§ 3 ods. 4 vyhlášky č. 70/2021 Z. z.).")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: 500)
                 }
             }
@@ -277,7 +287,6 @@ struct IntakeView: View {
                 .keyboardShortcut("o", modifiers: [.command, .option])
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .tint(.indigo)
 
                 if !isElectronic {
                     ContinuityCameraButton(title: "Z iPhonu…") { pdf in
@@ -288,30 +297,33 @@ struct IntakeView: View {
                 }
             }
 
-            HStack(spacing: 16) {
-                if isElectronic {
-                    Label("Overenie podpisov", systemImage: "checkmark.seal")
-                } else {
-                    Label("Automatická AI detekcia", systemImage: "brain.head.profile")
-                }
-                Label("Výpočet SHA-256 odtlačku", systemImage: "number.square")
-                Label("Osvedčovacia doložka", systemImage: "building.columns")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { conversionFeatures }
+                VStack(alignment: .leading, spacing: 6) { conversionFeatures }
             }
             .font(.caption)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .padding(.top, 4)
 
             if let error = store.lastError {
-                Text(error)
-                    .font(.footnote)
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
                     .foregroundStyle(.red)
                     .padding(8)
                     .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
             }
-
-            Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var conversionFeatures: some View {
+        if isElectronic {
+            Label("Overenie podpisov", systemImage: "checkmark.seal")
+        } else {
+            Label("Automatická AI detekcia", systemImage: "brain.head.profile")
+        }
+        Label("Výpočet SHA-256 odtlačku", systemImage: "number.square")
+        Label("Osvedčovacia doložka", systemImage: "building.columns")
     }
 
     private var isElectronic: Bool { store.direction == .electronicToElectronic }
