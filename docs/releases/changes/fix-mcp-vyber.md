@@ -1,0 +1,1 @@
+- **Po výbere súboru môžete pokračovať v tej istej konverzácii.** Keď zavriete okno výberu, asistent zostane pripojený k Chevron7 a môže skontrolovať vybraný dokument.

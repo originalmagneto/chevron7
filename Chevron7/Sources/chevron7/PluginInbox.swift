@@ -79,11 +79,49 @@ struct PluginInbox: Sendable {
 
 @MainActor
 enum PluginDocumentPicker {
-    private static var current: NSOpenPanel?
+    static let childArgument = "--choose-document-panel"
+    private static var busy = false
 
+    // AppKit can end a command-line process when the last modal window closes.
+    // Keep that lifecycle out of the long-running MCP server and its XPC session.
     static func choose() async throws -> URL? {
-        guard current == nil else { throw IntegrationError(code: "BUSY", message: "A document picker is already open.") }
+        guard !busy else { throw IntegrationError(code: "BUSY", message: "A document picker is already open.") }
         try Task.checkCancellation()
+        busy = true
+        defer { busy = false }
+        let child = Process()
+        let pipe = Pipe()
+        child.executableURL = Bundle.main.executableURL
+        child.arguments = [childArgument]
+        child.standardOutput = pipe
+        child.standardInput = FileHandle.nullDevice
+        let unavailable = IntegrationError(code: "UNAVAILABLE", message: "Could not open the macOS document picker.")
+        let status: Int32 = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                child.terminationHandler = { process in
+                    continuation.resume(returning: process.terminationStatus)
+                }
+                do {
+                    try child.run()
+                    if Task.isCancelled, child.isRunning { child.terminate() }
+                } catch {
+                    continuation.resume(throwing: unavailable)
+                }
+            }
+        } onCancel: {
+            if child.isRunning { child.terminate() }
+        }
+        try Task.checkCancellation()
+        if status == 5 { return nil }
+        guard status == 0, let data = try pipe.fileHandleForReading.readToEnd(),
+              let path = String(data: data, encoding: .utf8), path.hasPrefix("/"),
+              !path.utf8.contains(0) else { throw unavailable }
+        return URL(fileURLWithPath: path)
+    }
+
+    /// The child has a private pipe, never the MCP standard streams.
+    static func runPanel() -> Never {
+        signal(SIGTERM, SIG_DFL)
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let panel = NSOpenPanel()
@@ -94,21 +132,9 @@ enum PluginDocumentPicker {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.resolvesAliases = false
-        current = panel
-        defer { current = nil }
         app.activate()
-        return try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            let result = panel.runModal()
-            try Task.checkCancellation()
-            return result == .OK ? panel.url : nil
-        } onCancel: { [weak panel] in
-            // The modal panel runs a nested loop that may not drain the main
-            // dispatch queue until the dialog closes. Wake that loop directly.
-            RunLoop.main.perform(inModes: [.modalPanel, .common]) { [weak panel] in
-                MainActor.assumeIsolated { panel?.cancel(nil) }
-            }
-            CFRunLoopWakeUp(CFRunLoopGetMain())
-        }
+        guard panel.runModal() == .OK, let url = panel.url, url.isFileURL else { exit(5) }
+        FileHandle.standardOutput.write(Data(url.path.utf8))
+        exit(0)
     }
 }

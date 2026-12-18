@@ -48,6 +48,7 @@ struct Chevron7CLI {
 
     static func main() async {
         let tokens = Array(CommandLine.arguments.dropFirst())
+        if tokens == [PluginDocumentPicker.childArgument] { PluginDocumentPicker.runPanel() }
         let id = UUID().uuidString
         do {
             let options = try CLIOptions(tokens)
