@@ -45,7 +45,7 @@ struct StatusPill: View {
     }
 }
 
-/// Shared by the seven panes and their setup sheets. Only panes report live status.
+/// Shared by settings panes and their setup sheets. Only panes report live status.
 struct SettingsHeader: View {
     let title: String
     let subtitle: String

@@ -96,6 +96,44 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(Onboarding.existingInstallMarkers.contains(ContainerDefaultApp.offeredVersionKey))
     }
 
+    func testFreshOrDeferredGuideDoesNotAlsoOfferTheAssistantTip() {
+        let defaults = MemoryUserDefaults()
+        Onboarding.classifyInstall(defaults: defaults)
+        XCTAssertEqual(defaults.object(forKey: Onboarding.assistantTipKey) as? Bool, false)
+        defaults.set(true, forKey: "SUHasLaunchedBefore")
+        Onboarding.classifyInstall(defaults: defaults)
+        XCTAssertFalse(defaults.bool(forKey: Onboarding.assistantTipKey))
+        Onboarding.markSeen(in: defaults)
+        Onboarding.classifyInstall(defaults: defaults)
+        XCTAssertFalse(defaults.bool(forKey: Onboarding.assistantTipKey))
+    }
+
+    func testUpgradeOffersTheAssistantTipUntilDismissed() {
+        for hadGuide in [true, false] {
+            let defaults = MemoryUserDefaults()
+            if hadGuide {
+                defaults.set(Onboarding.revision, forKey: Onboarding.seenRevisionKey)
+            } else {
+                defaults.set(true, forKey: "SUHasLaunchedBefore")
+            }
+            Onboarding.classifyInstall(defaults: defaults)
+            XCTAssertTrue(defaults.bool(forKey: Onboarding.assistantTipKey))
+            Onboarding.classifyInstall(defaults: defaults)
+            XCTAssertTrue(defaults.bool(forKey: Onboarding.assistantTipKey))
+            defaults.set(false, forKey: Onboarding.assistantTipKey)
+            Onboarding.classifyInstall(defaults: defaults)
+            XCTAssertFalse(defaults.bool(forKey: Onboarding.assistantTipKey))
+        }
+    }
+
+    func testReplayingTheGuideRetiresTheAssistantTip() {
+        let defaults = MemoryUserDefaults()
+        defaults.set(true, forKey: Onboarding.assistantTipKey)
+        OnboardingActions.live(defaults: defaults).presented()
+        Onboarding.classifyInstall(defaults: defaults)
+        XCTAssertFalse(defaults.bool(forKey: Onboarding.assistantTipKey))
+    }
+
     func testPresenterHandsTheRequestToOneWindow() {
         let presenter = OnboardingPresenter()
         XCTAssertFalse(presenter.takePending())

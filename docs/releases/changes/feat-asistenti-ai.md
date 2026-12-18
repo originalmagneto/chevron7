@@ -1,0 +1,1 @@
+- **Pripojte Codex alebo Claude Code v Nastaveniach v časti Asistenti AI.** V podporovaných verziách si plugin nainštalujete priamo z Chevron7. Pre iných asistentov si môžete skopírovať nastavenie MCP. Návod aj príklad overenia PDF bez karty nájdete tiež v sprievodcovi a cez ponuku Pomocník.

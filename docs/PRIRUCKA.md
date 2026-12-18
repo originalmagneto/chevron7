@@ -3,6 +3,7 @@
 Podrobný popis toho, čo Chevron7 robí a ako. Stiahnutie, požiadavky a inštalácia sú v [README](../README.md#stiahnutie), zostavenie zo zdrojov v [DEVELOPMENT.md](../Chevron7/docs/DEVELOPMENT.md).
 
 - [Prvé spustenie](#prvé-spustenie)
+- [Asistenti AI](#asistenti-ai)
 - [Podpisovanie](#podpisovanie)
 - [Podpisovanie na štátnych weboch](#podpisovanie-na-štátnych-weboch)
 - [Zaručená konverzia](#zaručená-konverzia)
@@ -21,6 +22,16 @@ Po novej inštalácii Chevron7 raz otvorí sprievodcu, ktorý vás prevedie prep
 | Čo ešte Chevron7 dokáže | Krátky prehľad o podpise kartou alebo mobilom, náhľade formulára z portálu, viditeľnom podpise, overení podpisov, dávkovom podpisovaní a funkciách pre advokátov. |
 
 Nič sa nezapne bez vášho kliknutia. Každý krok preskočíte tlačidlom **Preskočiť**, Esc alebo **Zavrieť** sprievodcu zatvorí. Enter pokračuje na ďalší krok a ⌘[ sa vráti späť. Sprievodca sa sám neotvorí, keď Chevron7 spustí podpis zo Safari alebo z Chrome, rýchla akcia či služba vo Finderi alebo otvorenie dokumentu, ani kým prebieha podpis, autorizácia alebo odosielanie do EZZK; vtedy počká na ďalšie bežné spustenie. Ak ste Chevron7 používali už pred aktualizáciou, sám sa neotvorí vôbec. Od začiatku ho kedykoľvek spustíte v **Nastavenia ▸ Všeobecné ▸ Spustiť sprievodcu znova** alebo v ponuke **Pomocník ▸ Sprievodca Chevron7…**.
+
+## Asistenti AI
+
+Na úvodnej stránke sprievodcu alebo na prázdnej obrazovke podpisovania po aktualizácii kliknite na **Pluginy pre Codex a Claude Code**. Upozornenie môžete zavrieť krížikom. Inštaláciu nájdete kedykoľvek aj v **Nastavenia ▸ Asistenti AI** a v ponuke **Pomocník**.
+
+1. Nechajte aplikáciu v priečinku Aplikácie. Vyberte si **Codex** alebo **Claude Code**. Ak je k dispozícii tlačidlo **Nainštalovať…**, po potvrdení klient pridá katalóg z balíka Chevron7 a nainštaluje plugin do predvoleného profilu. Inak použite zobrazené príkazy. Pri voľbe **Iný klient MCP** získate nastavenie pre lokálne pripojenie. Používajte iba jeden spôsob pripojenia pre každého asistenta.
+2. Znova otvorte asistenta a do nového chatu napíšte „Nechaj ma vybrať PDF a over jeho podpisy. Nič nepodpisuj.“ Vyberte skúšobný dokument v okne Macu. Na túto skúšku nepotrebujete kartu.
+3. Ak požiadate o prípravu podpisu, skontrolujte dokument a potvrďte podpis priamo v Chevron7. Do chatu nikdy nepíšte BOK ani PIN.
+
+Nástroje Chevron7 v tomto režime pracujú so spoločným priečinkom `~/Chevron7-MCP`. Kópie a výsledky tam ostávajú aj po odpojení. Cesty, mená podpisujúcich a výsledky overenia môže vidieť poskytovateľ asistenta. Prečítajte si [podrobný postup, oprávnenia a odpojenie](../plugins/chevron7/README.md).
 
 ## Podpisovanie
 

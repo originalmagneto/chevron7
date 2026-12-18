@@ -14,6 +14,7 @@ enum Onboarding {
     /// Raised when the guide changes enough to be worth showing to everyone once more.
     static let revision = 1
     static let seenRevisionKey = "onboarding.seenRevision"
+    static let assistantTipKey = "onboarding.showAssistantTip"
 
     /// What the launch was for, read once it has settled.
     struct LaunchContext: Equatable {
@@ -59,11 +60,13 @@ enum Onboarding {
     /// the first one came from a portal or Finder; a copy that ran before counts the guide
     /// as seen and never opens it by itself. Later launches find the key and change nothing.
     static func classifyInstall(defaults: UserDefaults) {
-        guard defaults.object(forKey: seenRevisionKey) == nil else { return }
-        if isExistingInstall(defaults) {
-            markSeen(in: defaults)
-        } else {
-            defaults.set(0, forKey: seenRevisionKey)
+        if defaults.object(forKey: seenRevisionKey) == nil {
+            defaults.set(isExistingInstall(defaults) ? revision : 0, forKey: seenRevisionKey)
+        }
+        // Only upgrades need the tip. Decide before a new user sees the guide, even
+        // when a portal launch defers that guide until a later launch.
+        if defaults.object(forKey: assistantTipKey) == nil {
+            defaults.set(seenRevision(in: defaults) >= revision, forKey: assistantTipKey)
         }
     }
 
@@ -77,6 +80,10 @@ enum Onboarding {
     /// Recorded when the guide is on screen, never for a launch that suppressed it.
     static func markSeen(in defaults: UserDefaults) {
         defaults.set(revision, forKey: seenRevisionKey)
+        // The welcome page itself offers the instructions, also on manual replay.
+        if defaults.bool(forKey: assistantTipKey) {
+            defaults.set(false, forKey: assistantTipKey)
+        }
     }
 
     /// The Finder step showed which app opens `.asice` and offered Chevron7: the question

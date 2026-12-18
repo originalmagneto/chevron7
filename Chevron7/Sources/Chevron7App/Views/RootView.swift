@@ -35,6 +35,7 @@ struct RootView: View {
     @AppStorage("sidebar.signedDocumentsExpanded") private var signedDocumentsExpanded = true
     @AppStorage("sidebar.recentDocumentsExpanded") private var recentDocumentsExpanded = true
     @AppStorage("sidebar.conversionsExpanded") private var conversionsExpanded = true
+    @AppStorage(Onboarding.assistantTipKey) private var showAssistantTip = false
     /// A register row the sidebar asked the Register to open; the Register clears it.
     @State private var requestedEvidenceRecordID: UUID?
     @State private var showAllSignedDocuments = false
@@ -644,7 +645,8 @@ struct RootView: View {
     private var detailView: some View {
         switch selection {
         case .signing:
-            SigningFlowView(store: signingStore, openFiles: openMoreFiles)
+            SigningFlowView(store: signingStore, openFiles: openMoreFiles,
+                            assistantTip: AppLaunchMode.current == .normal ? $showAssistantTip : .constant(false))
         case .zako:
             ZakoFlowView(store: zakoStore)
         case .evidence:

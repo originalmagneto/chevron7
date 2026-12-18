@@ -2,7 +2,15 @@
 
 Plugin projektu Chevron7 umožňuje na Macu skontrolovať podpisy v PDF a ASiC-E, overiť ich platnosť a pripraviť dokument na podpis. Pred podpisom si dokument pozriete a každý podpis osobne potvrdíte v aplikácii Chevron7. BOK ani PIN nikdy nepíšte do chatu.
 
-## Príprava
+## Inštalácia z aplikácie od verzie 1.35.0
+
+1. Nechajte Chevron7 v priečinku Aplikácie ako `/Applications/Chevron7.app`. Otvorte **Nastavenia ▸ Asistenti AI** alebo **Pomocník ▸ Pluginy pre Codex, Claude Code a MCP…**.
+2. Vyberte **Codex** alebo **Claude Code**. Ak Chevron7 nájde podporovaný podpísaný nástroj, kliknite na **Nainštalovať…**. Po potvrdení klient pridá lokálny katalóg z aplikácie a nainštaluje plugin do predvoleného používateľského profilu. Znova otvorte klienta a začnite nový chat.
+3. Vlastný profil alebo iná inštalácia klienta môže vyžadovať ručný postup uvedený nižšie. Ak už máte katalóg z GitHubu, spravujte ho priamo v klientovi. Zvoľte iba jeden spôsob pripojenia.
+
+Pre iného lokálneho klienta vyberte **Iný klient MCP**. Ak podporuje formát `mcpServers`, skopírujte JSON a pridajte položku `chevron7` k ostatným serverom. Pri vlastnom formulári zvoľte prenos `stdio`, program `/Applications/Chevron7.app/Contents/Helpers/chevron7` a dva samostatné argumenty `mcp` a `--inbox`. Otvorte novú reláciu.
+
+## Ručná inštalácia z GitHubu
 
 1. Nainštalujte [Chevron7 pre macOS od verzie 1.33.0](https://github.com/originalmagneto/chevron7/releases/latest) do priečinka Aplikácie ako `/Applications/Chevron7.app`. Aplikáciu raz otvorte.
 2. V Termináli spustite príkazy pre svojho klienta a potom otvorte novú reláciu. Ak už máte Chevron7 nastavený ručne ako MCP server, používajte iba jedno pripojenie.
@@ -42,3 +50,7 @@ Plugin spúšťa lokálny nástroj z aplikácie cez štandardný vstup a výstup
 Ak chcete povoliť výlučne kontrolu, namiesto inštalácie pluginu použite [samostatnú konfiguráciu MCP](../../Chevron7/docs/INTEGRATIONS.md#mcp-host-configuration) s parametrom `--read-only`. Vypnite ostatné pripojenia k Chevron7.
 
 Zdrojom oboch katalógov je [repozitár Chevron7](https://github.com/originalmagneto/chevron7). [Hlásenie problémov](https://github.com/originalmagneto/chevron7/issues) prosím posielajte bez dokumentov, kódov a osobných údajov.
+
+## Odpojenie
+
+V správe pluginov asistenta vypnite alebo odinštalujte Chevron7. Pri ručnom pripojení odstráňte len položku `chevron7` zo zoznamu serverov MCP. Znova otvorte klienta. Súbory v `~/Chevron7-MCP` zostanú na Macu aj po odpojení.

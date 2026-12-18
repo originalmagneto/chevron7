@@ -44,6 +44,10 @@ final class UIClaritySnapshotTests: XCTestCase {
             for scheme in Scheme.allCases {
                 render(SigningFlowView(store: store, openFiles: {}), named: "intake-\(Int(size.width))",
                        scheme: scheme, to: output, size: size)
+                if size.width <= 960 {
+                    render(SigningFlowView(store: store, openFiles: {}, assistantTip: .constant(true)),
+                           named: "intake-plugins-\(Int(size.width))", scheme: scheme, to: output, size: size)
+                }
             }
         }
         let demo = SigningSessionStore(

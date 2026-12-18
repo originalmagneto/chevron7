@@ -10,6 +10,7 @@ import AppKit
 struct SigningFlowView: View {
     @Bindable var store: SigningSessionStore
     let openFiles: () -> Void
+    var assistantTip: Binding<Bool> = .constant(false)
     @State private var isTargeted = false
 
     var body: some View {
@@ -62,7 +63,8 @@ struct SigningFlowView: View {
         } else {
             switch store.step {
             case .intake:
-                SigningIntakeView(store: store, openFiles: openFiles, isTargeted: isTargeted)
+                SigningIntakeView(store: store, openFiles: openFiles, isTargeted: isTargeted,
+                                  assistantTip: assistantTip)
             case .prepare:
                 SigningPrepareView(store: store)
             case .done:
@@ -77,6 +79,7 @@ struct SigningIntakeView: View {
     let store: SigningSessionStore
     let openFiles: () -> Void
     let isTargeted: Bool
+    var assistantTip: Binding<Bool> = .constant(false)
 
     private var isDemoProvider: Bool {
         store.signingProvider is DemoSigningProvider
@@ -126,6 +129,22 @@ struct SigningIntakeView: View {
                         .foregroundStyle(.red)
                         .padding(8)
                         .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                } else if assistantTip.wrappedValue {
+                    HStack(spacing: 12) {
+                        AssistantSetupLink()
+                        Button {
+                            assistantTip.wrappedValue = false
+                        } label: {
+                            Image(systemName: "xmark")
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Skryť tip o pluginoch")
+                        .help("Skryť tip. Návod zostane v Nastaveniach v časti Asistenti AI.")
+                    }
+                    .inspectorCard()
                 }
             }
             .multilineTextAlignment(.center)

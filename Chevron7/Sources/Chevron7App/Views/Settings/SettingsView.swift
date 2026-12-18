@@ -3,6 +3,19 @@
 
 import SwiftUI
 
+/// A direct link takes priority for one opening, including when a duplicate
+/// app would otherwise send an ordinary Settings launch to Browser and Finder.
+@MainActor @Observable
+final class SettingsRoute {
+    static let shared = SettingsRoute()
+    var requested: SettingsPane?
+
+    func takeRequest() -> SettingsPane? {
+        defer { requested = nil }
+        return requested
+    }
+}
+
 /// Settings as System Settings lays them out: panes in a sidebar, Basic content always,
 /// Advanced content behind one toggle at the bottom of the sidebar.
 struct SettingsView: View {
@@ -10,6 +23,7 @@ struct SettingsView: View {
     var waitForLearningWrites: @MainActor () async -> Void = {}
     @AppStorage("settings.showAdvanced") private var showAdvanced = false
     @AppStorage("settings.selectedPane") private var storedPane = ""
+    @AppStorage(Onboarding.assistantTipKey) private var showAssistantTip = false
     @State private var selection: SettingsPane?
 
     var body: some View {
@@ -22,7 +36,7 @@ struct SettingsView: View {
         .toolbar(removing: .sidebarToggle)
         .onAppear {
             let controller = settingsStore.ezzkAccountController
-            selection = SettingsPane.initial(
+            selection = SettingsRoute.shared.takeRequest() ?? SettingsPane.initial(
                 stored: storedPane,
                 ezzkConnected: EZZKConnection.isConnected(mode: controller.mode,
                                                           hasStoredCredentials: controller.hasStoredCredentials),
@@ -30,10 +44,10 @@ struct SettingsView: View {
         }
         .onChange(of: selection) { _, pane in
             if let pane { storedPane = pane.rawValue }
+            if pane == .assistants && showAssistantTip { showAssistantTip = false }
         }
-        // Another window (ZaKo's "Otvoriť nastavenia EZZK") picks the pane of an open window.
-        .onChange(of: storedPane) { _, raw in
-            if let pane = SettingsPane(rawValue: raw), pane != selection { selection = pane }
+        .onChange(of: SettingsRoute.shared.requested) { _, _ in
+            if let pane = SettingsRoute.shared.takeRequest() { selection = pane }
         }
     }
 }
@@ -56,6 +70,8 @@ struct SettingsDetail: View {
             MobileSettingsPane(settingsStore: settingsStore, showAdvanced: showAdvanced)
         case .browserFinder:
             BrowserFinderSettingsPane(settingsStore: settingsStore, showAdvanced: showAdvanced)
+        case .assistants:
+            AssistantSettingsPane()
         case .ai:
             AISettingsPane(settingsStore: settingsStore, showAdvanced: showAdvanced,
                            waitForLearningWrites: waitForLearningWrites)

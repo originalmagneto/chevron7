@@ -346,6 +346,9 @@ private struct Chevron7Commands: Commands {
             } label: {
                 Label("Sprievodca Chevron7…", systemImage: "sparkles")
             }
+            OpenSettingsButton(pane: .assistants) {
+                Label("Pluginy pre Codex, Claude Code a MCP…", systemImage: SettingsPane.assistants.symbol)
+            }
             Divider()
             Button {
                 NSWorkspace.shared.open(AppLinks.donate)
@@ -513,14 +516,13 @@ private struct OnboardingWindowContent: View {
 /// settings live in a regular `Window` scene.
 struct OpenSettingsButton<Label: View>: View {
     @Environment(\.openWindow) private var openWindow
-    @AppStorage("settings.selectedPane") private var storedPane = ""
     /// The pane to show, or nil for the one Settings remember.
     var pane: SettingsPane? = nil
     @ViewBuilder var label: () -> Label
 
     var body: some View {
         Button {
-            if let pane { storedPane = pane.rawValue }
+            SettingsRoute.shared.requested = pane
             AppDelegate.becomeRegularApp()
             openWindow(id: SettingsWindow.id)
         } label: {

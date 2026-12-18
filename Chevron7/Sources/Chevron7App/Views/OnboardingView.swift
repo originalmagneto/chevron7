@@ -170,7 +170,10 @@ struct OnboardingView: View {
                 .accessibilityHint("Otvorí tento krok.")
                 Rule()
             }
-            Note("Nič sa nezapne bez vášho kliknutia. Každý krok môžete preskočiť a sprievodcu spustíte znova v Nastaveniach, časť Všeobecné.")
+            AssistantSetupLink()
+                .padding(.vertical, 10)
+            Rule()
+            Note("Každý krok môžete preskočiť. Sprievodcu znova otvoríte v Nastaveniach v časti Všeobecné.")
         }
     }
 
@@ -428,7 +431,7 @@ private struct StepInfo {
             symbol = "signature"
             label = "Úvod"
             title = "Vitajte v Chevron7"
-            lead = "Podpisujte kartou alebo mobilom, na Macu aj na štátnych portáloch. Za minútu zapnete prepojenia s prehliadačmi a Finderom."
+            lead = "Podpisujte kartou alebo mobilom. Vyberte si, kde chcete Chevron7 používať."
             summary = ""
         case .safari:
             symbol = "safari"

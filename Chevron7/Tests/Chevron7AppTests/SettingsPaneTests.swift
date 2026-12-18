@@ -8,11 +8,12 @@ final class SettingsPaneTests: XCTestCase {
     func testSidebarOrder() {
         XCTAssertEqual(SettingsPane.allCases.map(\.title), [
             "Profil advokáta", "EZZK", "Podpisovanie", "Mobil a eIdentita",
-            "Prehliadač a Finder", "AI a učenie", "Všeobecné"])
+            "Prehliadač a Finder", "Asistenti AI", "AI a učenie", "Všeobecné"])
     }
 
     func testStoredPaneWins() {
         XCTAssertEqual(SettingsPane.initial(stored: "ai", ezzkConnected: false), .ai)
+        XCTAssertEqual(SettingsPane.initial(stored: "assistants", ezzkConnected: true), .assistants)
     }
 
     func testFirstOpenShowsEZZKUntilConnected() {

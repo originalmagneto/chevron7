@@ -12,6 +12,23 @@ import XCTest
 /// remaining column at both window widths, excluding the 220-point sidebar.
 @MainActor
 final class SettingsHarmonySnapshotTests: XCTestCase {
+    func testRenderAssistants() throws {
+        guard let path = ProcessInfo.processInfo.environment["CHEVRON7_SNAPSHOT_DIR"] else {
+            throw XCTSkip("Set CHEVRON7_SNAPSHOT_DIR to render Settings.")
+        }
+        let output = URL(fileURLWithPath: path).appendingPathComponent("settings", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        for dark in [true, false] {
+            for client in AssistantClient.allCases {
+                let screen = AssistantSettingsPane(client: client, previewDirect: true)
+                try captureAppScreen(screen, named: "plugins-\(client.id)", dark: dark,
+                                     size: NSSize(width: 540, height: 610), in: output)
+            }
+            try captureAppScreen(AssistantSettingsPane(), named: "manual", dark: dark,
+                                 size: NSSize(width: 540, height: 560), in: output)
+        }
+    }
+
     func testRenderSettings() throws {
         guard let path = ProcessInfo.processInfo.environment["CHEVRON7_SNAPSHOT_DIR"] else {
             throw XCTSkip("Set CHEVRON7_SNAPSHOT_DIR to render Settings.")

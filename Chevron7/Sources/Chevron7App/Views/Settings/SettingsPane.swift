@@ -3,7 +3,7 @@
 
 /// One entry of the Settings sidebar, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case profile, ezzk, signing, mobile, browserFinder, ai, general
+    case profile, ezzk, signing, mobile, browserFinder, assistants, ai, general
 
     var id: String { rawValue }
 
@@ -14,6 +14,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .signing: "Podpisovanie"
         case .mobile: "Mobil a eIdentita"
         case .browserFinder: "Prehliadač a Finder"
+        case .assistants: "Asistenti AI"
         case .ai: "AI a učenie"
         case .general: "Všeobecné"
         }
@@ -26,6 +27,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .signing: "Časová pečiatka a formát PDF/A"
         case .mobile: "Podpis občianskym preukazom cez iPhone a eIdentitu"
         case .browserFinder: "Podpisovanie z prehliadačov a kontextovej ponuky Findera"
+        case .assistants: "Overte podpisy v PDF alebo ASiC-E z chatu. Každý podpis potvrdíte osobne v Chevron7."
         case .ai: "Detekcia bezpečnostných prvkov a učenie na tomto Macu"
         case .general: "Naposledy otvorené dokumenty a sprievodca aplikáciou"
         }
@@ -38,6 +40,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .signing: "signature"
         case .mobile: "iphone.radiowaves.left.and.right"
         case .browserFinder: "safari.fill"
+        case .assistants: "puzzlepiece.extension.fill"
         case .ai: "eye.fill"
         case .general: "gearshape.fill"
         }
