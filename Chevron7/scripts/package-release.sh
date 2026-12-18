@@ -70,7 +70,8 @@ staging="$(mktemp -d "${TMPDIR:-/tmp}/chevron7-dmg.XXXXXX")"
 # Launch Services records every copy it sees, the staged one and the mounted DMG
 # included; left registered, each shows up in Finder's "Open With" after it is gone.
 lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-trap '"$lsregister" -u "$staging/Chevron7.app" >/dev/null 2>&1; rm -rf "$staging"' EXIT
+# Unregistering is best effort. A Launch Services error must not skip cleanup.
+trap '"$lsregister" -u "$staging/Chevron7.app" >/dev/null 2>&1 || true; rm -rf "$staging"' EXIT
 ditto "$app" "$staging/Chevron7.app"
 staged="$staging/Chevron7.app/Contents/PlugIns/Chevron7WebExtension.appex"
 [[ -d "$staged" ]] || { echo "Staged app has no Safari extension" >&2; exit 1; }
