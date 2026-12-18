@@ -59,7 +59,7 @@ struct SigningFlowView: View {
         } else {
             switch store.step {
             case .intake:
-                SigningIntakeView(store: store, openFiles: openFiles)
+                SigningIntakeView(store: store, openFiles: openFiles, isTargeted: isTargeted)
             case .prepare:
                 SigningPrepareView(store: store)
             case .done:
@@ -73,63 +73,78 @@ struct SigningFlowView: View {
 struct SigningIntakeView: View {
     let store: SigningSessionStore
     let openFiles: () -> Void
+    let isTargeted: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var isDemoProvider: Bool {
         store.signingProvider is DemoSigningProvider
     }
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
+        ScrollView {
+            VStack(spacing: 20) {
+                SigningIntakeMark(isTargeted: isTargeted)
 
-            DropzoneArtwork(icon: "signature", tint: .accentColor)
-
-            VStack(spacing: 8) {
-                Text("Potiahnite sem dokumenty")
-                    .font(.title2.weight(.bold))
-
-                Text("Viac PDF otvoríte ako dávku. Kontajner ASiC-E otvorte samostatne.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 380)
-            }
-
-            Button(action: openFiles) {
-                Label("Vybrať súbory…", systemImage: "folder")
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-
-            Text("Presunúť sem môžete aj obrázok vo formáte JPEG, PNG, TIFF alebo HEIC.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 380)
-
-            if isDemoProvider {
-                HStack(spacing: 6) {
-                    Image(systemName: "info.circle")
-                    Text("Demo režim podpisu: pre platný KEP pripojte eID kartu alebo čítačku.")
+                VStack(spacing: 8) {
+                    Text("Potiahnite sem dokumenty")
+                        .font(.title.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Viac PDF otvoríte ako dávku.\nKontajner ASiC-E otvorte samostatne.")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial, in: Capsule())
-            }
 
-            if let error = store.lastError {
-                Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .padding(8)
-                    .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-            }
+                Button(action: openFiles) {
+                    HStack(spacing: 12) {
+                        Label("Vybrať súbory…", systemImage: "folder")
+                        Text("⌘O")
+                            .font(.callout)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
 
-            Spacer()
+                Text("Podporované obrázky · JPEG, PNG, TIFF a HEIC")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if isDemoProvider {
+                    Label("V demo režime vznikne iba skúšobný podpis.", systemImage: "info.circle")
+                        .font(.callout)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                }
+
+                if let error = store.lastError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                        .padding(8)
+                        .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 440)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
+        .background {
+            if contrast != .increased {
+                let dark = scheme == .dark
+                LinearGradient(colors: dark
+                               ? [Chevron7Brand.deepIndigo.opacity(0.74), Chevron7Brand.midnight.opacity(0.42)]
+                               : [Chevron7Brand.sky.opacity(0.14), .clear],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }
 
@@ -248,12 +263,8 @@ struct SigningPrepareView: View {
             }
         }
         .inspector(isPresented: $isInspectorPresented) {
-            ScrollView {
-                settingsContent
-                    .padding(16)
-            }
-            .safeAreaPadding(.top)
-            .inspectorColumnWidth(min: 300, ideal: MacOS27Layout.inspectorIdealWidth, max: 480)
+            signingInspector
+                .inspectorColumnWidth(min: 300, ideal: MacOS27Layout.inspectorIdealWidth, max: 480)
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -478,8 +489,8 @@ struct SigningPrepareView: View {
     private var tokenStatusLine: some View {
         Group {
             if store.identities.isEmpty {
-                Label("Karta nie je detegovaná: vložte eID alebo advokátsky preukaz.", systemImage: "creditcard")
-                    .font(.caption2)
+                Label("Vložte do čítačky eID alebo advokátsky preukaz SAK.", systemImage: "creditcard")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
                 Label("Karta je pripojená a aktívna.", systemImage: "creditcard.fill")
@@ -625,20 +636,24 @@ struct SigningPrepareView: View {
     }
 
 
+    var signingInspector: some View {
+        ScrollView {
+            settingsContent
+                .padding(16)
+        }
+        .safeAreaPadding(.top)
+    }
+
     private var settingsContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             // Section 1: Podpisový certifikát & PIN
             VStack(alignment: .leading, spacing: 12) {
-                Label("Podpisový certifikát", systemImage: "creditcard.fill")
-                    .font(.headline)
+                Label("Podpisový certifikát", systemImage: "person.text.rectangle")
+                    .labelStyle(SigningSectionLabelStyle())
 
                 tokenStatusLine
 
-                if store.identities.isEmpty {
-                    Text("Pripojte čítačku eID alebo advokátsky preukaz SAK.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
+                if !store.identities.isEmpty {
                     if store.signingProvider is DemoSigningProvider {
                         Label("DEMO režim: podpis nie je právne záväzný.", systemImage: "info.circle")
                             .font(.caption2)
@@ -713,12 +728,13 @@ struct SigningPrepareView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .inspectorCard(cornerRadius: 12, padding: 12)
 
             // Section 2: Parametre výstupu & TSA
             VStack(alignment: .leading, spacing: 12) {
                 Label("Parametre podpisu", systemImage: "slider.horizontal.3")
-                    .font(.headline)
+                    .labelStyle(SigningSectionLabelStyle())
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Formát výstupu")
@@ -735,12 +751,12 @@ struct SigningPrepareView: View {
                                     Text(presentation.label)
                                         .font(.callout.weight(isSelected ? .semibold : .medium))
                                     Text(presentation.format == .embeddedPAdES
-                                         ? "Podpis priamo v PDF"
+                                         ? "Priamo v PDF"
                                          : "Kontajner s XAdES")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 8)
                                 .background(
@@ -764,6 +780,7 @@ struct SigningPrepareView: View {
                             .accessibilityAddTraits(isSelected ? .isSelected : [])
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
 
                     Text(selectedOutputFormatPresentation.explanation)
                         .font(.caption2)
@@ -852,9 +869,9 @@ struct SigningPrepareView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Label("Vizuálna pečiatka v PDF", systemImage: "seal")
-                        .font(.headline)
+                        .labelStyle(SigningSectionLabelStyle())
                     Spacer()
-                    Toggle("", isOn: $store.includeVisibleSignature)
+                    Toggle("Vizuálna pečiatka v PDF", isOn: $store.includeVisibleSignature)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .disabled(store.bakedVisualStampIsBlocked)
@@ -919,11 +936,15 @@ struct SigningPrepareView: View {
                     } else {
                         Image(systemName: "iphone.gen3.radiowaves.left.and.right")
                     }
-                    Text("Podpísať mobilom")
-                        .font(.body.weight(.semibold))
+                    ViewThatFits(in: .horizontal) {
+                        Text("Podpísať mobilom").fixedSize()
+                        Text("Mobilom")
+                    }
+                    .font(.body.weight(.semibold))
                 }
                 .padding(.horizontal, 6)
             }
+            .accessibilityLabel("Podpísať mobilom")
             .buttonStyle(.bordered)
             .controlSize(.large)
             .disabled(!store.canSignViaMobile)

@@ -6,6 +6,18 @@ import SwiftUI
 import XCTest
 @testable import Chevron7App
 
+/// A test runner has no bundle icon. Borrow the packaged mark for the capture.
+@MainActor
+func installSnapshotAppIcon() throws -> NSImage? {
+    let app = NSApplication.shared
+    let previous = app.applicationIconImage
+    let icon = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Assets/Chevron7.icns")
+    app.applicationIconImage = try XCTUnwrap(NSImage(contentsOf: icon))
+    return previous
+}
+
 /// Renders every step of the first-launch guide to PNG, light and dark, at the window's
 /// default size and at its narrowest. Runs only when `CHEVRON7_SNAPSHOT_DIR` names an
 /// output folder. The status is synthetic and the buttons do nothing: no browser, Finder,
@@ -39,7 +51,8 @@ final class OnboardingSnapshotTests: XCTestCase {
         }
         let output = URL(fileURLWithPath: path).appendingPathComponent("onboarding", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        useAppIcon()
+        let previousIcon = try installSnapshotAppIcon()
+        defer { NSApplication.shared.applicationIconImage = previousIcon }
         let sizes = [("680", OnboardingView.defaultSize), ("480", NSSize(width: 480, height: 560))]
         for step in Onboarding.Step.allCases {
             for (label, size) in sizes {
@@ -77,17 +90,6 @@ final class OnboardingSnapshotTests: XCTestCase {
         }
     }
 
-    /// A test runner has no bundle icon, so the rail would show a generic folder. Lend it
-    /// the real one from Assets for the capture.
-    private func useAppIcon() {
-        let icon = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Assets/Chevron7.icns")
-        if let image = NSImage(contentsOf: icon) {
-            NSApplication.shared.applicationIconImage = image
-        }
-    }
-
     /// Renders a step, growing the capture until the whole page shows so a capture never hides
     /// what the window would cut off. Returns how far the page overflowed the requested size.
     @discardableResult
@@ -108,7 +110,8 @@ final class OnboardingSnapshotTests: XCTestCase {
 
     /// Every step fits the guide's default window without scrolling.
     func testEveryStepFitsTheDefaultWindow() throws {
-        useAppIcon()
+        let previousIcon = try installSnapshotAppIcon()
+        defer { NSApplication.shared.applicationIconImage = previousIcon }
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("onboarding-fit-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

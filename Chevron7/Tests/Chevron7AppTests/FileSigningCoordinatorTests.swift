@@ -466,6 +466,8 @@ final class FileSigningCoordinatorTests: XCTestCase {
         guard let directory = ProcessInfo.processInfo.environment["CHEVRON7_SNAPSHOT_DIR"].map({ URL(fileURLWithPath: $0) }) else {
             throw XCTSkip("Set CHEVRON7_SNAPSHOT_DIR to render the panel.")
         }
+        let previousIcon = try installSnapshotAppIcon()
+        defer { NSApplication.shared.applicationIconImage = previousIcon }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let placeholder = SigningIdentityInfo(id: EngineBridgeSigningProvider.syntheticIdentityIDPrefix + "ica",
                                               label: "Karta I.CA", issuerSummary: "I.CA", requiresPIN: true)

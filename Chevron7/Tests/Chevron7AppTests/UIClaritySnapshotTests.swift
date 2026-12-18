@@ -31,15 +31,51 @@ final class UIClaritySnapshotTests: XCTestCase {
 
     func testRenderSigningIntake() async throws {
         let output = try requireOutput()
+        let previousIcon = try installSnapshotAppIcon()
+        defer { NSApplication.shared.applicationIconImage = previousIcon }
         let settings = makeSettingsStore()
+        let provider = ClaritySnapshotProvider(payload: Data(), identities: [])
+        settings.useRealSigningProvider(provider)
         let store = SigningSessionStore(
-            signingProvider: DemoSigningProvider(), settingsStore: settings,
+            signingProvider: provider, settingsStore: settings,
             recentDocumentStore: RecentDocumentStore(settingsStore: settings, defaults: MemoryUserDefaults()))
         for size in [NSSize(width: 510, height: 600), NSSize(width: 960, height: 740),
                      NSSize(width: 1500, height: 1000)] {
             for scheme in Scheme.allCases {
                 render(SigningFlowView(store: store, openFiles: {}), named: "intake-\(Int(size.width))",
                        scheme: scheme, to: output, size: size)
+            }
+        }
+        let demo = SigningSessionStore(
+            signingProvider: DemoSigningProvider(), settingsStore: settings,
+            recentDocumentStore: RecentDocumentStore(settingsStore: settings, defaults: MemoryUserDefaults()))
+        demo.lastError = "Súbor sa nepodarilo otvoriť. Vyberte iný dokument."
+        for scheme in Scheme.allCases {
+            render(SigningFlowView(store: demo, openFiles: {}), named: "intake-demo",
+                   scheme: scheme, to: output, size: NSSize(width: 510, height: 500))
+        }
+    }
+
+    func testRenderSigningInspector() async throws {
+        let output = try requireOutput()
+        let settings = makeSettingsStore()
+        let provider = ClaritySnapshotProvider(payload: Data(), identities: [])
+        settings.useRealSigningProvider(provider)
+        let store = SigningSessionStore(
+            signingProvider: provider, settingsStore: settings,
+            recentDocumentStore: RecentDocumentStore(settingsStore: settings, defaults: MemoryUserDefaults()))
+        let document = makeTemporaryDirectory("signing-preview").appendingPathComponent("Zmluva.pdf")
+        try Self.samplePDF.write(to: document)
+        await store.addDocuments(at: [document])
+        XCTAssertEqual(store.step, .prepare)
+        XCTAssertEqual(store.document?.pageCount, 1)
+        // Capture the actual inspector without caching the separate PDFKit and vibrancy layers.
+        for width in [CGFloat(300), MacOS27Layout.inspectorIdealWidth] {
+            for scheme in Scheme.allCases {
+                let inspector = SigningPrepareView(store: store).signingInspector
+                    .background(Color(nsColor: .windowBackgroundColor))
+                render(inspector, named: "inspector-\(Int(width))", scheme: scheme, to: output,
+                       size: NSSize(width: width, height: 750))
             }
         }
     }

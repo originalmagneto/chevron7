@@ -479,12 +479,8 @@ private struct OnboardingRail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 44, height: 44)
+            Chevron7Mark(size: 44)
                 .shadow(color: Chevron7Brand.amber.opacity(0.25), radius: 8)
-                .accessibilityHidden(true)
                 .padding(.bottom, 14)
             Text("CHEVRON7")
                 .font(.caption2.weight(.semibold))
@@ -563,11 +559,7 @@ private struct OnboardingBand: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 26, height: 26)
-                .accessibilityHidden(true)
+            Chevron7Mark(size: 26)
             Text("CHEVRON7 · SPRIEVODCA")
                 .font(.caption2.weight(.semibold))
                 .tracking(1.4)

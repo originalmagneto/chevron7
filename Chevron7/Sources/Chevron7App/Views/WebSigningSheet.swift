@@ -457,12 +457,8 @@ struct Chevron7PromptHeader<Pill: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: iconSize, height: iconSize)
+            Chevron7Mark(size: iconSize)
                 .shadow(color: Chevron7Brand.amber.opacity(0.25), radius: 10)
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text("CHEVRON7")
                     .font(.caption2.weight(.semibold))

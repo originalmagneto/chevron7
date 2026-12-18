@@ -28,15 +28,90 @@ public extension View {
 
 // MARK: - Brand
 
-/// The app icon's world, for the few surfaces that carry the brand: a midnight
-/// ground and one amber light, never amber as a fill (as on the website, DESIGN.md).
+/// Shared with the iPhone's Svetlo artwork. Keep native controls and status colours.
 enum Chevron7Brand {
-    static let midnight = Color(red: 0x0A / 255, green: 0x0B / 255, blue: 0x1A / 255)
-    static let deepIndigo = Color(red: 0x15 / 255, green: 0x18 / 255, blue: 0x39 / 255)
-    static let amber = Color(red: 0xFF / 255, green: 0xB2 / 255, blue: 0x3E / 255)
-    static let signalWhite = Color(red: 0xF5 / 255, green: 0xF5 / 255, blue: 0xF7 / 255)
-    static let haze = Color(red: 0xBE / 255, green: 0xC8 / 255, blue: 0xDC / 255)
-    static let duskGrey = Color(red: 0x8D / 255, green: 0x97 / 255, blue: 0xAB / 255)
+    static let midnight = Color(red: 0x05 / 255, green: 0x0B / 255, blue: 0x1B / 255)
+    static let deepIndigo = Color(red: 0x0B / 255, green: 0x16 / 255, blue: 0x30 / 255)
+    static let amber = Color(red: 0xFF / 255, green: 0xDA / 255, blue: 0x96 / 255)
+    static let signalWhite = Color(red: 0xFA / 255, green: 0xF9 / 255, blue: 0xF7 / 255)
+    static let haze = Color(red: 0xC3 / 255, green: 0xCD / 255, blue: 0xE4 / 255)
+    static let duskGrey = Color(red: 0xA6 / 255, green: 0xB2 / 255, blue: 0xCF / 255)
+    static let sky = Color(red: 0xBD / 255, green: 0xD8 / 255, blue: 0xFF / 255)
+    static let blue = Color(red: 0x17 / 255, green: 0x3E / 255, blue: 0x83 / 255)
+    static let bronze = Color(red: 0x85 / 255, green: 0x50 / 255, blue: 0x0B / 255)
+}
+
+/// The same continuous corners as the iPhone mark, even for an opaque icon file.
+struct Chevron7Mark: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image(nsImage: NSApplication.shared.applicationIconImage)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size / 4, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Seven strokes echo the phone's opening screen, with no repeating animation.
+struct SigningIntakeMark: View {
+    let isTargeted: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let dark = scheme == .dark
+        let stroke = dark ? Chevron7Brand.sky : Chevron7Brand.blue
+        ZStack {
+            ForEach(0..<7) { index in
+                VStack(spacing: 5) {
+                    Circle()
+                        .frame(width: 4, height: 4)
+                        .opacity(index == 0 ? 1 : 0)
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(stroke.opacity(contrast == .increased || isTargeted ? 1 : 0.62))
+                .offset(y: -70)
+                .rotationEffect(.degrees(Double(index) * 360 / 7))
+            }
+            .scaleEffect(isTargeted ? 1.08 : 1)
+
+            Chevron7Mark(size: 80)
+                .shadow(color: .black.opacity(dark ? 0.34 : 0.16), radius: 8, y: 5)
+        }
+        .frame(width: 164, height: 164)
+        .background {
+            if contrast != .increased {
+                RadialGradient(colors: [dark ? Chevron7Brand.blue.opacity(0.65) : Chevron7Brand.sky.opacity(0.56), .clear],
+                               center: .center, startRadius: 16, endRadius: 155)
+                    .frame(width: 320, height: 320)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isTargeted)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct SigningSectionLabelStyle: LabelStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon
+                .frame(width: 18)
+                .foregroundStyle(contrast == .increased ? Color.primary :
+                                    (scheme == .dark ? Chevron7Brand.amber : Chevron7Brand.bronze))
+            configuration.title
+        }
+        .font(.headline)
+        .accessibilityAddTraits(.isHeader)
+    }
 }
 
 // MARK: - Sticky Bottom Action Bar

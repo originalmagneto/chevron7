@@ -441,7 +441,7 @@ struct FileSigningPanel: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Label("Dokumenty", systemImage: "doc.on.doc")
-                    .font(.headline)
+                    .labelStyle(SigningSectionLabelStyle())
                 Spacer()
                 Text("\(rows.count + others.count)")
                     .font(.caption.weight(.semibold).monospacedDigit())
@@ -510,7 +510,7 @@ struct FileSigningPanel: View {
     private var settingsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Nastavenie podpisu", systemImage: "slider.horizontal.3")
-                .font(.headline)
+                .labelStyle(SigningSectionLabelStyle())
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
                 settingRow("Certifikát", symbol: "person.text.rectangle") { certificate }
                 if coordinator.needsPIN, coordinator.store?.batchPhase != .ready {

@@ -1,0 +1,1 @@
+- **Na úvodnej obrazovke vidíte aj skratku ⌘O na výber dokumentov.** Pri podpisovaní ľahšie rozoznáte nastavenia certifikátu, formátu a vizuálnej pečiatky podľa zvýraznených ikon.
