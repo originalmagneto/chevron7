@@ -29,12 +29,11 @@ final class FoundationModelGateTests: XCTestCase {
         }
     }
 
-    /// Never observes cancellation and blocks for `seconds`, like a wedged model call.
+    /// Simulate a model that ignores cancellation without spinning on a worker thread.
     private struct StubbornJudge: FoundationJudging {
         let seconds: Double
         func judge(crop: CGImage, hint: SecurityElement.Kind?, context: String) async throws -> FoundationJudgement {
-            let start = Date()
-            while Date().timeIntervalSince(start) < seconds { /* spin */ }
+            try await Task.detached { try await Task.sleep(for: .seconds(seconds)) }.value
             return FoundationModelGateTests.answer
         }
     }
@@ -94,12 +93,11 @@ final class FoundationModelGateTests: XCTestCase {
         let first = try await stubborn.classify(crop: image, hint: nil)
         XCTAssertTrue(first.isUnsure)
 
-        let judge = InFlightJudge(delay: 0)
-        let next = FoundationModelClassifier(judge: judge, timeoutSeconds: 5, gate: gate)
-        let start = Date()
-        _ = try await next.classify(crop: image, hint: nil)
-        XCTAssertGreaterThan(Date().timeIntervalSince(start), 0.25,
-                             "Ďalšia otázka čaká, kým opustené volanie modelu neskončí")
+        // A fresh gate becomes warm only when the first judge answers. If timeout
+        // or the cap released its lease early, the next holder would still see a cold gate.
+        let lease = await gate.acquire()
+        XCTAssertFalse(lease.isCold, "Ďalšia požiadavka musí počkať na odpoveď modelu")
+        await gate.release(lease, answered: false)
     }
 
     func testWedgedCallReleasesTheModelAfterTheCap() async throws {

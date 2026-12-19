@@ -2,7 +2,7 @@
 
 The engine uses EU DSS (`esig/dss`) as plain Maven artifacts from Maven Central, pinned by `<dss.version>` in `engine/pom.xml`. Nothing of DSS is vendored or patched. Dependabot (`.github/dependabot.yml`) opens one grouped pull request when a new DSS version is published; the same checklist applies to a manual bump.
 
-The previous upgrade, 6.4 to 6.5.1, is recorded in [`Chevron7/docs/DSS-6.5.1-UPGRADE-FINDINGS-2026-11-20.md`](../../Chevron7/docs/DSS-6.5.1-UPGRADE-FINDINGS-2026-11-20.md).
+For the previous upgrade from 6.4 to 6.5.1, see `DSS-6.5.1-UPGRADE-FINDINGS-2026-11-20.md` in the macOS app's docs directory.
 
 ## Checklist
 

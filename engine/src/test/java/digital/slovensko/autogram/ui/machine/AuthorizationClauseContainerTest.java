@@ -40,7 +40,7 @@ class AuthorizationClauseContainerTest {
         assertAuthorized(repacked, signExistingContainer(repacked));
     }
 
-    /// The container the app writes (`AuthorizationContainer.adding` in Chevron7Kit): entries
+    /// The container the app writes (`AuthorizationContainer.adding` in the Swift client): entries
     /// sorted and stored, the clause's name flagged UTF-8. Made once from a container that
     /// `TestContainers` signed and the sample PDF, so it holds nothing private.
     @Test
