@@ -1,0 +1,1 @@
+- Karty dokumentov v Codexe zobrazia stav a akcie v jednom riadku. Podpis PDF s časovou pečiatkou pripravíte jedným kliknutím a osobne potvrdíte v menšom okne. Karta priebežne sleduje stav žiadosti. Plugin rozpoznáva aj bežné slovenské a anglické požiadavky.

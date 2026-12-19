@@ -1,6 +1,6 @@
 ---
 name: pdfa
-description: Check PDF/A compliance or convert a local PDF to a verified PDF/A-2b copy in Chevron7 (prevod do PDF/A, konverzia PDF/A, archívne PDF). Use before signing when requested. Excludes guaranteed conversion and OCR.
+description: Check PDF/A compliance or make a verified PDF/A-2b copy. Prekonvertuj to do PDF/A, preveď do PDF/A, skontroluj PDF/A, je toto PDF vhodné na archiváciu, archívne PDF, prevod do PDFA, convert to PDF/A, check PDF/A compliance. Excludes guaranteed conversion and OCR.
 ---
 
 # PDF/A in Chevron7

@@ -1,6 +1,6 @@
 ---
 name: dokument
-description: Use Chevron7 on macOS for document selection, signature inspection, general signing, pending jobs and delivery recovery. For specialized QES, QTS or PDF/A requests use the matching plugin skill. Use for Slovak requests such as „over podpisy“ or „priprav na podpis“.
+description: Select local documents, track or cancel a pending signature, recover an output or combine PDF/A and signing. Vyber dokument, priprav na podpis, zruš žiadosť, skontroluj stav podpisovania, preveď do PDF/A a podpíš, convert then sign. For signing or signer identity use qes, for timestamps qts, for archival copies pdfa.
 ---
 
 # Chevron7
@@ -44,7 +44,7 @@ a refused action, enable access, move documents or broaden the folder.
 
 1. Use the selected input and any explicitly requested attachments. Propose
    a sibling output named after the input with a "-podpisane" suffix and the
-   target extension. Confirm only missing choices. Show the proposed name,
+   target extension. For an ordinary single PDF default to PAdES with timestamp (T) unless the user specifies otherwise. Ask only about ambiguous files or conflicting requirements. Preparation alone does not authorize a signature. Show the proposed name,
    format and timestamp choice before requesting the signature. For a PDF use `pades` to sign
    inside the PDF. For an ASiC-E container use `asice`. Level `B` requests
    no timestamp and `T` requests a timestamp. Never overwrite an existing

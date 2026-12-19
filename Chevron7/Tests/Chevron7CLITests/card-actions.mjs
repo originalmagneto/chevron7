@@ -26,8 +26,9 @@ function host({ writable = true, supported = true, result = pdf, path = file } =
   let receive, timeout;
   const parent = { postMessage: m => sent.push(m) };
   const document = {
+    addEventListener() {},
     createElement: tag => elements[tag] = new Element(tag),
-    querySelector: tag => elements[tag] ??= new Element(tag),
+    querySelector: tag => tag === "template" ? {content:{cloneNode:()=>new Element("svg")}} : elements[tag] ??= new Element(tag),
   };
   runInNewContext(script, {
     document, parent, crypto: { randomUUID },
@@ -51,22 +52,22 @@ function host({ writable = true, supported = true, result = pdf, path = file } =
 for (const options of [{writable:false},{supported:false},{path:"/test/Other.pdf"}])
   assert.equal(host(options).buttons().length, 0);
 const protectedPDF = host({result:{...pdf, signed:true, canRewrite:false}});
-assert.ok(!protectedPDF.buttons().some(b => b.textContent.includes("kópiu")));
+assert.ok(!protectedPDF.buttons().some(b => b.textContent.includes("Konvertovať")));
 protectedPDF.click("Overiť podpisy");
 assert.equal(protectedPDF.calls()[0].params.name, "chevron7_validate");
 
 const card = host();
-card.click("Vytvoriť kópiu PDF/A-2b");
+card.click("Konvertovať");
 const copy = card.calls()[0].params.arguments.output;
 assert.equal(copy, "/test/Zmluva-PDFA.pdf");
 card.answer({matches2b:true,output:{path:copy},signed:false});
-card.click("Pripraviť na podpis");
+card.click("");
 assert.equal(card.calls().length, 1);
 const [format,level] = card.elements.nav.children;
 format.children[0].value = "asice";
 level.children[0].value = "B";
-card.click("Otvoriť v Chevron7");
-card.click("Otvoriť v Chevron7");
+card.click("Podpísať");
+card.click("Podpísať");
 assert.equal(card.calls().length, 2);
 const sign = card.calls()[1];
 assert.equal(sign.params.name, "chevron7_sign");
@@ -76,7 +77,7 @@ assert.ok(sign.params.arguments.requestKey);
 card.send({id:sign.id,error:{}}, {});
 card.send({id:99,error:{}});
 card.answer({jobId:"one",state:"awaitingConfirmation"});
-card.click("Obnoviť stav");
+card.expire();
 assert.equal(card.calls()[2].params.arguments.jobId, "one");
 card.answer({jobId:"one",state:"awaitingConfirmation"});
 card.click("Zrušiť žiadosť");
@@ -85,8 +86,10 @@ card.answer({jobId:"one",state:"cancelled"});
 assert.equal(card.buttons().length, 0);
 
 const unknown = host();
-unknown.click("Pripraviť na podpis");
-unknown.click("Otvoriť v Chevron7");
+
+unknown.click("Podpísať");
+assert.equal(unknown.calls()[0].params.arguments.format, "pades");
+assert.equal(unknown.calls()[0].params.arguments.level, "T");
 unknown.expire();
 unknown.answer({jobId:"late",state:"awaitingConfirmation"});
 assert.equal(unknown.buttons().length, 0);

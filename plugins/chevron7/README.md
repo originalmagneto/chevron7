@@ -70,6 +70,10 @@ Zdrojom oboch katalógov je [repozitár Chevron7](https://github.com/originalmag
 
 V správe pluginov asistenta vypnite alebo odinštalujte Chevron7. Pri ručnom pripojení odstráňte len položku `chevron7` zo zoznamu serverov MCP. Znova otvorte klienta. Súbory v `~/Chevron7-MCP` zostanú na Macu aj po odpojení.
 
-### Interaktívne karty od verzie 1.38.0
+### Interaktívne karty od verzie 1.39.0
 
-Ak chat povoľuje volania nástrojov z karty, pri dokumente môžete skontrolovať PDF/A, vytvoriť kópiu PDF/A-2b alebo overiť podpisy. Pri príprave podpisu vyberte formát a časovú pečiatku. Tlačidlom **Otvoriť v Chevron7** odošlete žiadosť do aplikácie. Skontrolujte dokument a potvrďte podpis v jej okne. Kým čaká na potvrdenie, môžete žiadosť zrušiť. **Obnoviť stav** zobrazí aktuálny výsledok. Ak je výsledok neistý, pred ďalšou žiadosťou skontrolujte aplikáciu a výstupný priečinok.
+Ak chat povoľuje volania z karty, tlačidlom **Konvertovať** vytvoríte overenú kópiu PDF/A-2b. **Podpísať** otvorí osobné potvrdenie pre PAdES s časovou pečiatkou. Ikonou nastavení môžete ešte pred odoslaním zvoliť ASiC-E alebo podpis bez pečiatky. Skontrolujte dokument a potvrďte podpis v Chevron7.
+
+Karta priebežne obnovuje stav žiadosti, kým je viditeľná. Počas čakania na potvrdenie môžete žiadosť zrušiť. Aktualizáciu môžete vyžiadať aj tlačidlom **Obnoviť stav**. Ak je výsledok neistý, skontrolujte aplikáciu a výstupný priečinok. Žiadosť neopakujte.
+
+Názov pluginu v pokyne nie je povinný. Skúste „Kto podpísal túto zmluvu?“, „Má to časovú pečiatku?“ alebo „Skontroluj PDF/A“. O výbere postupu rozhoduje hostiteľ.

@@ -44,7 +44,7 @@ final class MCPDiagnosticsTests: XCTestCase, @unchecked Sendable {
 
     func testListingAndReadEventsAreScopedAndBounded() async throws {
         let session = MCPDiagnostics(StdioTransport(), names: ["chevron7_inspect"])
-        await session.observeListing(Data(#"{"result":{"tools":[{"name":"chevron7_inspect","_meta":{"ui":{"resourceUri":"ui://chevron7/document-v2.html"}}}]}}"#.utf8))
+        await session.observeListing(Data(#"{"result":{"tools":[{"name":"chevron7_inspect","_meta":{"ui":{"resourceUri":"ui://chevron7/document-v3.html"}}}]}}"#.utf8))
         for _ in 0..<24 { await session.record("tools/call", tool: "/secret") }
         await session.record("resources/read", cardRead: true)
         let result = await session.snapshot(name: "/secret", version: "secret", protocolVersion: nil, capabilities: nil)

@@ -75,7 +75,7 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
         var style: NSWindow.StyleMask = [.titled, .closable, .utilityWindow, .resizable, .fullSizeContentView]
         if isIntegration { style.insert(.nonactivatingPanel) }
         let panel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: NSSize(width: isIntegration ? 760 : max(size.width, 900), height: isIntegration ? 610 : max(size.height, 600))),
+            contentRect: NSRect(origin: .zero, size: isIntegration ? IntegrationPanelLayout.initial : NSSize(width: max(size.width, 900), height: max(size.height, 600))),
             styleMask: style,
             backing: .buffered,
             defer: false)
@@ -90,7 +90,7 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.minSize = isIntegration ? NSSize(width: 690, height: 500) : NSSize(width: 860, height: 560)
+        panel.minSize = isIntegration ? IntegrationPanelLayout.minimum : NSSize(width: 860, height: 560)
         place(panel)
 
         let delegate = WebSigningPanelDelegate(coordinator: coordinator)
@@ -217,3 +217,9 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
     }
 }
 
+
+enum IntegrationPanelLayout {
+    static let minimum = NSSize(width: 620, height: 460)
+    static let initial = NSSize(width: 656, height: 510)
+    static let previewWidth: CGFloat = 196
+}

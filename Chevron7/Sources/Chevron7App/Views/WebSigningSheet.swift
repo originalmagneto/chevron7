@@ -20,21 +20,21 @@ struct WebSigningSheet: View {
             WebSigningBrandHeader(host: coordinator.pending?.request.pageHost, integration: coordinator.isIntegrationRequest,
                                   browser: coordinator.requestBrowser)
 
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: compact ? 8 : 16) {
                 if let banner = coordinator.signatureCheck.bannerModel {
                     SignatureBanner(model: banner)
                 }
 
-                HStack(alignment: .top, spacing: compact ? 14 : 24) {
+                HStack(alignment: .top, spacing: compact ? 10 : 24) {
                     if let pending = coordinator.pending, let document = pending.pdfDocument {
                         WebSigningDocumentPreview(document: document, filename: pending.request.filename)
-                            .frame(width: compact ? 245 : 360)
+                            .frame(width: compact ? IntegrationPanelLayout.previewWidth : 360)
                             .frame(minHeight: compact ? 220 : 460)
                     } else if let pending = coordinator.pending, let preview = coordinator.formPreview {
                         // A fixed slot, so the panel does not resize while the form renders.
                         WebSigningFormPreview(preview: preview, filename: pending.request.filename,
                                               onDisplayFailure: coordinator.formPreviewCouldNotBeShown)
-                            .frame(width: compact ? 245 : 400)
+                            .frame(width: compact ? IntegrationPanelLayout.previewWidth : 400)
                             .frame(minHeight: compact ? 220 : 460)
                     }
                     if compact {
@@ -44,14 +44,14 @@ struct WebSigningSheet: View {
                     }
                 }
             }
-            .padding(.horizontal, compact ? 16 : 24)
-            .padding(.top, compact ? 12 : 20)
+            .padding(.horizontal, compact ? 12 : 24)
+            .padding(.top, compact ? 8 : 20)
             .padding(.bottom, 16)
             .frame(maxHeight: .infinity, alignment: .top)
 
             actions
         }
-        .frame(minWidth: compact ? 690 : 860, idealWidth: compact ? 760 : 920, maxWidth: 1100)
+        .frame(minWidth: compact ? IntegrationPanelLayout.minimum.width : 860, idealWidth: compact ? IntegrationPanelLayout.initial.width : 920, maxWidth: 1100)
         .chevronWorkspace()
         .onChange(of: coordinator.pinFocusRequest) {
             pinFocused = true
@@ -524,8 +524,18 @@ struct WebSigningBrandHeader: View {
     var browser: WebSignBrowser = .safari
 
     var body: some View {
-        Chevron7PromptHeader(title: integration ? "Podpísať dokument z inej aplikácie" : "Podpísať dokument zo stránky") {
-            originPill
+        if integration {
+            HStack(spacing: 10) {
+                Chevron7Mark(size: 30)
+                Text("Potvrdiť podpis").font(.headline)
+                Spacer()
+                Text("Lokálna požiadavka z inej aplikácie").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.bar)
+        } else {
+            Chevron7PromptHeader(title: "Podpísať dokument zo stránky") { originPill }
         }
     }
 

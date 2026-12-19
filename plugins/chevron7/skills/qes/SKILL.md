@@ -1,6 +1,6 @@
 ---
 name: qes
-description: Use Chevron7 for qualified electronic signatures (QES, KEP, kvalifikovaný elektronický podpis), PAdES or ASiC-E signing, checking who signed which document, and interpreting signature qualification. For timestamp-only questions use qts.
+description: Sign a PDF or contract, verify signatures or identify signers. Podpíš mi túto zmluvu, podpíš mi toto PDF, podpisat PDF, kto podpísal túto zmluvu, over podpisy, je tento podpis kvalifikovaný, je podpis platný, sign this PDF, who signed this, verify signature. QES, KEP, kvalifikovaný elektronický podpis, PAdES, ASiC-E. Excludes handwritten graphics and email footers.
 ---
 
 # Qualified signatures in Chevron7
@@ -20,6 +20,6 @@ Walk `tree.signatures` and every `tree.documents[].nested` recursively. Keep the
 
 ## Prepare a new signature
 
-Only on explicit instruction, confirm missing choices for format, attachments and timestamp. Use PAdES for a signature inside a PDF or ASiC-E for a container. Verify existing signatures first when adding a signature. Do not rewrite signed files. The MCP signing input supports a PDF, a PDF with ASiC-E attachments, or one finished XDCF for ASiC-E. Stop if asked to extend an existing ASiC-E through this tool.
+Only on explicit instruction, follow the shared defaults for a single PDF. Ask about ambiguous attachments or conflicting requirements. Use PAdES for a signature inside a PDF or ASiC-E for a container. Verify existing signatures first when adding a signature. Do not rewrite signed files. The MCP signing input supports a PDF, a PDF with ASiC-E attachments, or one finished XDCF for ASiC-E. Stop if asked to extend an existing ASiC-E through this tool.
 
 For a requested PDF/A copy follow [pdfa](../pdfa/SKILL.md) first. Use the verified copy as input. Request signing once and leave review and credentials in the native window. A card click may already have initiated the job. Do not duplicate it. Report output delivery, validation, QES and time evidence separately. If the required qualification is missing, retain the result and explain what remains unconfirmed.

@@ -1,6 +1,6 @@
 ---
 name: qts
-description: Check or request signature timestamps in Chevron7 (QTS, KČP, kvalifikovaná časová pečiatka). Distinguish declared signing time, timestamp on data, timestamp on a signature and confirmed qualification in PDF or ASiC-E.
+description: Check timestamps or include a timestamp when signing. Má to časovú pečiatku, over časovú pečiatku, podpis s pečiatkou, podpíš s časovou pečiatkou, kedy bol podpis časovo opečiatkovaný, check timestamp, sign with timestamp. QTS, KČP, kvalifikovaná časová pečiatka.
 ---
 
 # Timestamp evidence in Chevron7
