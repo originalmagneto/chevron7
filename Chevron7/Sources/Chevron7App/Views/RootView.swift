@@ -35,7 +35,13 @@ struct RootView: View {
     @AppStorage("sidebar.signedDocumentsExpanded") private var signedDocumentsExpanded = true
     @AppStorage("sidebar.recentDocumentsExpanded") private var recentDocumentsExpanded = true
     @AppStorage("sidebar.conversionsExpanded") private var conversionsExpanded = true
-    @AppStorage(Onboarding.assistantTipKey) private var showAssistantTip = false
+    @AppStorage("assistants.dismissedIssue") private var dismissedIssue = ""
+    private let assistants = AssistantInventory.shared
+    private var assistantReminder: Binding<Bool> {
+        Binding(get: {
+            AppLaunchMode.current == .normal && !assistants.attention.isEmpty && assistants.reminderID != dismissedIssue
+        }, set: { if !$0 { dismissedIssue = assistants.reminderID } })
+    }
     /// A register row the sidebar asked the Register to open; the Register clears it.
     @State private var requestedEvidenceRecordID: UUID?
     @State private var showAllSignedDocuments = false
@@ -456,6 +462,12 @@ struct RootView: View {
             }
             // Token events wake the same reader as the periodic fallback.
             .task { await model.cardReader.watch() }
+            .task {
+                if AppLaunchMode.current == .normal { await assistants.refresh() }
+            }
+            .onChange(of: assistants.reminderID) { _, value in
+                if value.isEmpty { dismissedIssue = "" }
+            }
             .onChange(of: CardPresenceMonitor.shared.revision) {
                 Task { await model.cardReader.tokensChanged() }
             }
@@ -646,7 +658,7 @@ struct RootView: View {
         switch selection {
         case .signing:
             SigningFlowView(store: signingStore, openFiles: openMoreFiles,
-                            assistantTip: AppLaunchMode.current == .normal ? $showAssistantTip : .constant(false))
+                            assistantTip: assistantReminder)
         case .zako:
             ZakoFlowView(store: zakoStore)
         case .evidence:

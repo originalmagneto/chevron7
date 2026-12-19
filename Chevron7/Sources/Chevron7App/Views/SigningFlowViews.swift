@@ -131,7 +131,7 @@ struct SigningIntakeView: View {
                         .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
                 } else if assistantTip.wrappedValue {
                     HStack(spacing: 12) {
-                        AssistantSetupLink()
+                        AssistantSetupLink(reminder: true)
                         Button {
                             assistantTip.wrappedValue = false
                         } label: {

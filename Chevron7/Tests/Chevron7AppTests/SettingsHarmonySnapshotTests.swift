@@ -24,6 +24,13 @@ final class SettingsHarmonySnapshotTests: XCTestCase {
                 try captureAppScreen(screen, named: "plugins-\(client.id)", dark: dark,
                                      size: NSSize(width: 540, height: 610), in: output)
             }
+            let ready = AssistantStatus(state: .installed, version: "1.39.2", mcp: true)
+            let partial = AssistantStatus(state: .installed, version: "1.1.0", outdated: true, mcp: true,
+                                          missingSkills: ["qes", "qts", "pdfa"])
+            try captureAppScreen(AssistantSettingsPane(previewStatus: ready), named: "ready", dark: dark,
+                                 size: NSSize(width: 540, height: 610), in: output)
+            try captureAppScreen(AssistantSettingsPane(client: .claude, previewStatus: partial),
+                                 named: "partial", dark: dark, size: NSSize(width: 540, height: 680), in: output)
             try captureAppScreen(AssistantSettingsPane(), named: "manual", dark: dark,
                                  size: NSSize(width: 540, height: 560), in: output)
         }

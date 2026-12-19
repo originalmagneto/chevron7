@@ -9,23 +9,24 @@ import SwiftUI
 private final class PluginInstallation {
     static let shared = PluginInstallation()
     var running: AssistantClient?
-    var installed = Set<AssistantClient>()
+    var justInstalled: AssistantClient?
     var errors = [AssistantClient: String]()
 
     func start(_ client: AssistantClient) {
-        guard running == nil, !installed.contains(client), client != .other else { return }
+        guard running == nil, client != .other else { return }
         running = client
         errors[client] = nil
         Task {
             defer { running = nil }
             do {
                 try await Task.detached { try AssistantPluginInstaller.installLocally(client) }.value
-                installed.insert(client)
+                justInstalled = client
             } catch AssistantPluginInstaller.Failure.otherCatalog {
                 errors[client] = "Katalóg Chevron7 už má iný zdroj. Skontrolujte ho v správe pluginov asistenta. Zdroj sme nezmenili."
             } catch {
                 errors[client] = "Inštaláciu sa nepodarilo potvrdiť. Najprv skontrolujte pluginy v aplikácii \(client.rawValue). Ak Chevron7 chýba, použite ručný postup."
             }
+            await AssistantInventory.shared.refresh()
         }
     }
 }
@@ -33,15 +34,16 @@ private final class PluginInstallation {
 struct AssistantSettingsPane: View {
     @Environment(\.settingsReadDeviceStatus) private var live
     @State private var client: AssistantClient
-    @State private var direct: AssistantClient?
+    private let preview: AssistantStatus
     @State private var confirm = false
     @State private var showCommands = false
     @State private var copied: String?
+    private let inventory = AssistantInventory.shared
     private let installation = PluginInstallation.shared
 
-    init(client: AssistantClient = .codex, previewDirect: Bool = false) {
+    init(client: AssistantClient = .codex, previewDirect: Bool = false, previewStatus: AssistantStatus? = nil) {
         _client = State(initialValue: client)
-        _direct = State(initialValue: previewDirect ? client : nil)
+        preview = previewStatus ?? AssistantStatus(state: .missing, direct: previewDirect)
     }
 
     var body: some View {
@@ -89,15 +91,16 @@ struct AssistantSettingsPane: View {
                     .labelStyle(ChevronSectionLabelStyle())
             }
         }
-        .task(id: client) {
+        .task {
             guard live else { return }
-            direct = nil
-            let selected = client
-            guard selected != .other, AssistantPluginInstaller.isInApplications() else { return }
-            let available = await Task.detached {
-                selected.signedTool(home: FileManager.default.homeDirectoryForCurrentUser) != nil
-            }.value
-            if !Task.isCancelled && available { direct = selected }
+            await inventory.refresh()
+            if let first = inventory.attention.first { client = first }
+            else if inventory.states[.codex]?.detected != true && inventory.states[.claude]?.detected == true {
+                client = .claude
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if live { Task { await inventory.refresh() } }
         }
         .onChange(of: client) { _, _ in
             showCommands = false
@@ -117,19 +120,38 @@ struct AssistantSettingsPane: View {
     }
 
     @ViewBuilder private var plugin: some View {
-        if installation.installed.contains(client) {
-            Label("Plugin je nainštalovaný. Znova otvorte \(client.rawValue) a začnite nový chat.", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-        } else if installation.running == client {
+        let status = live ? inventory.states[client] : preview
+        if installation.running == client {
             HStack {
                 ProgressView().controlSize(.small)
                 Text("Inštalujem plugin pre \(client.rawValue)…")
             }
-        } else {
-            if let error = installation.errors[client] {
+        } else if let status {
+            if status.state != .missing {
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label("Plugin Chevron7" + (status.version.map { " " + $0 } ?? ""),
+                              systemImage: status.complete ? "checkmark.circle.fill" : "info.circle")
+                            .foregroundStyle(status.complete ? Color.green : Color.primary)
+                        Text(status.description).foregroundStyle(.secondary)
+                        if status.complete && installation.justInstalled == client {
+                            Text("Znova otvorte asistenta a začnite nový chat.")
+                        }
+                    }
+                    Spacer()
+                    Button { Task { await inventory.refresh() } } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }.help("Znova skontrolovať").accessibilityLabel("Znova skontrolovať")
+                }
+                if status.state == .installed && (!status.complete || status.outdated) {
+                    Text("V správe pluginov asistenta skontrolujte aktualizáciu Chevron7. Potom asistenta znova otvorte.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            if !status.complete, let error = installation.errors[client] {
                 Label(error, systemImage: "exclamationmark.triangle")
             }
-            if direct == client {
+            if status.state == .missing && status.direct {
                 HStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Plugin Chevron7").fontWeight(.semibold)
@@ -144,9 +166,11 @@ struct AssistantSettingsPane: View {
                 DisclosureGroup("Ručná inštalácia cez Terminál", isExpanded: $showCommands) {
                     terminal
                 }
-            } else {
+            } else if status.state == .missing {
                 terminal
             }
+        } else {
+            ProgressView("Kontrolujem plugin, MCP a skilly…").controlSize(.small)
         }
     }
 

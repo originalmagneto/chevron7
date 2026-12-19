@@ -5,14 +5,25 @@ import SwiftUI
 
 /// One optional route to the instructions from the welcome page and the empty workspace.
 struct AssistantSetupLink: View {
+    var reminder = false
+    private var reason: String {
+        let inventory = AssistantInventory.shared
+        if inventory.attention.count == 1, let client = inventory.attention.first,
+           let status = inventory.states[client] { return status.reminder }
+        return "Pozrite si stav pluginov a skillov v nastaveniach."
+    }
+    private var clients: String {
+        AssistantInventory.shared.attention.map(\.rawValue).joined(separator: ", ")
+    }
+
     var body: some View {
         OpenSettingsButton(pane: .assistants) {
             HStack(spacing: 12) {
                 ChevronSymbolTile(symbol: SettingsPane.assistants.symbol, size: 30)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Pluginy pre Codex a Claude Code")
+                    Text(reminder && !clients.isEmpty ? "Chevron7 pre " + clients : "Pluginy pre Codex a Claude Code")
                         .font(.body.weight(.semibold))
-                    Text("Overujte podpisy cez asistenta. Pozrite si návod na inštaláciu aj pre ďalších klientov MCP.")
+                    Text(reminder && !clients.isEmpty ? reason : "Overujte podpisy cez asistenta. Pozrite si návod na inštaláciu aj pre ďalších klientov MCP.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
