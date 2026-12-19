@@ -1,0 +1,1 @@
+- Plugin Chevron7 pre Codex a Claude Code môžete aktualizovať samostatne jedným kliknutím v nastaveniach alebo priamo v okne podpisovania.

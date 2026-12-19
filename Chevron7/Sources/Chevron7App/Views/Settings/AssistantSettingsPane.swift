@@ -6,25 +6,40 @@ import SwiftUI
 
 /// Keep an explicit installation running if the user visits another pane.
 @MainActor @Observable
-private final class PluginInstallation {
+final class PluginInstallation {
     static let shared = PluginInstallation()
     var running: AssistantClient?
     var justInstalled: AssistantClient?
     var errors = [AssistantClient: String]()
 
-    func start(_ client: AssistantClient) {
+    var updating = false
+
+    func start(_ client: AssistantClient, updatingTo target: String? = nil) {
         guard running == nil, client != .other else { return }
         running = client
+        updating = target != nil
+        justInstalled = nil
         errors[client] = nil
         Task {
-            defer { running = nil }
+            defer {
+                running = nil
+                updating = false
+            }
             do {
-                try await Task.detached { try AssistantPluginInstaller.installLocally(client) }.value
+                try await Task.detached {
+                    if let target {
+                        try AssistantPluginInstaller.updateLocally(client, target: target)
+                    } else {
+                        try AssistantPluginInstaller.installLocally(client)
+                    }
+                }.value
                 justInstalled = client
             } catch AssistantPluginInstaller.Failure.otherCatalog {
                 errors[client] = "Katalóg Chevron7 už má iný zdroj. Skontrolujte ho v správe pluginov asistenta. Zdroj sme nezmenili."
             } catch {
-                errors[client] = "Inštaláciu sa nepodarilo potvrdiť. Najprv skontrolujte pluginy v aplikácii \(client.rawValue). Ak Chevron7 chýba, použite ručný postup."
+                errors[client] = updating
+                    ? "Aktualizáciu sa nepodarilo overiť. Skontrolujte plugin v aplikácii \(client.rawValue)."
+                    : "Inštaláciu sa nepodarilo potvrdiť. Najprv skontrolujte pluginy v aplikácii \(client.rawValue). Ak Chevron7 chýba, použite ručný postup."
             }
             await AssistantInventory.shared.refresh()
         }
@@ -124,31 +139,34 @@ struct AssistantSettingsPane: View {
         if installation.running == client {
             HStack {
                 ProgressView().controlSize(.small)
-                Text("Inštalujem plugin pre \(client.rawValue)…")
+                Text(installation.updating ? "Aktualizujem plugin…" : "Inštalujem plugin pre \(client.rawValue)…")
             }
         } else if let status {
             if status.state != .missing {
                 HStack {
                     VStack(alignment: .leading, spacing: 5) {
                         Label("Plugin Chevron7" + (status.version.map { " " + $0 } ?? ""),
-                              systemImage: status.complete ? "checkmark.circle.fill" : "info.circle")
-                            .foregroundStyle(status.complete ? Color.green : Color.primary)
+                              systemImage: status.outdated ? "arrow.triangle.2.circlepath" : status.complete ? "checkmark.circle.fill" : "info.circle")
+                            .foregroundStyle(status.outdated ? Color.orange : status.complete ? Color.green : Color.primary)
                         Text(status.description).foregroundStyle(.secondary)
                         if status.complete && installation.justInstalled == client {
                             Text("Znova otvorte asistenta a začnite nový chat.")
                         }
                     }
                     Spacer()
+                    if status.canUpdate, let target = status.updateVersion {
+                        PluginUpdateButton(client: client, target: target)
+                    }
                     Button { Task { await inventory.refresh() } } label: {
                         Image(systemName: "arrow.clockwise")
                     }.help("Znova skontrolovať").accessibilityLabel("Znova skontrolovať")
                 }
-                if status.state == .installed && (!status.complete || status.outdated) {
+                if status.state == .installed && !status.canUpdate && (!status.complete || status.outdated) {
                     Text("V správe pluginov asistenta skontrolujte aktualizáciu Chevron7. Potom asistenta znova otvorte.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }
-            if !status.complete, let error = installation.errors[client] {
+            if !status.complete || status.outdated, let error = installation.errors[client] {
                 Label(error, systemImage: "exclamationmark.triangle")
             }
             if status.state == .missing && status.direct {

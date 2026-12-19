@@ -9,7 +9,9 @@ struct AssistantStatus: Equatable, Sendable {
     enum State: Equatable { case missing, manual, disabled, unknown, installed }
     var state: State
     var version: String?
-    var outdated = false
+    var updateVersion: String?
+    var outdated: Bool { updateVersion != nil }
+    var canUpdate: Bool { state == .installed && outdated && direct && !manualAlso }
     var mcp = false
     var missingSkills = [String]()
     var direct = false
@@ -38,7 +40,7 @@ struct AssistantStatus: Equatable, Sendable {
             var parts = [mcp ? "MCP nakonfigurované" : "MCP treba skontrolovať",
                          missingSkills.isEmpty ? "Skilly 4/4" : "Chýbajú skilly: " + missingSkills.joined(separator: ", ")]
             if manualAlso { parts.append("Vypnite duplicitné ručné pripojenie.") }
-            if outdated { parts.append("Dostupná je novšia verzia pluginu.") }
+            if let updateVersion { parts.append("Dostupná verzia " + updateVersion) }
             return parts.joined(separator: " · ")
         }
     }
@@ -48,6 +50,17 @@ struct AssistantProfile {
     let home: URL
     let helper: String
     let bundledVersion: String?
+    static func bundledVersion(for client: AssistantClient) -> String? {
+        guard client != .other else { return nil }
+        let directory = client == .codex ? ".codex-plugin" : ".claude-plugin"
+        let file = URL(fileURLWithPath: AssistantClient.catalog)
+            .appendingPathComponent("plugins/chevron7/\(directory)/plugin.json")
+        guard let data = try? Data(contentsOf: file),
+              let manifest = try? JSONSerialization.jsonObject(with: data) as? Object,
+              manifest["name"] as? String == "chevron7" else { return nil }
+        return manifest["version"] as? String
+    }
+
     private static let key = "chevron7@chevron7"
     private typealias Object = [String: Any]
 
@@ -155,7 +168,7 @@ struct AssistantProfile {
             return try read(file)?.components(separatedBy: .newlines).contains("name: " + name) != true
         }
         return AssistantStatus(state: .installed, version: version,
-                               outdated: bundledVersion.map { version.compare($0, options: .numeric) == .orderedAscending } ?? false,
+                               updateVersion: bundledVersion.flatMap { version.compare($0, options: .numeric) == .orderedAscending ? $0 : nil },
                                mcp: mcp, missingSkills: missing, manualAlso: manual)
     }
 }
@@ -181,11 +194,10 @@ final class AssistantInventory {
         generation += 1
         let request = generation
         let values = await Task.detached {
-            let profile = AssistantProfile(home: FileManager.default.homeDirectoryForCurrentUser,
-                helper: AssistantClient.helper,
-                bundledVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
             var result = [AssistantClient: AssistantStatus]()
             for client in [AssistantClient.codex, .claude] {
+                let profile = AssistantProfile(home: FileManager.default.homeDirectoryForCurrentUser,
+                    helper: AssistantClient.helper, bundledVersion: AssistantProfile.bundledVersion(for: client))
                 let found = client.signedTool(home: profile.home) != nil
                 var state = profile.scan(client, toolFound: found)
                 state.direct = found && AssistantPluginInstaller.isInApplications()

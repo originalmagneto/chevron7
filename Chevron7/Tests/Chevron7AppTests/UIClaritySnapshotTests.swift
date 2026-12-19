@@ -45,6 +45,12 @@ final class UIClaritySnapshotTests: XCTestCase {
                 render(SigningFlowView(store: store, openFiles: {}), named: "intake-\(Int(size.width))",
                        scheme: scheme, to: output, size: size)
                 if size.width <= 960 {
+                    let updated = SigningFlowView(store: store, openFiles: {})
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            AssistantUpdateBanner(client: .codex, version: "1.39.2", target: "1.39.3", dismiss: {})
+                                .padding(.horizontal, 16).padding(.top, 6)
+                        }
+                    render(updated, named: "intake-update-\(Int(size.width))", scheme: scheme, to: output, size: size)
                     render(SigningFlowView(store: store, openFiles: {}, assistantTip: .constant(true)),
                            named: "intake-plugins-\(Int(size.width))", scheme: scheme, to: output, size: size)
                 }

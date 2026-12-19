@@ -111,6 +111,29 @@ enum AssistantPluginInstaller {
         _ = try run(client.installArguments)
     }
 
+    /// Only refresh an existing plugin from the catalog inside the installed application.
+    static func update(_ client: AssistantClient, catalog: String, run: ([String]) throws -> Data) throws {
+        guard client != .other else { throw Failure.unavailable }
+        let list = try run(["plugin", "marketplace", "list", "--json"])
+        guard try hasLocalCatalog(list, client: client, path: catalog) else { throw Failure.otherCatalog }
+        // Codex refreshes an installed plugin via add. Do not remove it or update the whole marketplace.
+        let args = client == .codex ? client.installArguments
+            : ["plugin", "update", "chevron7@chevron7", "--scope", "user", "--json"]
+        _ = try run(args)
+    }
+
+    static func updateLocally(_ client: AssistantClient, target: String) throws {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        guard isInApplications(), let tool = client.signedTool(home: home),
+              AssistantProfile.bundledVersion(for: client) == target else { throw Failure.unavailable }
+        let profile = AssistantProfile(home: home, helper: AssistantClient.helper, bundledVersion: target)
+        let before = profile.scan(client, toolFound: true)
+        guard before.state == .installed, before.outdated, !before.manualAlso else { throw Failure.unavailable }
+        try update(client, catalog: AssistantClient.catalog) { try invoke(tool, arguments: $0, home: home) }
+        let after = profile.scan(client, toolFound: true)
+        guard after.version == target, after.complete else { throw Failure.command }
+    }
+
     static func isInApplications() -> Bool {
         Bundle.main.bundleURL.path == "/Applications/Chevron7.app"
             && FileManager.default.isExecutableFile(atPath: AssistantClient.helper)

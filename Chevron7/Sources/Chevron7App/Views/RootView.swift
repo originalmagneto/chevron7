@@ -502,9 +502,21 @@ struct RootView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 Task { await model.cardReader.refresh(isAppActive: { NSApp.isActive }) }
+                if AppLaunchMode.current == .normal { Task { await assistants.refresh() } }
             }
         } detail: {
             detailView
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if AppLaunchMode.current == .normal, selection == .signing, signingStore.step == .intake {
+                        VStack(spacing: 0) {
+                            ForEach(AssistantClient.allCases) { client in
+                                if let status = assistants.states[client], status.canUpdate {
+                                    AssistantUpdateNotice(client: client, status: status)
+                                }
+                            }
+                        }
+                    }
+                }
                 .navigationTitle(selection.rawValue)
                 .navigationSubtitle(subtitle)
         }
