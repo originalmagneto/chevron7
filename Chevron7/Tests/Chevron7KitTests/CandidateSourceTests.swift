@@ -99,12 +99,12 @@ final class AccurateTextExclusionsTests: XCTestCase {
         XCTAssertEqual(merged.textBoxes.last, fresh)
     }
 
-    func testAccurateOCRFindsPrintedLinesOnTheContractFixture() throws {
+    func testAccurateOCRFindsPrintedLinesOnTheContractFixture() async throws {
         let document = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.typicalContractPDF()))
         let page = try XCTUnwrap(document.page(at: 0))
         let image = try XCTUnwrap(BuiltInVisionProvider.render(page: page, targetWidth: 760)?.cgImage)
         let imageBox = TestUncheckedSendable(image)
-        let boxes = awaitAsync { await AccurateTextExclusions.textBoxes(in: imageBox.value) }
+        let boxes = await AccurateTextExclusions.textBoxes(in: imageBox.value)
         XCTAssertFalse(boxes.isEmpty, "Presné OCR má nájsť tlačený text fixtúry")
         XCTAssertTrue(boxes.allSatisfy { $0.x >= 0 && $0.y >= 0 && $0.x + $0.width <= 1.0001 && $0.y + $0.height <= 1.0001 })
     }
