@@ -31,6 +31,10 @@ Na úvodnej stránke sprievodcu alebo na prázdnej obrazovke podpisovania po akt
 2. Znova otvorte asistenta a do nového chatu napíšte „Nechaj ma vybrať PDF a over jeho podpisy. Nič nepodpisuj.“ Vyberte skúšobný dokument v okne Macu. Na túto skúšku nepotrebujete kartu.
 3. Ak požiadate o prípravu podpisu, skontrolujte dokument a potvrďte podpis priamo v Chevron7. Do chatu nikdy nepíšte BOK ani PIN.
 
+Od verzie 1.36.0 môžete požiadať „Vytvor kópiu PDF/A-2b a priprav ju na podpis s časovou pečiatkou.“ Chevron7 overí kópiu cez veraPDF. Pred podpisom skontrolujte jej vzhľad v okne Chevron7. Ak prevod vyžaduje zásah do podpisov, formulára alebo príloh, automatický postup sa zastaví. Pôvodný súbor ostane zachovaný. Tento prevod nenahrádza zaručenú konverziu.
+
+V kompatibilnom chate sa výsledok zobrazí na karte s podrobnosťami podpisov, v ostatných klientoch ako text. Pri načítaní dokončenej úlohy sa skontroluje aj uložený podpis. Ak sa overenie nepodarí, skontrolujte uložený dokument. Podpis neopakujte.
+
 Nástroje Chevron7 v tomto režime pracujú so spoločným priečinkom `~/Chevron7-MCP`. Kópie a výsledky tam ostávajú aj po odpojení. Cesty, mená podpisujúcich a výsledky overenia môže vidieť poskytovateľ asistenta. Prečítajte si [podrobný postup, oprávnenia a odpojenie](../plugins/chevron7/README.md).
 
 ## Podpisovanie

@@ -71,9 +71,12 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
         hosting.layoutSubtreeIfNeeded()
         let size = hosting.fittingSize
 
+        // A click in the integration panel must not raise unrelated workspace windows.
+        var style: NSWindow.StyleMask = [.titled, .closable, .utilityWindow, .resizable, .fullSizeContentView]
+        if isIntegration { style.insert(.nonactivatingPanel) }
         let panel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: NSSize(width: max(size.width, 900), height: max(size.height, 600))),
-            styleMask: [.titled, .closable, .utilityWindow, .resizable, .fullSizeContentView],
+            contentRect: NSRect(origin: .zero, size: NSSize(width: isIntegration ? 760 : max(size.width, 900), height: isIntegration ? 610 : max(size.height, 600))),
+            styleMask: style,
             backing: .buffered,
             defer: false)
         // The brand header runs under the title bar and carries the title itself;
@@ -87,7 +90,7 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.minSize = NSSize(width: 860, height: 560)
+        panel.minSize = isIntegration ? NSSize(width: 690, height: 500) : NSSize(width: 860, height: 560)
         place(panel)
 
         let delegate = WebSigningPanelDelegate(coordinator: coordinator)

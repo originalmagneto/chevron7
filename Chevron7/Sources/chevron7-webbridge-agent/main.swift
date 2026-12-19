@@ -16,6 +16,7 @@ import Chevron7Identity
 final class Rendezvous: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private let registry = WebBridgeEndpointRegistry()
+    private var launchDeadline = Date.distantPast
     private var registrationCount = 0
     private var retiring = false
     // Read when the agent starts, before any update can replace the bundle.
@@ -75,6 +76,7 @@ final class Rendezvous: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
         let registration = registrationCount
         lock.unlock()
         registry.register(endpoint, registration: registration)
+        lock.withLock { launchDeadline = .distantPast }
         // The app keeps this connection open while it runs. When it quits the
         // connection ends and its endpoint is forgotten; a remembered endpoint
         // of a quit app made every later request fail instead of launching it.
@@ -98,14 +100,21 @@ final class Rendezvous: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
             waitForRegistration(reply: reply)
             return
         }
-        registry.forget()
+        // Concurrent MCP discovery and tool calls can arrive before Launch Services
+        // lists the process. A second open at this point would reopen the main window.
+        let shouldLaunch = lock.withLock {
+            guard Date() >= launchDeadline, !Self.appIsRunning() else { return false }
+            registry.forget()
+            launchDeadline = Date().addingTimeInterval(20)
+            return true
+        }
         // Nobody has registered, so Chevron7 is not running. Start it and wait:
         // otherwise every signature would need the person to launch the app
         // first, and the page would only ever hear that nothing is available.
         // The app can do nothing on its own with this - it raises a prompt that
         // has to be confirmed - so a page can cost the user a window, never a
         // signature.
-        launchApp()
+        if shouldLaunch { launchApp() }
         waitForRegistration(reply: reply)
     }
 

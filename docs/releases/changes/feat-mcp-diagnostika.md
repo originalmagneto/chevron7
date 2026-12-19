@@ -1,0 +1,1 @@
+- **Diagnostika kariet v chate.** Pri kontrole stavu Chevron7 zistíte, či asistent oznámil podporu kariet a či si načítal ich rozhranie. Diagnostika neukladá názvy ani obsah dokumentov.

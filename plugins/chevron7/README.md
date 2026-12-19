@@ -2,6 +2,10 @@
 
 Plugin projektu Chevron7 umožňuje na Macu skontrolovať podpisy v PDF a ASiC-E, overiť ich platnosť a pripraviť dokument na podpis. Pred podpisom si dokument pozriete a každý podpis osobne potvrdíte v aplikácii Chevron7. BOK ani PIN nikdy nepíšte do chatu.
 
+Od verzie 1.36.0 môžete požiadať „Vytvor kópiu PDF/A-2b a priprav ju na podpis s časovou pečiatkou.“ Chevron7 overí kópiu cez veraPDF. Pred podpisom skontrolujte jej vzhľad v okne Chevron7. Ak prevod vyžaduje zásah do podpisov, formulára alebo príloh, automatický postup sa zastaví. Pôvodný súbor ostane zachovaný. Tento prevod nenahrádza zaručenú konverziu.
+
+V kompatibilnom chate sa výsledok zobrazí na karte s podrobnosťami podpisov, v ostatných klientoch ako text. Pri načítaní dokončenej úlohy sa skontroluje aj uložený podpis. Ak sa overenie nepodarí, skontrolujte uložený dokument. Podpis neopakujte.
+
 ## Inštalácia z aplikácie od verzie 1.35.0
 
 1. Nechajte Chevron7 v priečinku Aplikácie ako `/Applications/Chevron7.app`. Otvorte **Nastavenia ▸ Asistenti AI** alebo **Pomocník ▸ Pluginy pre Codex, Claude Code a MCP…**.

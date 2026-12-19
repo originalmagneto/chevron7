@@ -1,7 +1,7 @@
 {
   "name": "chevron7",
-  "version": "1.0.0",
-  "description": "Kontrola podpisov v PDF a ASiC-E a príprava podpisu na osobné potvrdenie v Chevron7 pre macOS.",
+  "version": "1.37.0",
+  "description": "Prevod do PDF/A-2b, kontrola podpisov v PDF a ASiC-E a príprava podpisu na osobné potvrdenie v Chevron7 pre macOS.",
   "author": {
     "name": "Marián Čuprík"
   },
@@ -12,7 +12,7 @@
   "mcpServers": "./mcp.json",
   "interface": {
     "displayName": "Chevron7",
-    "shortDescription": "Podpisy v PDF a ASiC-E",
+    "shortDescription": "Podpisy a prevod do PDF/A",
     "longDescription": "Skontrolujte podpisy v dokumentoch vo vyhradenom priečinku na Macu. Žiadosť o nový podpis vždy potvrdíte osobne v aplikácii Chevron7.",
     "developerName": "Marián Čuprík",
     "category": "Productivity",
@@ -26,7 +26,7 @@
     "defaultPrompt": [
       "Nechaj ma vybrať dokument a over jeho podpisy.",
       "Priprav mi PDF na podpis s časovou pečiatkou.",
-      "Je Chevron7 na tomto Macu pripravený?"
+      "Vytvor overenú kópiu PDF/A-2b bez podpisu."
     ]
   }
 }

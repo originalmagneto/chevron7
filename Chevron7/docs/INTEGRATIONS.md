@@ -31,6 +31,8 @@ CLI=/Applications/Chevron7.app/Contents/Helpers/chevron7
 | Native picker (plugin only) | `chevron7_choose_document` |
 | `inspect FILE` | `chevron7_inspect` |
 | `validate FILE` | `chevron7_validate` |
+| MCP only, file | `chevron7_pdfa_check` |
+| MCP only, file and new output | `chevron7_pdfa_convert` |
 | `sign FILE --output FILE --format pades\|asice --level B\|T` | `chevron7_sign` |
 | `sign-files FILE...` | none (CLI only) |
 | `jobs get ID` | `chevron7_job_get` |
@@ -105,9 +107,9 @@ instead of the plugin. Replace the example path with the selected directory.
 }
 ```
 
-With `--read-only`, the server exposes and accepts only `chevron7_status`, `chevron7_inspect` and `chevron7_validate`. Validation may fetch trust lists and revocation data. The server rejects signing, all job operations and account-wide grants, even for direct calls to unlisted tools. A client cannot change permissions through tool arguments. This flag applies only to `mcp`.
+With `--read-only`, the server exposes and accepts only `chevron7_pdfa_check`, `chevron7_status`, `chevron7_inspect` and `chevron7_validate`. Validation may fetch trust lists and revocation data. The server rejects signing, all job operations and account-wide grants, even for direct calls to unlisted tools. A client cannot change permissions through tool arguments. This flag applies only to `mcp`.
 
-To enable signing for a trusted workspace, explicitly restart the server without `--read-only`. The default seven tools include signing and job management. The person still confirms each signature in Chevron7. `chevron7_sign` returns immediately. Poll its job instead of extending the tool timeout for PIN entry. Never repeat a signing request automatically after a disconnect.
+To enable signing for a trusted workspace, explicitly restart the server without `--read-only`. The default nine tools include signing and job management. The person still confirms each signature in Chevron7. `chevron7_sign` returns immediately. Poll its job instead of extending the tool timeout for PIN entry. Never repeat a signing request automatically after a disconnect.
 
 Outside plugin mode, MCP clients must specify one or more existing `--root` directories. The Finder Quick Action's `sign-files` runs without roots because the person selected the files in Finder and confirms them in the app. File arguments must be absolute local paths and fall within these configured roots. Roots apply to both input and output, including resolved symlink targets and existing output parent directories. Tool arguments and MCP roots notifications cannot expand them. Restart the MCP process when the selected client's scope changes. The app snapshots admitted input bytes before confirmation and never overwrites an existing destination. Ordinary tool content does not contain document bytes.
 
@@ -135,3 +137,18 @@ Chevron7/Tests/Chevron7CLITests/plugin-host-smoke.sh "$PWD/Chevron7/.build/out/P
 The smoke test starts no signing request and does not contact the installed app. It checks local help/version, JSON error output, rejection of PIN arguments, MCP negotiation (2025-06-18 and 2025-11-25), stateless requests (2026-07-28), advertised schemas, rejection of disabled tools and scope injection, and EOF shutdown in both permission modes. Unit tests use isolated session files and injected signing callbacks. Real-card and phone signing still require a separate manual acceptance check.
 
 Cancellation of an inspection or validation tool stops that client's wait. An already admitted read in the app may continue until its normal bounded completion; cancellation does not stop another caller's validation. Signing cancellation uses the exact job owner and handle, including cancellation while the initial begin reply is in flight.
+
+### Assistant results in 1.36
+
+The bundled helper runs PDF/A checks and conversion locally using the packaged Java runtime. Use absolute PDF paths in the granted roots. Conversion creates a new file only after veraPDF confirms PDF/A-2b and the page count matches. An already compliant file is copied byte for byte. Protected content, signatures, forms or attachments can prevent rewriting. Review the rendered result before signing. This is not guaranteed conversion.
+
+MCP Apps hosts can read `ui://chevron7/document-v1.html` for the inline result. Other clients can use the same structured result or text. The card displays metadata, never a PIN prompt. On completed job reads or recovery saves the helper requests informative validation and checks the output digest. Validation may contact trust and revocation services. A failed check does not undo delivery. A cached report describes delivered bytes, not later edits. Validate the current path explicitly for a fresh report.
+
+### MCP Apps diagnostics in 1.37
+
+For MCP only, `chevron7_status` adds `result.mcpDiagnostics`. Compare two calls in the same stdio process before and after a card-capable tool. The second sample's event history should include the first status call. Capture the reports without asking for the card resource manually.
+
+- `clientInfo` keeps known product names and numeric versions only. `protocolVersion` is the negotiated or request-scoped version. `clientCapabilities` projects known features and the supported UI MIME type only. An unavailable capability set yields null declaration flags. An available set with no UI declaration yields false.
+- `toolResourceUris` is null until a tools/list response is observed. Entries without an association are null. A mismatched URI is marked unexpected. The registry check and in-memory lookup never count as client reads.
+- `resourceReadCount` counts requests for the card URI in the current connection. `lastResourceReadAt` and the last 20 handled discovery and tool events use UTC. No tool arguments, document paths, client-defined fields or file contents are retained by the diagnostics. Reconnecting clears the history.
+- `assessment` reports independent findings. A zero delta can indicate client caching or no request. A read does not prove display. If a read occurred but the UI is absent, inspect the host handshake, CSP and rendering. `rendered` is always null because the server has no independent display signal.

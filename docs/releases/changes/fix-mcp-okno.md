@@ -1,0 +1,1 @@
+- Potvrdenie podpisu z lokálnej integrácie má menšie okno. Súbežné požiadavky pri štarte už neotvárajú aplikáciu opakovane.

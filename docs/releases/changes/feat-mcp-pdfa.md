@@ -1,0 +1,1 @@
+- Asistent dokáže preveriť PDF a vytvoriť samostatnú kópiu PDF/A-2b. Originál ostane zachovaný.

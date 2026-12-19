@@ -31,8 +31,8 @@ def send(process, message):
     process.stdin.write(json.dumps(message) + "\n")
     process.stdin.flush()
 
-READS = {"chevron7_status", "chevron7_inspect", "chevron7_validate"}
-JOBS = {"chevron7_sign", "chevron7_job_get", "chevron7_job_cancel", "chevron7_job_save"}
+READS = {"chevron7_pdfa_check", "chevron7_status", "chevron7_inspect", "chevron7_validate"}
+JOBS = {"chevron7_pdfa_convert", "chevron7_sign", "chevron7_job_get", "chevron7_job_cancel", "chevron7_job_save"}
 ACCOUNT = {"chevron7_register_list", "chevron7_register_get", "chevron7_ezzk_lookup"}
 CLIENT = {"name": "independent-smoke", "version": "1"}
 
@@ -68,6 +68,30 @@ def check_mcp(root, protocol, read_only):
         assert response["id"] == 2, response
         tools = {tool["name"]: tool for tool in response["result"]["tools"]}
         assert set(tools) == (READS if read_only else READS | JOBS), tools
+        uri = tools["chevron7_pdfa_check"]["_meta"]["ui"]["resourceUri"]
+        assert uri == tools["chevron7_validate"]["_meta"]["ui"]["resourceUri"]
+        # Invalid arguments keep this wire test away from the real status bridge.
+        def diagnostics(number):
+            send(process, {"jsonrpc": "2.0", "id": number, "method": "tools/call",
+                           "params": {**extra, "name": "chevron7_status", "arguments": {"invalid": True}}})
+            reply = receive(process)["result"]
+            assert reply["isError"] and not reply["structuredContent"]["ok"]
+            return reply["structuredContent"]["result"]["mcpDiagnostics"]
+
+        before = diagnostics(98)
+        assert before["resourceReadCount"] == 0 and before["lastResourceReadAt"] is None
+        assert before["protocolVersion"] == protocol and before["resourceReadable"]
+        assert before["toolResourceUris"] == {
+            name: tool.get("_meta", {}).get("ui", {}).get("resourceUri") for name, tool in tools.items()
+        }
+        send(process, {"jsonrpc": "2.0", "id": 100, "method": "resources/read",
+                       "params": {**extra, "uri": uri}})
+        card = receive(process)["result"]["contents"][0]
+        assert card["mimeType"] == "text/html;profile=mcp-app"
+        assert "ui/initialize" in card["text"] and "innerHTML" not in card["text"]
+        after = diagnostics(101)
+        assert after["resourceReadCount"] == 1 and after["lastResourceReadAt"]
+        assert [e["method"] for e in after["events"][-3:]] == ["tools/call", "resources/read", "tools/call"]
         for name, tool in tools.items():
             assert tool["inputSchema"]["additionalProperties"] is False
             if name in READS:

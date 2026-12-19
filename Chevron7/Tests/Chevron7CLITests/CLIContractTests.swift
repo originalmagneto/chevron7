@@ -51,9 +51,9 @@ final class CLIContractTests: XCTestCase {
         try fm.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         let options = try CLIOptions(launch, homeDirectory: home)
         XCTAssertEqual(options.roots, [folder.resolvingSymlinksInPath().path])
-        XCTAssertEqual(IntegrationTool.available(options: options).count, 8)
+        XCTAssertEqual(IntegrationTool.available(options: options).count, 10)
         let restricted = try CLIOptions(launch + ["--read-only"], homeDirectory: home)
-        XCTAssertEqual(IntegrationTool.available(options: restricted).count, 3)
+        XCTAssertEqual(IntegrationTool.available(options: restricted).count, 4)
         for args in [["--inbox"], ["status", "--inbox"], launch + ["--inbox"], launch + ["--allow-register"],
                      launch + ["--allow-ezzk"], launch + ["--root", "/"], ["--root", "/"] + launch] {
             XCTAssertThrowsError(try CLIOptions(args, homeDirectory: home))
@@ -100,14 +100,14 @@ final class CLIContractTests: XCTestCase {
         let launch = ["mcp", "--root", "/tmp"]
         let restricted = try CLIOptions(launch + ["--read-only"])
         let tools = IntegrationTool.available(options: restricted)
-        let reads: Set<String> = ["status", "inspect", "validate"]
+        let reads: Set<String> = ["status", "inspect", "validate", "pdfa.check"]
         XCTAssertEqual(Set(tools.map(\.method)), reads)
         XCTAssertTrue(tools.allSatisfy(\.readOnly))
         let inspect = try XCTUnwrap(tools.first { $0.method == "inspect" })
         for key in ["readOnly", "allowRegister", "allowEzzk"] {
             XCTAssertThrowsError(try inspect.validated(["file": .string("/tmp/a.pdf"), key: .bool(true)]))
         }
-        let standard = reads.union(["sign", "jobs.get", "jobs.save", "jobs.cancel"])
+        let standard = reads.union(["pdfa.convert", "sign", "jobs.get", "jobs.save", "jobs.cancel"])
         XCTAssertEqual(Set(IntegrationTool.available(options: try CLIOptions(launch)).map(\.method)), standard)
         let granted = try CLIOptions(launch + ["--allow-register", "--allow-ezzk"])
         XCTAssertEqual(Set(IntegrationTool.available(options: granted).map(\.method)),
@@ -235,5 +235,44 @@ extension CLIContractTests {
         XCTAssertThrowsError(try gate.enter())
         gate.leave()
         await closing.value
+    }
+}
+
+final class OutputVerificationTests: XCTestCase, @unchecked Sendable {
+    private func delivered() -> IntegrationResponse {
+        let output: JSONValue = .object(["path": .string("/test.pdf"), "sha256": .string("expected")])
+        return IntegrationResponse(requestId: "job", result: .object([
+            "state": .string("completed"), "result": .object(["signed": .bool(true), "output": output])
+        ]))
+    }
+
+    func testMismatchIsUncertainAndDoesNotPoisonCache() async {
+        let verifier = OutputVerification()
+        let mismatch = await verifier.checked(delivered()) { _ in
+            IntegrationResponse(requestId: "v", result: .object([
+                "input": .object(["sha256": .string("changed")]), "validationState": .string("valid")
+            ]))
+        }
+        XCTAssertEqual(mismatch.result?["result"]?["validation"]?.string, "indeterminate")
+        XCTAssertEqual(mismatch.result?["result"]?["signed"]?.bool, true)
+        let valid = await verifier.checked(delivered()) { path in
+            XCTAssertEqual(path, "/test.pdf")
+            return IntegrationResponse(requestId: "v", result: .object([
+                "input": .object(["sha256": .string("expected")]), "validationState": .string("valid"),
+                "validationPerformed": .bool(true)
+            ]))
+        }
+        XCTAssertEqual(valid.result?["result"]?["validation"]?.string, "valid")
+        let cached = await verifier.checked(delivered()) { _ in
+            XCTFail("Repeated job reads should reuse the delivery report")
+            throw CancellationError()
+        }
+        XCTAssertEqual(cached.result?["result"]?["validation"]?.string, "valid")
+    }
+
+    func testFailedValidationPreservesDelivery() async {
+        let result = await OutputVerification().checked(delivered()) { _ in throw CancellationError() }
+        XCTAssertTrue(result.ok)
+        XCTAssertEqual(result.result?["result"]?["verification"]?["validationPerformed"]?.bool, false)
     }
 }

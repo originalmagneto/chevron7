@@ -13,6 +13,8 @@ struct WebSigningSheet: View {
     @Bindable var coordinator: WebSigningCoordinator
     @FocusState private var pinFocused: Bool
 
+    private var compact: Bool { coordinator.isIntegrationRequest }
+
     var body: some View {
         VStack(spacing: 0) {
             WebSigningBrandHeader(host: coordinator.pending?.request.pageHost, integration: coordinator.isIntegrationRequest,
@@ -23,29 +25,33 @@ struct WebSigningSheet: View {
                     SignatureBanner(model: banner)
                 }
 
-                HStack(alignment: .top, spacing: 24) {
+                HStack(alignment: .top, spacing: compact ? 14 : 24) {
                     if let pending = coordinator.pending, let document = pending.pdfDocument {
                         WebSigningDocumentPreview(document: document, filename: pending.request.filename)
-                            .frame(width: 360)
-                            .frame(minHeight: 460)
+                            .frame(width: compact ? 245 : 360)
+                            .frame(minHeight: compact ? 220 : 460)
                     } else if let pending = coordinator.pending, let preview = coordinator.formPreview {
                         // A fixed slot, so the panel does not resize while the form renders.
                         WebSigningFormPreview(preview: preview, filename: pending.request.filename,
                                               onDisplayFailure: coordinator.formPreviewCouldNotBeShown)
-                            .frame(width: 400)
-                            .frame(minHeight: 460)
+                            .frame(width: compact ? 245 : 400)
+                            .frame(minHeight: compact ? 220 : 460)
                     }
-                    controls
+                    if compact {
+                        ScrollView { controls.padding(4) }
+                    } else {
+                        controls
+                    }
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 20)
+            .padding(.horizontal, compact ? 16 : 24)
+            .padding(.top, compact ? 12 : 20)
             .padding(.bottom, 16)
             .frame(maxHeight: .infinity, alignment: .top)
 
             actions
         }
-        .frame(minWidth: 860, idealWidth: 920, maxWidth: 1100)
+        .frame(minWidth: compact ? 690 : 860, idealWidth: compact ? 760 : 920, maxWidth: 1100)
         .chevronWorkspace()
         .onChange(of: coordinator.pinFocusRequest) {
             pinFocused = true
@@ -67,7 +73,7 @@ struct WebSigningSheet: View {
     }
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: compact ? 9 : 14) {
             if let pending = coordinator.pending {
                 documentCard(pending)
             }

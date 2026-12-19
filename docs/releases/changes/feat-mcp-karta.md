@@ -1,0 +1,1 @@
+- V chatoch s podporou MCP Apps uvidíte výsledok s rozbaliteľnými podrobnosťami podpisov a časových pečiatok.

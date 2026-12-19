@@ -1,7 +1,7 @@
 {
   "name": "chevron7",
-  "version": "1.0.0",
-  "description": "Kontrola podpisov v PDF a ASiC-E a príprava podpisu na osobné potvrdenie v Chevron7 pre macOS.",
+  "version": "1.37.0",
+  "description": "Prevod do PDF/A-2b, kontrola podpisov v PDF a ASiC-E a príprava podpisu na osobné potvrdenie v Chevron7 pre macOS.",
   "author": {
     "name": "Marián Čuprík"
   },

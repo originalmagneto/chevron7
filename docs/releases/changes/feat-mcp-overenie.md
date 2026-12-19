@@ -1,0 +1,1 @@
+- Pri načítaní dokončenej úlohy dostane asistent aj výsledok kontroly uloženého podpisu.

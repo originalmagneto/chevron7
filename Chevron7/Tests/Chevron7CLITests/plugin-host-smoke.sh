@@ -1,5 +1,5 @@
 #!/bin/bash
-# Exercise real plugin clients with disposable profiles. Never start a model turn or call a tool.
+# Exercise real plugin clients with disposable profiles. No model turns, real profiles or signing requests.
 set -euo pipefail
 umask 077
 if [[ $# != 1 || "$1" != /* || ! -x "$1" ]]; then
@@ -33,6 +33,27 @@ repo = Path.cwd().parent / "repo"
 plugin = repo / "plugins/chevron7"
 helper = str(Path(sys.argv[1]).resolve())
 args = ["mcp", "--inbox"]
+
+
+def stream(data,params=b''):
+    return b"<</Length %d "%len(data)+params+b">>\nstream\n"+data+b"\nendstream"
+def fixture(file,form):
+    catalog=b"<</Type /Catalog /Pages 2 0 R "+(b"/AcroForm <</Fields [5 0 R]>>" if form else b"")+b">>"
+    page=b"<</Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources <<>> /Contents 4 0 R "+(b"/Annots [5 0 R]" if form else b"")+b">>"
+    objects=[catalog,b"<</Type /Pages /Count 1 /Kids [3 0 R]>>",page,stream(b"0.1 0.3 0.7 rg 30 30 100 50 re f")]
+    if form:
+        attr=b"/Type /XObject /Subtype /Form /BBox [0 0 20 20] /Resources <<>>"
+        objects += [b"<</Type /Annot /Subtype /Widget /F 4 /FT /Btn /T (Test) /P 3 0 R /Rect [20 600 40 620] /V /Yes /AS /Yes /AP <</N <</Yes 6 0 R /Off 7 0 R>>>>>>",
+                    stream(b"0 g 1 1 18 18 re S 3 3 m 17 17 l 3 17 m 17 3 l S",attr),
+                    stream(b"0 g 1 1 18 18 re S",attr)]
+    data=b'%PDF-1.6\n%\xd0\xd1\xd2\xd3\n'
+    offsets=[]
+    for i,body in enumerate(objects,1):
+        offsets.append(len(data))
+        data+=b'%d 0 obj\n'%i+body+b'\nendobj\n'
+    start=len(data)
+    data+=b'xref\n0 %d\n0000000000 65535 f \n'%(len(objects)+1)+b''.join(b'%010d 00000 n \n'%n for n in offsets)
+    file.write_bytes(data+b'trailer\n<</Size %d /Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n'%(len(objects)+1,start))
 
 
 def run(*command):
@@ -92,9 +113,45 @@ try:
     tools = next(s["tools"] for s in result["data"] if s["name"] == "chevron7")
     assert set(tools) == {
         "chevron7_status", "chevron7_choose_document", "chevron7_inspect", "chevron7_validate",
-        "chevron7_sign",
+        "chevron7_pdfa_check", "chevron7_pdfa_convert", "chevron7_sign",
         "chevron7_job_get", "chevron7_job_cancel", "chevron7_job_save",
     }, sorted(tools)
+    uri = tools["chevron7_pdfa_check"]["_meta"]["ui"]["resourceUri"]
+    assert uri.startswith("ui://chevron7/")
+    if Path(helper).parents[1].joinpath("runtime/bin/java").exists():
+        inbox = Path(os.environ["HOME"]) / "Chevron7-MCP"
+        inbox.mkdir(mode=0o700, exist_ok=True)
+        src = inbox / "Sample.pdf"
+        out = inbox / "Copy.pdf"
+        fixture(src, False)
+        thread = request(3, "thread/start", {"cwd": str(Path.cwd()), "ephemeral": True})["thread"]["id"]
+        base = {"threadId": thread, "server": "chevron7"}
+        ui = request(4, "mcpServer/resource/read", {**base, "uri": uri})
+        assert "ui/initialize" in ui["contents"][0]["text"]
+        status = request(5, "mcpServer/tool/call", {**base, "tool":"chevron7_pdfa_check", "arguments":{"file":str(src)}})
+        assert status["structuredContent"]["result"]["pages"] == 1, str(status)[:400]
+        def convert(number, source, target):
+            return request(number, "mcpServer/tool/call", {**base, "tool":"chevron7_pdfa_convert",
+                "arguments":{"file":str(source),"output":str(target)}})["structuredContent"]
+
+        converted = convert(6, src, out)
+        assert converted["ok"] and converted["result"]["matches2b"], converted
+        before = out.read_bytes()
+        assert not convert(7, src, out)["ok"] and out.read_bytes() == before
+        copy = inbox / "Same.pdf"
+        assert convert(8, out, copy)["result"]["unchanged"] and copy.read_bytes() == before
+        rejected = inbox / "Blocked.pdf"
+        form = inbox / "Form.pdf"
+        fixture(form, True)
+        assert convert(9, form, rejected)["error"]["code"] == "REVIEW_REQUIRED"
+        note = inbox / "note.txt"
+        note.write_text("Test")
+        attached = inbox / "Attached.pdf"
+        run("qpdf", str(src), "--add-attachment", str(note), "--", str(attached))
+        assert convert(10, attached, rejected)["error"]["code"] == "REVIEW_REQUIRED"
+        assert not convert(11, src, Path.cwd() / "Outside.pdf")["ok"]
+        assert not rejected.exists() and not (Path.cwd() / "Outside.pdf").exists()
+        print("Codex read the UI, checked and converted the PDF, preserved a compliant copy and refused unsafe outputs.")
 finally:
     proc.stdin.close()
     try:
@@ -102,7 +159,7 @@ finally:
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=5)
-print("Codex installed the plugin and discovered eight scoped tools.")
+print("Codex installed the plugin and discovered ten scoped tools.")
 
 run("claude", "plugin", "marketplace", "add", str(repo))
 run("claude", "plugin", "install", "chevron7@chevron7")

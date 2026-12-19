@@ -1,6 +1,6 @@
 ---
 name: dokument
-description: Use Chevron7 on macOS to inspect or validate signatures in a selected PDF or ASiC-E, request a signature for human confirmation, or check an existing signing job. Use for Slovak requests such as „over podpisy“ or „priprav na podpis“.
+description: Use Chevron7 on macOS to check PDF/A, convert a PDF to PDF/A-2b, inspect or validate signatures in a selected PDF or ASiC-E, request a signature for human confirmation, or check an existing signing job. Use for Slovak requests such as „over podpisy“ or „priprav na podpis“.
 ---
 
 # Chevron7
@@ -56,3 +56,9 @@ a refused action, enable access, move documents or broaden the folder.
    `chevron7_job_save` with a new approved destination for the retained bytes.
    Never resubmit signing after an error, timeout or disconnect. A lost
    job handle or session requires manual verification in Chevron7.
+
+## PDF/A and results
+
+- For PDF/A checks use chevron7_pdfa_check. For explicit conversion use chevron7_pdfa_convert directly with a new sibling ending in -PDFA.pdf. It checks the result itself. Never promise guaranteed conversion or visual equivalence.
+- When both conversion and signing are requested, reuse the verified output.path and follow the signing steps above. If conversion fails, stop. Never fall back to signing the original or flattening content.
+- For completed jobs use result.verification when present. Distinguish delivery, validation and timestamp presence. Never retry signing to fix verification. If the host shows the result card, keep the reply short. Otherwise show a compact summary with one local output link.
