@@ -1,0 +1,1 @@
+- **Chevron7 si po aktualizácii overí stav pluginov.** V časti Nastavenia › Asistenti AI uvidíte verziu pluginu, stav nastavenia MCP a chýbajúce skilly pre Codex a Claude Code. Ak niečo chýba, pri bežnom spustení sa zobrazí nenápadný tip, ktorý môžete zavrieť. Bez potvrdenia sa nič neinštaluje.
