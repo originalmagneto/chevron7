@@ -272,7 +272,7 @@ public struct AttestationClauseGenerator: Sendable {
     }
 
     public static func sha256Hex(of data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: data).hexEncoded()
     }
 
     public nonisolated(unsafe) static let isoFormatter: ISO8601DateFormatter = {

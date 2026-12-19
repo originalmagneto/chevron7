@@ -346,7 +346,7 @@ public struct ConversionRecordE2E12Renderer: Sendable {
     }
 
     static func hex(_ data: Data) -> String {
-        data.map { String(format: "%02x", $0) }.joined()
+        data.hexEncoded()
     }
 
     private func element(_ name: String, _ value: String) -> String {

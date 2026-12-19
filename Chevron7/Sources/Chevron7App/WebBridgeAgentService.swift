@@ -6,6 +6,7 @@ import Foundation
 import Security
 import ServiceManagement
 import Chevron7Identity
+import Chevron7Kit
 import Chevron7WebBridge
 import os
 
@@ -83,7 +84,7 @@ enum WebBridgeAgentService {
     static func definitionDigest(inBundleAt bundleURL: URL = Bundle.main.bundleURL) -> String? {
         let url = bundleURL.appendingPathComponent("Contents/Library/LaunchAgents/\(plistName)")
         guard let data = try? Data(contentsOf: url) else { return nil }
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return SHA256.hash(data: data).hexEncoded()
     }
 
     private static func rememberRegisteredDefinition(defaults: UserDefaults = .standard) {
