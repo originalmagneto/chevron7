@@ -142,7 +142,7 @@ Cancellation of an inspection or validation tool stops that client's wait. An al
 
 The bundled helper runs PDF/A checks and conversion locally using the packaged Java runtime. Use absolute PDF paths in the granted roots. Conversion creates a new file only after veraPDF confirms PDF/A-2b and the page count matches. An already compliant file is copied byte for byte. Protected content, signatures, forms or attachments can prevent rewriting. Review the rendered result before signing. This is not guaranteed conversion.
 
-MCP Apps hosts can read `ui://chevron7/document-v1.html` for the inline result. Other clients can use the same structured result or text. The card displays metadata, never a PIN prompt. On completed job reads or recovery saves the helper requests informative validation and checks the output digest. Validation may contact trust and revocation services. A failed check does not undo delivery. A cached report describes delivered bytes, not later edits. Validate the current path explicitly for a fresh report.
+MCP Apps hosts can read the resource advertised in `_meta.ui.resourceUri` for the inline result. Other clients can use the same structured result or text. The card displays metadata, never a PIN prompt. On completed job reads or recovery saves the helper requests informative validation and checks the output digest. Validation may contact trust and revocation services. A failed check does not undo delivery. A cached report describes delivered bytes, not later edits. Validate the current path explicitly for a fresh report.
 
 ### MCP Apps diagnostics in 1.37
 
@@ -153,17 +153,18 @@ For MCP only, `chevron7_status` adds `result.mcpDiagnostics`. Compare two calls 
 - `resourceReadCount` counts requests for the card URI in the current connection. `lastResourceReadAt` and the last 20 handled discovery and tool events use UTC. No tool arguments, document paths, client-defined fields or file contents are retained by the diagnostics. Reconnecting clears the history.
 - `assessment` reports independent findings. A zero delta can indicate client caching or no request. A read does not prove display. If a read occurred but the UI is absent, inspect the host handshake, CSP and rendering. `rendered` is always null because the server has no independent display signal.
 
-### Interactive result cards in 1.38
+### Interactive result cards in 1.39.2
 
-The v2 resource (`ui://chevron7/document-v2.html`) uses the MCP Apps host bridge. Without
+The current resource (`ui://chevron7/document-v5.html`) uses the MCP Apps host bridge. Without
 `hostCapabilities.serverTools` it remains a result view. File actions need the complete
 tool input with a matching file name or the published conversion output. The result
 metadata flag `chevron7/writable` must be true for conversion, signing or cancellation.
 The server independently enforces the session allowlist and path restrictions.
 
 A click can check PDF/A, create a sibling copy, validate signatures, or open format and
-timestamp choices. Only the next explicit click requests a signing job. The native
-review and confirmation remain mandatory. Refresh reads the current job. Cancellation
+timestamp choices. The sign button requests a job immediately, defaulting to PAdES
+with a timestamp for PDFs. Native review and confirmation remain mandatory. The
+visible card polls the current job and also offers manual refresh. Cancellation
 is offered only while awaiting confirmation. Timeouts never resubmit a write.
 The stdio smoke runs the card script in Node with a simulated parent and no real signing.
 A passing test does not establish that a specific host displays the card or permits calls.
