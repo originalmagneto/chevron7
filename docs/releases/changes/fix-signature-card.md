@@ -1,0 +1,1 @@
+- Karta podpisu zobrazuje podpisovateľa, formát a stav nad názvom dokumentu. Časy a autority sa rozbalia na šírku karty a ďalšie akcie nájdete pod tromi bodkami.

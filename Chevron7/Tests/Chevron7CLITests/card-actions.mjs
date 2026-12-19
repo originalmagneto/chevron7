@@ -11,6 +11,14 @@ const pdf = { input: { name: "Zmluva.pdf" }, matches2b: false, canRewrite: true,
 
 class Element {
   constructor(tag) { this.tag = tag; this.children = []; this.isConnected = true; }
+  classList = {
+    contains: key => (this.className || "").split(" ").includes(key),
+    toggle: (key,on) => {
+      const names = new Set((this.className || "").split(" ").filter(Boolean));
+      if(on) names.add(key); else names.delete(key);
+      this.className = [...names].join(" ");
+    },
+  };
   append(child) { this.children.push(child); }
   replaceChildren() {
     this.children.forEach(c => c.isConnected = false);
@@ -28,7 +36,7 @@ function host({ writable = true, supported = true, result = pdf, path = file } =
   const document = {
     addEventListener() {},
     createElement: tag => elements[tag] = new Element(tag),
-    querySelector: tag => tag === "template" ? {content:{cloneNode:()=>new Element("svg")}} : elements[tag] ??= new Element(tag),
+    querySelector: tag => tag === "template" || tag === "#seal" ? {content:{cloneNode:()=>new Element("svg")}} : elements[tag] ??= new Element(tag),
   };
   runInNewContext(script, {
     document, parent, crypto: { randomUUID },
@@ -95,3 +103,29 @@ unknown.answer({jobId:"late",state:"awaitingConfirmation"});
 assert.equal(unknown.buttons().length, 0);
 assert.equal(unknown.calls().length, 1);
 console.log("Card actions, permissions, busy state, cancellation and timeout passed");
+
+
+const sig = { signerDisplayName:"Test", state:"valid", format:"PAdES_BASELINE_T",
+  signingTime:"2026-12-19T16:08:42Z", hasTimestamp:true,
+  signatureTimestamp:{authority:"Example",time:"2026-12-19T16:08:43Z"} };
+const report = {input:pdf.input, validationPerformed:true, validationState:"valid",
+  signatureCount:1, unverifiedDocumentCount:0, tree:{signatures:[sig]}};
+const proof = host({result:report});
+assert.equal(proof.elements.article.className,"proof good");
+proof.elements["#detail"].onclick();
+assert.ok(proof.elements.article.classList.contains("expanded"));
+proof.elements["#more"].onclick();
+assert.ok(proof.elements.article.classList.contains("menu"));
+assert.equal(proof.calls().length,0);
+for (const patch of [{validationPerformed:false},{validationError:"failed"},{signatureCount:2},
+  {unverifiedDocumentCount:1},{validationState:"indeterminate"}]) {
+  assert.equal(host({result:{...report,...patch}}).elements.article.className,"proof");
+}
+const mixed = host({result:{...report,signatureCount:2,validationState:"invalid",
+  tree:{signatures:[sig],documents:[{name:"inner",nested:{signatures:[{...sig,state:"invalid"}]}}]}}});
+assert.equal(mixed.elements.article.className,"proof bad");
+assert.ok(!mixed.buttons().some(b => b.textContent.includes("podpis")));
+const delivered = host({result:{state:"completed",result:{signed:true,verification:report}}});
+assert.equal(delivered.elements.article.className,"proof good");
+assert.equal(delivered.buttons().length,0);
+console.log("Signature summary, partial validation, nested signatures and delivery passed");
