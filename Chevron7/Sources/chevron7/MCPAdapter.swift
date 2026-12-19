@@ -27,7 +27,7 @@ struct IntegrationTool: Sendable {
             "type": .string("object"), "properties": .object(properties),
             "required": .array(required.sorted().map(MCP.Value.string)), "additionalProperties": .bool(false)
         ]), annotations: .init(readOnlyHint: readOnly, destructiveHint: false, idempotentHint: readOnly, openWorldHint: ["validate", "sign", "jobs.get", "jobs.save", "ezzk.lookup"].contains(method)))
-        if ["inspect", "validate", "pdfa.check", "pdfa.convert", "jobs.get", "jobs.save"].contains(method) {
+        if ["inspect", "validate", "pdfa.check", "pdfa.convert", "sign", "jobs.cancel", "jobs.get", "jobs.save"].contains(method) {
             value.meta = AssistantCard.metadata
         }
         return value
@@ -187,7 +187,7 @@ enum MCPAdapter {
                                                ok: response.ok, result: .object(fields), error: response.error)
             }
             let data = try JSONEncoder().encode(response)
-            return try .init(content: [.text(String(decoding: data, as: UTF8.self))], structuredContent: response, isError: !response.ok || ["failed", "cancelled", "outcomeUnknown"].contains(response.result?["state"]?.string ?? ""))
+            return try .init(content: [.text(String(decoding: data, as: UTF8.self))], structuredContent: response, isError: !response.ok || ["failed", "cancelled", "outcomeUnknown"].contains(response.result?["state"]?.string ?? ""), meta: ["chevron7/writable": .bool(!options.readOnly)])
         }
         try await server.start(transport: diagnostics)
         let shutdown = SignalMonitor {

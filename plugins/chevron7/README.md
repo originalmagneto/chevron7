@@ -58,3 +58,7 @@ Zdrojom oboch katalógov je [repozitár Chevron7](https://github.com/originalmag
 ## Odpojenie
 
 V správe pluginov asistenta vypnite alebo odinštalujte Chevron7. Pri ručnom pripojení odstráňte len položku `chevron7` zo zoznamu serverov MCP. Znova otvorte klienta. Súbory v `~/Chevron7-MCP` zostanú na Macu aj po odpojení.
+
+### Interaktívne karty od verzie 1.38.0
+
+Ak chat povoľuje volania nástrojov z karty, pri dokumente môžete skontrolovať PDF/A, vytvoriť kópiu PDF/A-2b alebo overiť podpisy. Pri príprave podpisu vyberte formát a časovú pečiatku. Tlačidlom **Otvoriť v Chevron7** odošlete žiadosť do aplikácie. Skontrolujte dokument a potvrďte podpis v jej okne. Kým čaká na potvrdenie, môžete žiadosť zrušiť. **Obnoviť stav** zobrazí aktuálny výsledok. Ak je výsledok neistý, pred ďalšou žiadosťou skontrolujte aplikáciu a výstupný priečinok.

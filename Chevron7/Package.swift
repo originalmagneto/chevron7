@@ -28,7 +28,7 @@ let package = Package(
         ),
         .target(name: "Chevron7Integration", dependencies: ["Chevron7WebBridge"]),
         .executableTarget(name: "chevron7", dependencies: ["Chevron7Integration", .product(name: "MCP", package: "swift-sdk")]),
-        .testTarget(name: "Chevron7CLITests", dependencies: ["chevron7", "Chevron7Integration"], exclude: ["mcp-stdio-smoke.py", "plugin-host-smoke.sh"]),
+        .testTarget(name: "Chevron7CLITests", dependencies: ["chevron7", "Chevron7Integration"], exclude: ["mcp-stdio-smoke.py", "plugin-host-smoke.sh", "card-actions.mjs"]),
         .testTarget(name: "Chevron7IntegrationTests", dependencies: ["Chevron7Integration"]),
         .executableTarget(
             name: "Chevron7App",

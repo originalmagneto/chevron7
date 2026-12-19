@@ -1,0 +1,1 @@
+- V podporovaných chatoch môžete z karty dokumentu spustiť kontrolu, vytvoriť kópiu PDF/A-2b alebo pripraviť podpis na osobné potvrdenie v Chevron7. Na karte môžete obnoviť stav a zrušiť čakajúcu žiadosť.

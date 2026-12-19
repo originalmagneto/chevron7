@@ -76,6 +76,7 @@ def check_mcp(root, protocol, read_only):
                            "params": {**extra, "name": "chevron7_status", "arguments": {"invalid": True}}})
             reply = receive(process)["result"]
             assert reply["isError"] and not reply["structuredContent"]["ok"]
+            assert reply["_meta"]["chevron7/writable"] is (not read_only)
             return reply["structuredContent"]["result"]["mcpDiagnostics"]
 
         before = diagnostics(98)
@@ -89,6 +90,12 @@ def check_mcp(root, protocol, read_only):
         card = receive(process)["result"]["contents"][0]
         assert card["mimeType"] == "text/html;profile=mcp-app"
         assert "ui/initialize" in card["text"] and "innerHTML" not in card["text"]
+        if not read_only:
+            for name in ("chevron7_sign", "chevron7_job_cancel", "chevron7_job_get"):
+                assert tools[name]["_meta"]["ui"]["resourceUri"] == uri
+            if protocol == "2025-11-25":
+                subprocess.run(["node", str(pathlib.Path(__file__).with_name("card-actions.mjs"))],
+                               input=card["text"], text=True, check=True, timeout=30)
         after = diagnostics(101)
         assert after["resourceReadCount"] == 1 and after["lastResourceReadAt"]
         assert [e["method"] for e in after["events"][-3:]] == ["tools/call", "resources/read", "tools/call"]

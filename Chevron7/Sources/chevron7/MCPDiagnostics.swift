@@ -98,7 +98,7 @@ actor MCPDiagnostics: TransportWrapper {
         let registered = AssistantCard.resources.contains { $0.uri == AssistantCard.uri && $0.mimeType == AssistantCard.mime }
         let readable = AssistantCard.htmlForResource(AssistantCard.uri)?.isEmpty == false
         let expected = names.intersection(["chevron7_pdfa_check", "chevron7_pdfa_convert", "chevron7_inspect",
-                                           "chevron7_validate", "chevron7_job_get", "chevron7_job_save"])
+                                           "chevron7_validate", "chevron7_sign", "chevron7_job_cancel", "chevron7_job_get", "chevron7_job_save"])
         let missing = metadata.map { sent in expected.filter { sent[$0]?.string != AssistantCard.uri }.sorted() }
         var findings: [String] = []
         if !registered || !readable { findings.append("CHECK_RESOURCE_REGISTRATION") }

@@ -152,3 +152,18 @@ For MCP only, `chevron7_status` adds `result.mcpDiagnostics`. Compare two calls 
 - `toolResourceUris` is null until a tools/list response is observed. Entries without an association are null. A mismatched URI is marked unexpected. The registry check and in-memory lookup never count as client reads.
 - `resourceReadCount` counts requests for the card URI in the current connection. `lastResourceReadAt` and the last 20 handled discovery and tool events use UTC. No tool arguments, document paths, client-defined fields or file contents are retained by the diagnostics. Reconnecting clears the history.
 - `assessment` reports independent findings. A zero delta can indicate client caching or no request. A read does not prove display. If a read occurred but the UI is absent, inspect the host handshake, CSP and rendering. `rendered` is always null because the server has no independent display signal.
+
+### Interactive result cards in 1.38
+
+The v2 resource (`ui://chevron7/document-v2.html`) uses the MCP Apps host bridge. Without
+`hostCapabilities.serverTools` it remains a result view. File actions need the complete
+tool input with a matching file name or the published conversion output. The result
+metadata flag `chevron7/writable` must be true for conversion, signing or cancellation.
+The server independently enforces the session allowlist and path restrictions.
+
+A click can check PDF/A, create a sibling copy, validate signatures, or open format and
+timestamp choices. Only the next explicit click requests a signing job. The native
+review and confirmation remain mandatory. Refresh reads the current job. Cancellation
+is offered only while awaiting confirmation. Timeouts never resubmit a write.
+The stdio smoke runs the card script in Node with a simulated parent and no real signing.
+A passing test does not establish that a specific host displays the card or permits calls.
