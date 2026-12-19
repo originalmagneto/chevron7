@@ -8,7 +8,16 @@ if [[ $# != 1 || "$1" != /* || ! -x "$1" ]]; then
 fi
 root=$(cd "$(dirname "$0")/../../.." && pwd -P)
 box=$(mktemp -d /private/tmp/chevron7-hosts.XXXXXXXX)
-trap 'rm -rf "$box"' EXIT
+# Codex can finish a background marketplace clone just after app-server exits.
+cleanup() {
+    cd / || return 1
+    for delay in 0.1 0.3 1 2; do
+        rm -rf -- "$box" 2>/dev/null && return 0
+        sleep "$delay"
+    done
+    rm -rf -- "$box"
+}
+trap cleanup EXIT
 cd "$box"
 mkdir -p home codex claude workspace repo/plugins repo/.agents/plugins repo/.claude-plugin
 cp "$root/.agents/plugins/marketplace.json" repo/.agents/plugins/
@@ -33,6 +42,12 @@ repo = Path.cwd().parent / "repo"
 plugin = repo / "plugins/chevron7"
 helper = str(Path(sys.argv[1]).resolve())
 args = ["mcp", "--inbox"]
+skills = {"dokument", "qes", "qts", "pdfa"}
+catalog = Path(helper).parents[1] / "Resources/AssistantPlugins/plugins/chevron7"
+if catalog.is_dir():
+    for name in skills:
+        relative = Path("skills") / name / "SKILL.md"
+        assert (catalog / relative).read_bytes() == (plugin / relative).read_bytes(), relative
 
 
 def stream(data,params=b''):
@@ -82,6 +97,8 @@ path.write_text(json.dumps(config))
 
 run("codex", "plugin", "marketplace", "add", str(repo))
 run("codex", "plugin", "add", "chevron7@chevron7", "--json")
+installed = Path(os.environ["CODEX_HOME"]) / "plugins/cache/chevron7/chevron7"
+assert {p.parent.name for p in installed.glob("*/skills/*/SKILL.md")} == skills
 available = json.loads(run("codex", "mcp", "list", "--json"))
 matches = [s for s in available if s["name"] == "chevron7" and s["enabled"]]
 assert len(matches) == 1, "Codex did not discover exactly one Chevron7 MCP server"

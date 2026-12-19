@@ -6,6 +6,17 @@ Od verzie 1.36.0 môžete požiadať „Vytvor kópiu PDF/A-2b a priprav ju na p
 
 V kompatibilnom chate sa výsledok zobrazí na karte s podrobnosťami podpisov, v ostatných klientoch ako text. Pri načítaní dokončenej úlohy sa skontroluje aj uložený podpis. Ak sa overenie nepodarí, skontrolujte uložený dokument. Podpis neopakujte.
 
+## Postupy v plugine od verzie 1.38.0
+
+| Skill | Príklad zadania |
+|---|---|
+| `dokument` | „Nechaj ma vybrať dokument a ukáž podpisy bez overenia.“ |
+| `qes` | „Pri každom podpise over, či ide o KEP a ktoré prílohy pokrýva.“ |
+| `qts` | „Má každý podpis kvalifikovanú časovú pečiatku? Rozlíš pečiatku údajov od pečiatky podpisu.“ |
+| `pdfa` | „Vytvor kópiu PDF/A-2b a priprav ju na podpis s časovou pečiatkou.“ |
+
+Plugin obsahuje postupy aj nástroje MCP. Samotné pripojenie servera MCP bez pluginu tieto postupy neinštaluje. Samostatné pridanie alebo obnovenie časovej pečiatky cez MCP zatiaľ nie je dostupné.
+
 ## Inštalácia z aplikácie od verzie 1.35.0
 
 1. Nechajte Chevron7 v priečinku Aplikácie ako `/Applications/Chevron7.app`. Otvorte **Nastavenia ▸ Asistenti AI** alebo **Pomocník ▸ Pluginy pre Codex, Claude Code a MCP…**.

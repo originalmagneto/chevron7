@@ -1,0 +1,1 @@
+- Plugin pre Codex a Claude Code obsahuje postupy na overenie kvalifikovaných podpisov a časových pečiatok aj na prevod do PDF/A-2b pred podpisom.

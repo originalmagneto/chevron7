@@ -119,7 +119,8 @@ catalog="$CONTENTS/Resources/AssistantPlugins"
 mkdir -p "$catalog/.agents/plugins" "$catalog/.claude-plugin" "$catalog/plugins/chevron7"
 cp ../.agents/plugins/marketplace.json "$catalog/.agents/plugins/"
 cp ../.claude-plugin/marketplace.json "$catalog/.claude-plugin/"
-for file in .claude-plugin/plugin.json .codex-plugin/plugin.json LICENSE README.md assets/icon.png mcp.json skills/dokument/SKILL.md; do
+for file in .claude-plugin/plugin.json .codex-plugin/plugin.json LICENSE README.md assets/icon.png mcp.json \
+    skills/{dokument,qes,qts,pdfa}/SKILL.md; do
     mkdir -p "$catalog/plugins/chevron7/$(dirname "$file")"
     cp "../plugins/chevron7/$file" "$catalog/plugins/chevron7/$file"
 done

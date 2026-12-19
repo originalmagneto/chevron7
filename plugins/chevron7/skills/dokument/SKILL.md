@@ -1,6 +1,6 @@
 ---
 name: dokument
-description: Use Chevron7 on macOS to check PDF/A, convert a PDF to PDF/A-2b, inspect or validate signatures in a selected PDF or ASiC-E, request a signature for human confirmation, or check an existing signing job. Use for Slovak requests such as „over podpisy“ or „priprav na podpis“.
+description: Use Chevron7 on macOS for document selection, signature inspection, general signing, pending jobs and delivery recovery. For specialized QES, QTS or PDF/A requests use the matching plugin skill. Use for Slovak requests such as „over podpisy“ or „priprav na podpis“.
 ---
 
 # Chevron7
@@ -8,6 +8,11 @@ description: Use Chevron7 on macOS to check PDF/A, convert a PDF to PDF/A-2b, in
 Respond in the user's language. Use the Chevron7 MCP tools. For an unspecified
 action, offer a short choice of inspection, validation or preparing a signature.
 If the user already chose, proceed directly to the appropriate step.
+
+For qualification use [qes](../qes/SKILL.md), for time evidence use [qts](../qts/SKILL.md)
+and for conversion use [pdfa](../pdfa/SKILL.md). Read only the relevant guidance once.
+When the card has already requested an action, check its outcome before doing anything else.
+Never repeat a signature or conversion because a card result is missing from chat.
 
 - If there is no unambiguous working path in `~/Chevron7-MCP`, tell the user
   to pick the document in the Mac dialog. Call `chevron7_choose_document`
