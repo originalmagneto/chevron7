@@ -1,0 +1,1 @@
+- Karty kontroly PDF/A, konverzie, podpisovania aj chýb majú zjednotený vzhľad. Názov súboru a hlavná akcia sú pod výsledkom, ďalšie možnosti sú pod tromi bodkami.

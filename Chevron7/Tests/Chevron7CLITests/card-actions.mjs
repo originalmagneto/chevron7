@@ -24,6 +24,7 @@ class Element {
     this.children.forEach(c => c.isConnected = false);
     this.children = [];
   }
+  querySelector(tag) { return this.children.find(el => el.tag === tag); }
   querySelectorAll() { return this.children; }
   setAttribute() {}
 }
@@ -36,7 +37,7 @@ function host({ writable = true, supported = true, result = pdf, path = file } =
   const document = {
     addEventListener() {},
     createElement: tag => elements[tag] = new Element(tag),
-    querySelector: tag => tag === "template" || tag === "#seal" ? {content:{cloneNode:()=>new Element("svg")}} : elements[tag] ??= new Element(tag),
+    querySelector: tag => ["template","#seal","#pen","#paper","#alert","#waiting"].includes(tag) ? {content:{cloneNode:()=>new Element("svg")}} : elements[tag] ??= new Element(tag),
   };
   runInNewContext(script, {
     document, parent, crypto: { randomUUID },
@@ -129,3 +130,16 @@ const delivered = host({result:{state:"completed",result:{signed:true,verificati
 assert.equal(delivered.elements.article.className,"proof good");
 assert.equal(delivered.buttons().length,0);
 console.log("Signature summary, partial validation, nested signatures and delivery passed");
+
+for (const [result,tone] of [
+  [pdf,""], [{...pdf,matches2b:true},"good"],
+  [{validationState:"unsigned",signatureCount:0},"muted"],
+  [{state:"signing",jobId:"x"},"info"],
+  [{state:"failed"},"bad"], [{state:"cancelled"},"muted"],
+  [{state:"outcomeUnknown"},""],
+]) {
+  const view=host({result});
+  assert.equal(view.elements.article.className.trim(),("proof flow "+tone).trim());
+  assert.equal(view.calls().length,0);
+}
+console.log("Shared PDF/A, signing and job status cards passed");

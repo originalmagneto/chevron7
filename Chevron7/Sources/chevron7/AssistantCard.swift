@@ -3,7 +3,7 @@ import MCP
 import Chevron7Integration
 
 enum AssistantCard {
-    static let uri = "ui://chevron7/document-v4.html"
+    static let uri = "ui://chevron7/document-v5.html"
     static let mime = "text/html;profile=mcp-app"
     static let resources = [Resource(name: "Chevron7", uri: uri, mimeType: mime)]
     static func htmlForResource(_ requested: String) -> String? {
@@ -34,31 +34,46 @@ enum AssistantCard {
     button.settings{padding:4px 7px}svg{display:block}section:empty,nav:empty{display:none}
     @container(max-width:440px){nav{flex-basis:100%}}
     .proof{--tone:var(--warn);padding:10px 12px;gap:6px;border-color:color-mix(in srgb,var(--tone) 28%,var(--line));background:linear-gradient(100deg,color-mix(in srgb,var(--tone) 10%,var(--bg)),var(--bg) 75%);font-variant-numeric:tabular-nums}
+    .proof.info{--tone:light-dark(#255da5,#a3caff)}.proof.muted{--tone:var(--sub)}
     .proof.good{--tone:var(--ok)}.proof.bad{--tone:light-dark(#af2828,#ff9898)}
     .proof main{flex-basis:100%}.proof h2{display:none}.proof #report{display:grid;gap:7px}
     .signer{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:7px;align-items:center}
     .signer+.signer,footer{border-top:1px solid var(--line);padding-top:6px}
     .signer svg{color:var(--tone)}.who{display:block;font-weight:600;font-size:14px}
     .who small{font-weight:400;font-size:12px;color:var(--sub)}
-    .who p{font-weight:400;margin-top:3px}.badgeIcon{color:var(--tone);font-size:20px;text-align:center}.badge{color:var(--tone);font-size:12px;border-radius:6px;padding:3px 7px;background:color-mix(in srgb,var(--tone) 10%,transparent)}
+    .who p{font-weight:400;margin-top:3px}.badge{color:var(--tone);font-size:12px;border-radius:6px;padding:3px 7px;background:color-mix(in srgb,var(--tone) 10%,transparent)}
     .facts{display:grid;grid-column:2/-1;gap:3px;color:var(--sub);font-size:12px}
     .facts div{justify-content:space-between}.facts b{color:var(--ink);font-weight:500;max-width:100%}
     footer{display:none}.proof footer{display:flex;align-items:center;gap:6px;flex-basis:100%;font-size:12px;color:var(--sub)}
     footer span{flex:1;min-width:0}footer button,footer button:first-of-type{background:transparent;color:var(--tone);border-color:transparent;padding:2px 5px;min-height:26px}
     footer button:hover{border-color:var(--line)}.proof nav{flex-basis:100%}
-    .proof:not(.expanded) .facts,.proof:not(.menu) nav,.proof:not(.menu) .disclosure,article:not(:has(nav button)) #more{display:none}
+    .proof:not(.expanded) .facts,.proof:not(.menu):not(.flow) nav,.proof:not(.menu):not(.flow) .disclosure,article:not(:has(nav button)) #more,
+    .flow #detail,.flow:not(:has(nav button+button)) #more,.flow:not(.menu) nav button:not(:first-child){display:none}
+    .proof nav button,.proof select{background:transparent;color:var(--ink);border-color:var(--line);font-size:12px;min-height:26px;padding:3px 8px}
+    .proof nav button:first-of-type{background:color-mix(in srgb,var(--tone) 12%,transparent);color:var(--tone);border-color:transparent}
+    .proof nav button:hover,.proof select:hover{border-color:var(--tone)}
+    .proof nav:has(select){align-items:end}.proof select{background:var(--bg)}
+    .flow:not(.menu) footer{border:0;padding:0;flex:1 1 155px}
+    .flow:not(.menu) main{border-bottom:1px solid var(--line);padding-bottom:8px}
+    .flow:not(.menu) nav{flex:0 1 auto;margin-left:auto}
+    .flow .badge{max-width:145px}
+    .proof section{max-width:100%}
+    @container(max-width:390px){.flow:not(.menu) footer{flex-basis:100%}.flow:not(.menu) nav{margin-left:36px}}
     @container(max-width:390px){.signer{grid-template-columns:28px minmax(0,1fr);gap:4px 8px}.signer svg{width:28px}.badge{grid-column:2;justify-self:start}.facts{grid-column:1/-1}}
     </style>
     <article aria-live="polite"><main><h2>Čakám na výsledok…</h2><div id="report"></div></main>
     <footer><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 2h9l5 5v15H5z M14 2v6h5 M9 13h6 M9 17h4"/></svg><span id="filename"></span><button id="detail" aria-controls="report">Detail ⌄</button><button id="more" aria-controls="actions" aria-label="Ďalšie akcie">•••</button></footer></article>
     <template><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z"/></svg></template>
     <template id="seal"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 2l3 2 4 .3.7 3.8 2.3 3.3-2.3 3.3-.7 3.8-4 .3-3 2-3-2-4-.3-.7-3.8L2 11.4l2.3-3.3L5 4.3 9 4z M8 11l3 3 5-5"/></svg></template>
+    <template id="paper"><svg width="35" height="35" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 2h9l5 5v15H5z M14 2v6h5 M9 13h6 M9 17h4"/></svg></template>
+    <template id="waiting"><svg width="35" height="35" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 6v6l4 2"/></svg></template>
+    <template id="alert"><svg width="35" height="35" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3Z M12 9v5m0 3v.15"/></svg></template>
+    <template id="pen"><svg width="35" height="35" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m3 17 1-4L16 1l4 4L8 17l-5 1z M13 4l4 4M3 22h18"/></svg></template>
     <script>
     const box=document.querySelector('div'), title=document.querySelector('h2')
     const add=(parent,tag,text)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
     const row=(key,value,good=false)=>{const p=add(box,'p',key?key+' ':'');add(p,'b',value).className=good?'ok':''}
     const states={valid:'Platný',invalid:'Neplatný',unsigned:'Bez podpisu',indeterminate:'Neurčená platnosť',notValidated:'Neoverené'}
-    const jobs={awaitingConfirmation:'Potvrď v Chevron7',signing:'Podpisuje sa',cancelled:'Zrušené',failed:'Chyba',outcomeUnknown:'Neistý výsledok. Neopakuj podpis.'}
     const card=document.querySelector('article'), detail=document.querySelector('#detail'), more=document.querySelector('#more')
     function toggle(control,style,on){
       card.classList.toggle(style,on)
@@ -66,7 +81,11 @@ enum AssistantCard {
       if(control===detail)detail.textContent=on?'Zbaliť ⌃':'Detail ⌄'
     }
     detail.onclick=()=>toggle(detail,'expanded',!card.classList.contains('expanded'))
-    more.onclick=()=>toggle(more,'menu',!card.classList.contains('menu'))
+    more.onclick=()=>{
+      if(pending)return
+      if(actions.querySelector('select')){show(current);return}
+      toggle(more,'menu',!card.classList.contains('menu'))
+    }
     document.addEventListener('keydown',e=>{
       if(e.key==='Escape'&&card.classList.contains('menu')&&!pending){
         if(actions.querySelector('select'))show(current)
@@ -83,8 +102,7 @@ enum AssistantCard {
       const item=add(box,'div','')
       item.className='signer'
       const state=verified?s.state:'notValidated'
-      if(complete)item.append(document.querySelector('#seal').content.cloneNode(true))
-      else add(item,'b',state==='invalid'?'✕':'ⓘ').className='badgeIcon'
+      item.append(document.querySelector(complete?'#seal':state==='invalid'?'#alert':'#pen').content.cloneNode(true))
       const who=add(item,'div','')
       who.className='who'
       const [name,role]=(s.signerDisplayName||'Neznámy podpisovateľ').split(/ (?=OPRÁVNENIE )/,2)
@@ -107,6 +125,17 @@ enum AssistantCard {
       fact('Autorita údajov',s.dataTimestamp?.authority)
       if(!facts.children.length)fact('Formát',s.format||'Neuvedený')
     }
+    function summary(tone,icon,heading,subtitle,badge){
+      card.className=('proof flow '+tone).trim()
+      document.querySelector('#filename').textContent=title.textContent
+      const item=add(box,'div','')
+      item.className='signer'
+      item.append(document.querySelector('#'+icon).content.cloneNode(true))
+      const who=add(item,'div',heading)
+      who.className='who'
+      if(subtitle)add(who,'p',subtitle)
+      add(item,'b',badge).className='badge'
+    }
     function render(data){
       card.className=''
       toggle(detail,'expanded',false)
@@ -114,16 +143,24 @@ enum AssistantCard {
       box.replaceChildren()
       const job=data?.result||{}, result=job.result||job, check=result.verification||result
       title.textContent=result.output?.path?.split('/').pop()||result.input?.name||result.inputs?.[0]?.name||(typeof file==='string'&&base(file))||'Dokument'
-      if(!data?.ok){row('Stav',data?.error?.message||'Výsledok nie je dostupný');return}
-      if(job.state&&job.state!=='completed'){row('Stav',jobs[job.state]||'Skontroluj výsledok v Chevron7');return}
+      if(!data?.ok)return summary('bad','alert','Operácia sa nepodarila',data?.error?.message||'Výsledok nie je dostupný','Chyba')
+      if(job.state&&job.state!=='completed'){
+        const stages={
+          awaitingConfirmation:['info','pen','Potvrďte podpis v Chevron7','Skontrolujte dokument a certifikát.','Čaká na vás'],
+          signing:['info','waiting','Podpisuje sa','Stav sa aktualizuje automaticky.','Prebieha'],
+          cancelled:['muted','paper','Žiadosť o podpis','Žiadosť bola zrušená.','Zrušené'],
+          failed:['bad','alert','Podpisová úloha',job.error?.message||'Skontrolujte výsledok v Chevron7.','Chyba']
+        }
+        const stage=Object.hasOwn(stages,job.state)?stages[job.state]:['','alert','Neistý výsledok','Skontrolujte Chevron7. Podpis neopakujte.','Overiť stav']
+        return summary(...stage)
+      }
       if(result.matches2b!==undefined){
-        const status=add(add(box,'p',''),'b',result.matches2b?'✓ PDF/A-2b vyhovuje':'⚠ Nevyhovuje PDF/A-2b')
-        status.className=result.matches2b?'ok':'warn'
-        const n=result.pages
-        if(Number.isInteger(n))add(box,'p',n+(n===1?' strana':n>=2&&n<=4?' strany':' strán'))
-        if(result.output&&result.unchanged)add(box,'p','Bez zmeny')
-        for(const [key,text] of [['signed','Podpis'],['form','Formulár'],['hasEmbeddedFiles','Vložené prílohy'],['encrypted','Šifrovanie']])if(result[key])row(text,'Prítomné')
-        return
+        const n=result.pages, ok=result.matches2b===true
+        const parts=[]
+        if(Number.isInteger(n))parts.push(n+(n===1?' strana':n>=2&&n<=4?' strany':' strán'))
+        if(result.output)parts.push(result.unchanged?'Bez zmeny':'Vytvorená kópia')
+        for(const [key,text] of [['signed','Obsahuje podpis'],['form','Formulár'],['hasEmbeddedFiles','Vložené prílohy'],['encrypted','Šifrované']])if(result[key])parts.push(text)
+        return summary(ok?'good':'',ok?'seal':'paper',result.output?'Kópia PDF/A-2b':'Kontrola PDF/A-2b',parts.join(' · '),ok?'Vyhovuje':'Nevyhovuje')
       }
       const verified=check.validationPerformed===true&&!check.validationError
       const valid=verified&&check.validationState==='valid'&&check.unverifiedDocumentCount===0&&check.signatureCount>0
@@ -132,9 +169,11 @@ enum AssistantCard {
       }
       const signatures=list(check.tree)
       if(!signatures.length){
-        if(result.signed)row('Súbor','Uložený',true)
-        row('Podpisy',valid?'Platné':check.validationState==='valid'?'Neúplná kontrola':states[check.validationState]||'Neoverené',valid)
-        return
+        const unsigned=check.validationState==='unsigned'&&!check.validationError&&!check.unverifiedDocumentCount
+        const invalid=check.validationState==='invalid'
+        const label=unsigned?'Bez podpisu':invalid?'Neplatný podpis':check.validationState==='valid'?'Neúplná kontrola':states[check.validationState]||'Neoverené'
+        const description=unsigned?'Dokument neobsahuje podpis.':check.validationError?'Overenie zlyhalo.':'Podrobnosti podpisu nie sú dostupné.'
+        return summary(unsigned?'muted':invalid?'bad':'',unsigned?'paper':'alert',result.signed?'Uložený dokument':'Kontrola podpisov',description,label)
       }
       const complete=valid&&signatures.length===check.signatureCount&&signatures.every(({s})=>s.state==='valid')
       const invalid=check.validationState==='invalid'||signatures.some(({s})=>s.state==='invalid')
@@ -160,6 +199,7 @@ enum AssistantCard {
       call('sign',{file,output:destination(format),format,level,requestKey:crypto.randomUUID()})
     }
     function prepare(){
+      toggle(more,'menu',true)
       actions.replaceChildren()
       const choose=(title,values)=>{
         const label=add(actions,'label',title)
@@ -212,7 +252,7 @@ enum AssistantCard {
         note.textContent='Overenie môže kontaktovať služby dôvery a odvolania certifikátov.'
       }
       if(pdf&&writable&&!r.encrypted&&r.validationState!=='invalid'&&crypto.randomUUID){
-        const quick=button(card.classList.contains('proof')?'Pridať podpis':'Podpísať',()=>sign())
+        const quick=button(r.signed||r.signatureCount>0?'Pridať podpis':'Podpísať',()=>sign())
         quick.title='PAdES s časovou pečiatkou · Potvrdenie v Chevron7'
         quick.setAttribute('aria-description',quick.title)
         const options=button('',prepare)
@@ -226,7 +266,9 @@ enum AssistantCard {
       note.className=''
       if(['sign','pdfa_convert','job_cancel'].includes(name)){
         actions.replaceChildren()
-        note.textContent='Výsledok nie je potvrdený. Skontrolujte Chevron7 a výstupný priečinok. Žiadosť neopakujte.'
+        box.replaceChildren()
+        summary('','alert','Neistý výsledok','Žiadosť neopakujte.','Overiť stav')
+        note.textContent='Skontrolujte Chevron7 a výstupný priečinok.'
       }else{
         show(current,false)
         note.className=''
