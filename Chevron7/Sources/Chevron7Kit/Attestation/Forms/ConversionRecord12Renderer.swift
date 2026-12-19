@@ -64,10 +64,10 @@ public struct ConversionRecord12Renderer: Sendable {
     }
 
     private func element(_ name: String, _ value: String) -> String {
-        "<\(name)>\(AttestationClauseGenerator.escape(value))</\(name)>"
+        "<\(name)>\(XMLText.escape(value))</\(name)>"
     }
 
     private func codelist(_ code: String, _ item: ZakoCodelistItem) -> String {
-        "<Codelist><CodelistCode>\(AttestationClauseGenerator.escape(code))</CodelistCode><CodelistItem><ItemCode>\(AttestationClauseGenerator.escape(item.code))</ItemCode><ItemName Language=\"sk\">\(AttestationClauseGenerator.escape(item.skName))</ItemName></CodelistItem></Codelist>"
+        "<Codelist><CodelistCode>\(XMLText.escape(code))</CodelistCode><CodelistItem><ItemCode>\(XMLText.escape(item.code))</ItemCode><ItemName Language=\"sk\">\(XMLText.escape(item.skName))</ItemName></CodelistItem></Codelist>"
     }
 }

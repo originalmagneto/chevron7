@@ -83,7 +83,7 @@ public struct XAdESSigner: Sendable {
             "<xades:SigningCertificate><xades:Cert>" +
             "<xades:CertDigest><ds:DigestMethod Algorithm=\"\(Self.sha512DigestMethod)\"></ds:DigestMethod>" +
             "<ds:DigestValue>\(Data(SHA512.hash(data: certificateDER)).base64EncodedString())</ds:DigestValue></xades:CertDigest>" +
-            "<xades:IssuerSerial><ds:X509IssuerName>\(Self.escapeXML(facts.issuerRFC2253))</ds:X509IssuerName>" +
+            "<xades:IssuerSerial><ds:X509IssuerName>\(XMLText.escape(facts.issuerRFC2253))</ds:X509IssuerName>" +
             "<ds:X509SerialNumber>\(facts.serialNumberDecimal)</ds:X509SerialNumber></xades:IssuerSerial>" +
             "</xades:Cert></xades:SigningCertificate></xades:SignedSignatureProperties>" +
             "<xades:SignedDataObjectProperties>\(dataObjectFormats)</xades:SignedDataObjectProperties>" +
@@ -213,12 +213,4 @@ public struct XAdESSigner: Sendable {
             withAllowedCharacters: CharacterSet(charactersIn:
                 "/._-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")) ?? uri
     }
-
-    static func escapeXML(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
-    }
-
 }
