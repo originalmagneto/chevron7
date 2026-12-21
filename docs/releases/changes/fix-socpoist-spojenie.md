@@ -1,0 +1,1 @@
+- **Spojenie so Sociálnou poisťovňou v Safari.** Ak sa pri štarte aplikácie preruší spojenie, rozšírenie ho skúsi obnoviť bez opätovného odoslania požiadavky na podpis. Po aktualizácii si uložte rozpracované údaje a formulár znova otvorte.

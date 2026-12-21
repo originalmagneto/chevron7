@@ -550,6 +550,102 @@ function runContentScript(world, storage = {}) {
     check('manifest: fallback matches the same hosts', relay && JSON.stringify(accessible.matches) === JSON.stringify(relay.matches));
 }
 
+// Simulate Safari losing the content script when LaunchServices registers the app.
+// Only the isolated relay is replaced. No document is put in the recovery URL.
+async function exerciseRelay(mode) {
+    const origin = 'https://eformulare.socpoist.sk';
+    const window = new EventTarget();
+    const child = new EventTarget();
+    const calls = [];
+    let loads = 0;
+    const frame = {
+        contentWindow: child,
+        remove() { this.isConnected = false; },
+    };
+    const document = {
+        createElement: () => frame,
+        documentElement: { appendChild(node) {
+            loads++;
+            node.isConnected = true;
+            node.contentDocument = { URL: mode === 'redirect' ? origin + '/login' : node.src,
+                                     scripts: mode === 'script' ? [{}] : [] };
+            node.onload();
+        } },
+    };
+    const context = vm.createContext({
+        window, document, console, CustomEvent, atob, btoa,
+        location: { origin, hostname: 'eformulare.socpoist.sk' },
+        setTimeout: fn => setTimeout(fn, 5), clearTimeout,
+    });
+    vm.runInContext(source, context);
+    const api = window.ditec.dSigXadesBpJs;
+    function listen(target, name) {
+        target.addEventListener('chevron7-request', ({detail: {id, kind, request}}) => {
+            calls.push([name, kind, request]);
+            const respond = reply => target.dispatchEvent(new CustomEvent('chevron7-response', { detail: {id, reply} }));
+            if (target === window) {
+                if (mode === 'refused') return respond({ok: false, error: 'disabled'});
+                if (mode === 'silent') return;
+                if (mode !== 'rebound' || calls.length === 1) return respond(undefined);
+            }
+            if (kind === 'status') return respond({ok: true});
+            if (kind === 'sign-begin') return respond(mode === 'lost' ? undefined : {ok: true, jobID: 'one'});
+            respond({ok: true, done: true, response: JSON.stringify({content: 'signed'})});
+        });
+    }
+    listen(window, 'original');
+    listen(child, 'fresh');
+    const init = cbPair();
+    api.initialize(init.callback);
+    const result = await init.promise;
+    if (result.status === 'error') return { result, calls, loads, frame };
+    if (mode === 'navigated') frame.contentDocument = { URL: frame.src, scripts: [] };
+    const add = cbPair();
+    api.addPdfObject('doc.pdf', 'desc', b64('%PDF-1.4 fake'), '', 'fmt', 0, false, add.callback);
+    await add.promise;
+    api.sign('sig', api.SHA256, null, {});
+    const signed = cbPair();
+    api.getSignatureWithASiCEnvelopeBase64(signed.callback);
+    return { result: await signed.promise, calls, loads, frame };
+}
+
+for (const mode of ['silent', 'rebound', 'lost', 'navigated', 'redirect', 'script', 'refused']) {
+    const { result, calls, loads, frame } = await exerciseRelay(mode);
+    const starts = calls.filter(([, kind]) => kind === 'sign-begin');
+    const success = mode === 'silent' || mode === 'rebound';
+    check('Safari ' + mode + ': callback', result.status === (success ? 'success' : 'error'), result);
+    check('Safari ' + mode + ': no duplicate or unintended job',
+          starts.length === (success || mode === 'lost' ? 1 : 0) &&
+          starts.every(([target]) => target === (mode === 'rebound' ? 'original' : 'fresh')));
+    check('Safari ' + mode + ': bounded recovery',
+          ['rebound', 'refused'].includes(mode) ? loads === 0 :
+          loads === 1 && frame.referrerPolicy === 'no-referrer' &&
+          frame.src === 'https://eformulare.socpoist.sk/socpoist-eform-workdesk/help_sk.html');
+}
+
+{
+    const window = new EventTarget();
+    const messages = [];
+    const runtime = {
+        onMessage: { addListener() {}, removeListener() {} },
+        sendMessage: async message => { messages.push(message); return {ok: true}; },
+    };
+    window.addEventListener('chevron7-ping', () => window.dispatchEvent(new CustomEvent('chevron7-pong')));
+    const context = vm.createContext({
+        window, CustomEvent, console: { log() {}, warn() {} },
+        browser: { runtime, storage: { local: { get: async () => ({}) } } },
+        location: new URL('https://eformulare.socpoist.sk/'),
+    });
+    vm.runInContext(contentSource, context);
+    vm.runInContext(contentSource, context);
+    window.dispatchEvent(new CustomEvent('chevron7-request', {
+        detail: { id: 'one', kind: 'sign-begin', request: '{}' },
+    }));
+    await new Promise(resolve => setImmediate(resolve));
+    check('Safari reinjection: only one content script forwards a job with the real host',
+          messages.length === 1 && JSON.parse(messages[0].request).pageHost === 'eformulare.socpoist.sk');
+}
+
 if (failures > 0) {
     console.log(`\n${failures} check(s) failed`);
     process.exit(1);

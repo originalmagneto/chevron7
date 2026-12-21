@@ -36,6 +36,17 @@ public struct CardReaderSnapshot: Sendable, Equatable {
     /// A card answered in at least one reader.
     public var hasCard: Bool { slots.contains { $0.state == .validCard } }
 
+    /// Exact ATR matches only. Keep the normal driver selection for mixed readers.
+    var hasOnlySlovakEIDs: Bool {
+        let cards = slots.filter { $0.state == .validCard }
+        return !cards.isEmpty && cards.allSatisfy { card in
+            guard let atr = card.atr else { return false }
+            return CardDriver.slovakEIDATRs.contains { bytes in
+                bytes.map { String(format: "%02x", $0) }.joined() == atr.lowercased()
+            }
+        }
+    }
+
     /// The readers as they are now, or nil without the slot manager: it exists only with
     /// the `com.apple.security.smartcard` entitlement, so tests and helper processes get nil.
     @Sendable

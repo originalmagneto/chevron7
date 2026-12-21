@@ -390,7 +390,8 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             drivers = try await probedDrivers(shortReuse: Self.driverProbeShortReuse).drivers
         } catch {
             logger.info("Driver detection failed: \(error.localizedDescription, privacy: .public)")
-            guard let cached = driverProbeCache.withLock({ $0.probe }) else { return nil }
+            guard let cached = driverProbeCache.withLock({ $0.probe }),
+                  let readers = await readerSnapshot(), readers == cached.readers else { return nil }
             drivers = cached.drivers
         }
         let usable = Self.usableDrivers(drivers)
@@ -399,7 +400,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         return fingerprint.isEmpty ? nil : (fingerprint, names)
     }
 
-    /// Any probe this young is reused, as the reader poll always did.
+    /// Reuse a young probe unless the observed readers changed.
     static let driverProbeShortReuse: TimeInterval = 2.5
     /// The longest a probe is reused while the readers stay as they were. It bounds what
     /// no reader shows, such as a driver installed while the card stays in.
@@ -413,7 +414,11 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
            Self.reusesDriverProbe(cached, readers: readers, shortReuse: shortReuse, now: now()) {
             return (cached.drivers, true)
         }
-        let drivers = try await engine.drivers()
+        let detected = try await engine.drivers()
+        // SecureStore can report an occupied slot before the eID client is ready.
+        // Never offer its PIN path when every inserted card is a known Slovak eID.
+        let drivers = readers?.hasOnlySlovakEIDs == true
+            ? detected.filter { $0.id == Self.driverID } : detected
         let probe = DriverProbe(drivers: drivers, readers: readers, at: now())
         driverProbeCache.withLock { state in
             if state.generation == generation { state.probe = probe }
@@ -421,7 +426,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         return (drivers, false)
     }
 
-    /// A probe younger than `shortReuse` is always reused. An older one, up to
+    /// A short reuse also requires no observed reader change. An older probe, up to
     /// `driverProbeLongReuse`, only when the readers look exactly as they did at the
     /// probe and the probe agrees with them: a card in a reader and a driver that reads
     /// it, or neither. A card no driver has picked up yet (the eID client still starting,
@@ -430,9 +435,9 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     static func reusesDriverProbe(_ probe: DriverProbe, readers: CardReaderSnapshot?,
                                   shortReuse: TimeInterval, now: Date) -> Bool {
         let age = now.timeIntervalSince(probe.at)
-        guard age >= 0 else { return false }
+        guard age >= 0, probe.readers == readers else { return false }
         if age < shortReuse { return true }
-        guard age < driverProbeLongReuse, let readers, probe.readers == readers else { return false }
+        guard age < driverProbeLongReuse, let readers else { return false }
         let driverReadsCard = probe.drivers.contains { $0.tokenPresent == true && $0.unavailableReason == nil }
         return driverReadsCard == readers.hasCard
     }
@@ -441,8 +446,8 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         guard let primaryDriverID = Self.primaryDriverID(fingerprint: fingerprint) else { return [] }
         let cached = cachedCertificates.withLock { $0 }
         let cachedDriverID = cachedCertificatesDriverID.withLock { $0 }
-        if !cached.isEmpty {
-            return cached.map { Self.identityInfo(from: $0, driverID: cachedDriverID ?? primaryDriverID) }
+        if !cached.isEmpty, cachedDriverID == primaryDriverID {
+            return cached.map { Self.identityInfo(from: $0, driverID: primaryDriverID) }
         }
         return [Self.syntheticIdentity(driverNames: driverNames, driverID: primaryDriverID)]
     }
@@ -533,8 +538,8 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
 
     /// The PIN handed to the engine, or nil when the card needs one and none was entered.
     static func enginePIN(entered: String, driverID: String) -> String? {
-        if !entered.isEmpty { return entered }
-        return requiresPIN(driverID: driverID) ? nil : protectedAuthenticationPathPIN
+        guard requiresPIN(driverID: driverID) else { return protectedAuthenticationPathPIN }
+        return entered.isEmpty ? nil : entered
     }
 
     public func sign(_ request: SigningRequest) async throws -> SignedConversionResult {

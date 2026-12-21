@@ -89,6 +89,8 @@
 
   var counter = 0;
   var pending = new Map();
+  var relay = null;
+  var initializing = null;
 
   // content.js asks once, synchronously, whether this file already ran in the
   // page world; without an answer it injects the <script src> fallback.
@@ -96,22 +98,87 @@
     window.dispatchEvent(new CustomEvent("chevron7-pong"));
   });
 
-  window.addEventListener(CHANNEL_RESPONSE, function (event) {
+  function receive(event) {
     var detail = event.detail || {};
-    var resolve = pending.get(detail.id);
-    if (!resolve) return;
-    pending.delete(detail.id);
-    resolve(detail.reply);
-  });
+    var entry = pending.get(detail.id);
+    if (entry && entry.target === (event.currentTarget || window)) entry.finish(detail.reply);
+  }
+  window.addEventListener(CHANNEL_RESPONSE, receive);
 
-  function call(kind, request) {
+  function call(kind, request, channel, timeout) {
     var id = "chevron7-" + Date.now() + "-" + counter++;
     return new Promise(function (resolve) {
-      pending.set(id, resolve);
-      window.dispatchEvent(new CustomEvent(CHANNEL_REQUEST, {
+      var target = window;
+      if (channel) {
+        if (!validRelay(channel)) return resolve(undefined);
+        target = channel.frame.contentWindow;
+      }
+      function finish(reply) {
+        if (!pending.delete(id)) return;
+        clearTimeout(timer);
+        resolve(reply);
+      }
+      // A detached Safari content script can also go silent without rejecting.
+      var timer = setTimeout(finish, timeout || 15000);
+      pending.set(id, { target: target, finish: finish });
+      target.dispatchEvent(new CustomEvent(CHANNEL_REQUEST, {
         detail: { id: id, kind: kind, request: request }
       }));
     });
+  }
+
+  // Starting the native app can invalidate every already loaded content script
+  // in Safari. A new same-origin document gets a fresh isolated extension world.
+  // Never reload the form or put a request, job ID or referrer in the URL.
+  var helpURL = "https://eformulare.socpoist.sk/socpoist-eform-workdesk/help_sk.html";
+  function validRelay(channel) {
+    var doc = channel.frame.contentDocument;
+    return channel.frame.isConnected && doc && doc === channel.doc &&
+      doc.URL === helpURL && doc.scripts.length === 0;
+  }
+
+  function freshRelay() {
+    return new Promise(function (resolve) {
+      var frame = document.createElement("iframe");
+      frame.hidden = true;
+      frame.referrerPolicy = "no-referrer";
+      var timer = setTimeout(discard, 6000);
+      function discard() {
+        clearTimeout(timer);
+        frame.remove();
+        resolve(null);
+      }
+      frame.onerror = discard;
+      frame.onload = function () {
+        clearTimeout(timer);
+        var channel = { frame: frame, doc: frame.contentDocument };
+        if (!validRelay(channel)) return discard();
+        frame.onload = frame.onerror = null;
+        frame.contentWindow.addEventListener(CHANNEL_RESPONSE, receive);
+        resolve(channel);
+      };
+      frame.src = helpURL;
+      document.documentElement.appendChild(frame);
+    });
+  }
+
+  async function checkStatus() {
+    var reply = await call("status", null, relay, 6500);
+    if (reply || pageHost !== "eformulare.socpoist.sk" ||
+        location.origin !== "https://eformulare.socpoist.sk") return reply;
+    if (relay) relay.frame.remove();
+    relay = null;
+    // Allow Safari to finish re-registering the extension. Prefer the original
+    // window if the new content script was reinjected there.
+    await new Promise(function (resolve) { setTimeout(resolve, 1200); });
+    reply = await call("status", null, null, 2000);
+    if (reply) return reply;
+    var fresh = await freshRelay();
+    if (!fresh) return;
+    reply = await call("status", null, fresh, 8000);
+    if (reply && reply.ok) relay = fresh;
+    else fresh.frame.remove();
+    return reply;
   }
 
   function toBase64(text) {
@@ -463,9 +530,10 @@
     var MISSING_REPLY_LIMIT = 40;
     var POLL_INTERVAL_MS = 1500;
     var missingReplies = 0;
+    var channel = relay;
 
     function poll(jobID) {
-      call("sign-result", jobID).then(function (reply) {
+      call("sign-result", jobID, channel).then(function (reply) {
         if (!reply) {
           missingReplies += 1;
           if (missingReplies > MISSING_REPLY_LIMIT) {
@@ -492,27 +560,18 @@
       });
     }
 
-    function begin() {
-      call("sign-begin", JSON.stringify(request)).then(function (reply) {
-        if (!reply) {
-          missingReplies += 1;
-          if (missingReplies > MISSING_REPLY_LIMIT) {
-            fail("Chevron7 neodpovedal. Skontrolujte, či je rozšírenie zapnuté.");
-            return;
-          }
-          setTimeout(begin, POLL_INTERVAL_MS);
-          return;
-        }
-        missingReplies = 0;
-        if (reply.ok !== true || !reply.jobID) {
-          failWithReply(reply);
-          return;
-        }
-        poll(reply.jobID);
-      });
-    }
-
-    begin();
+    // A lost acknowledgement does not mean the job was never started.
+    call("sign-begin", JSON.stringify(request), channel).then(function (reply) {
+      if (!reply) {
+        fail("Chevron7 nepotvrdil prijatie požiadavky. Skontrolujte otvorené podpisové okno v aplikácii.");
+        return;
+      }
+      if (reply.ok !== true || !reply.jobID) {
+        failWithReply(reply);
+        return;
+      }
+      poll(reply.jobID);
+    });
   }
 
   // MARK: adapters
@@ -535,7 +594,11 @@
 
     initialize: function (callback) {
       reset();
-      call("status", null).then(function (reply) {
+      if (!initializing) {
+        initializing = checkStatus().catch(function () { return undefined; })
+          .finally(function () { initializing = null; });
+      }
+      initializing.then(function (reply) {
         if (reply && reply.ok) {
           if (callback && callback.onSuccess) callback.onSuccess();
         } else if (callback && callback.onError) {

@@ -411,10 +411,10 @@ final class EngineBridgeSelectionTests: XCTestCase {
         XCTAssertEqual(EngineBridgeSigningProvider.signingKeyOnToken, "*")
     }
 
-    func testEnginePINUsesThePlaceholderOnlyForAnEmptyEIDEntry() {
+    func testEnginePINNeverForwardsAnAppPINToEID() {
         let placeholder = EngineBridgeSigningProvider.protectedAuthenticationPathPIN
         XCTAssertEqual(EngineBridgeSigningProvider.enginePIN(entered: "", driverID: "eid"), placeholder)
-        XCTAssertEqual(EngineBridgeSigningProvider.enginePIN(entered: "123456", driverID: "eid"), "123456")
+        XCTAssertEqual(EngineBridgeSigningProvider.enginePIN(entered: "123456", driverID: "eid"), placeholder)
         XCTAssertNil(EngineBridgeSigningProvider.enginePIN(entered: "", driverID: "secure_store"))
         XCTAssertEqual(EngineBridgeSigningProvider.enginePIN(entered: "1234", driverID: "secure_store"), "1234")
     }

@@ -6,14 +6,12 @@
 // shim itself (ditec.js, inject.js) into the page's world.
 //
 // Safari injects content scripts again into pages that are already open when the
-// extension is reloaded, for instance after Chevron7 is reinstalled. A second copy
-// in the same isolated world failed on its `const` declarations, so the whole
-// script runs once per frame.
+// extension is reloaded. Replace the stale relay in the same isolated world
+// without ever leaving two listeners that could both start a signing job.
 (() => {
-if (globalThis.__chevron7ContentScript) {
-  return;
-}
-globalThis.__chevron7ContentScript = true;
+const previous = globalThis.__chevron7ContentScript;
+if (previous === true) return; // A pre-1.39.6 relay cannot be detached safely.
+if (previous) previous();
 
 console.log("[Chevron7] content script beží na", location.href);
 
@@ -120,14 +118,14 @@ const siteDisabled = (async () => {
 // The popup updates the copy before it reloads the tab, so the reload already
 // makes the new choice. Every frame of the tab gets the message; only frames on
 // the host the popup switched act on it.
-browser.runtime.onMessage.addListener((message) => {
+function onSiteChanged(message) {
   if (message?.kind !== "site-enabled-changed") return;
   if (message.host !== location.host) return;
   writeMirror(message.enabled !== true);
   return Promise.resolve({ ok: true });
-});
+}
 
-window.addEventListener(CHANNEL_REQUEST, async (event) => {
+async function relayRequest(event) {
   const detail = event.detail || {};
   // A page on a switched-off site can still reach this channel, for instance
   // after it removed the localStorage copy. It gets no new signature.
@@ -167,6 +165,17 @@ window.addEventListener(CHANNEL_REQUEST, async (event) => {
   window.dispatchEvent(new CustomEvent(CHANNEL_RESPONSE, {
     detail: { id: detail.id, reply }
   }));
-});
+}
+
+browser.runtime.onMessage.addListener(onSiteChanged);
+window.addEventListener(CHANNEL_REQUEST, relayRequest);
+globalThis.__chevron7ContentScript = () => {
+  window.removeEventListener(CHANNEL_REQUEST, relayRequest);
+  try {
+    browser.runtime.onMessage.removeListener(onSiteChanged);
+  } catch {
+    // Safari may already have invalidated the old runtime.
+  }
+};
 
 })();

@@ -44,6 +44,28 @@ final class WebSigningCoordinatorCancelTests: XCTestCase {
         return handling
     }
 
+    func testEIDSwitchClearsThePINAndHandsOffOnlyOnce() async throws {
+        let provider = HangingCardProvider()
+        let prompt = CountingPrompt()
+        let coordinator = makeCoordinator(provider: provider, prompt: prompt)
+        XCTAssertFalse(coordinator.selectedIdentityRequiresPIN)
+        let handling = try await open(coordinator)
+        provider.useEID()
+        await coordinator.refreshIdentities()
+        XCTAssertFalse(coordinator.selectedIdentityRequiresPIN)
+        XCTAssertTrue(coordinator.pin.isEmpty)
+        coordinator.pin = "stale"
+        let signing = Task { await coordinator.confirm() }
+        try await waitUntil { provider.isSigning }
+        await coordinator.confirm()
+        XCTAssertEqual(prompt.handoffs, 1)
+        XCTAssertFalse(provider.receivedPIN)
+        coordinator.cancel()
+        _ = await handling.result
+        await signing.value
+        XCTAssertEqual(prompt.ends, 1)
+    }
+
     func testClosingThePanelWhileTheCardSignsStopsTheEngineSoTheNextRequestOpens() async throws {
         let provider = HangingCardProvider()
         let coordinator = makeCoordinator(provider: provider, prompt: CountingPrompt())
@@ -126,18 +148,24 @@ private final class HangingCardProvider: QualifiedSigningProviding, @unchecked S
     private var signing = false
     private var stopped = false
     private var cancelCalls = 0
+    private var eid = false
+    private var hadPIN = false
+    var receivedPIN: Bool { lock.withLock { hadPIN } }
+    func useEID() { lock.withLock { eid = true } }
 
     var isSigning: Bool { lock.withLock { signing } }
     var cancelSigningCalls: Int { lock.withLock { cancelCalls } }
 
     func availableIdentities() async -> [SigningIdentityInfo] {
-        [SigningIdentityInfo(id: "card-1", label: "Ján Novák", issuerSummary: "Testovacia CA",
-                             isQualified: true, requiresPIN: true)]
+        let protected = lock.withLock { eid }
+        return [SigningIdentityInfo(id: "card-1", label: "Ján Novák", issuerSummary: "Testovacia CA",
+                                    isQualified: true, requiresPIN: !protected, usesProtectedAuthenticationPath: protected)]
     }
     func resolveIdentities(pin: String) async -> [SigningIdentityInfo]? { nil }
     func sign(_ request: SigningRequest) async throws -> SignedConversionResult {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let resumeNow: Bool = lock.withLock {
+                hadPIN = request.pin != nil
                 signing = true
                 if stopped { return true }
                 waiter = continuation
@@ -175,6 +203,8 @@ private final class CountingPrompt: WebSigningPromptPresenting {
     func show(coordinator: WebSigningCoordinator) { showCount += 1 }
     func hide() {}
     func focus() {}
-    func beginMiddlewareInput() {}
-    func endMiddlewareInput() {}
+    private(set) var handoffs = 0
+    private(set) var ends = 0
+    func beginMiddlewareInput() { handoffs += 1 }
+    func endMiddlewareInput() { ends += 1 }
 }

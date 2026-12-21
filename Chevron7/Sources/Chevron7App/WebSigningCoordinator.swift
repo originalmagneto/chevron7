@@ -118,7 +118,7 @@ final class WebSigningCoordinator {
     /// An eID takes its BOK in the eID client's own window; every other card
     /// needs the PIN typed here.
     var selectedIdentityRequiresPIN: Bool {
-        !(identities.first(where: { $0.id == selectedIdentityID })?.usesProtectedAuthenticationPath ?? false)
+        identities.first(where: { $0.id == selectedIdentityID })?.usesProtectedAuthenticationPath == false
     }
 
     /// Whether the certificates were already read from the card, rather than the
@@ -373,6 +373,7 @@ final class WebSigningCoordinator {
         guard pending != nil, !isWorking, !isReadingCertificates else { return }
         let discovered = await provider.availableIdentities()
         guard pending != nil, !isWorking, !isReadingCertificates else { return }
+        let previouslyRequiredPIN = selectedIdentityRequiresPIN
         let wasPresent = cardPresent
         cardPresent = !discovered.isEmpty
         guard cardPresent else {
@@ -391,7 +392,8 @@ final class WebSigningCoordinator {
         // An eID signs without reading its certificates first: every read opens the
         // eID client's BOK window, and the engine picks the card's signing key itself.
         // Other cards need the PIN typed here, so the keyboard goes to the PIN field.
-        if !wasPresent && selectedIdentityRequiresPIN {
+        if !selectedIdentityRequiresPIN { pin = "" }
+        if !previouslyRequiredPIN && selectedIdentityRequiresPIN {
             await readCertificates()
         }
     }
@@ -558,7 +560,9 @@ final class WebSigningCoordinator {
     }
 
     func confirm() async {
-        guard let pending, let identityID = selectedIdentityID else {
+        guard !isWorking, !isReadingCertificates else { return }
+        guard let pending, let identityID = selectedIdentityID,
+              identities.contains(where: { $0.id == identityID }) else {
             errorText = Failure.identityUnavailable.errorDescription
             return
         }
@@ -596,7 +600,7 @@ final class WebSigningCoordinator {
                 tsaURL: wantsTimestamp
                     ? settingsStore.settings.timestampAuthority(signsXAdES: wantsContainer).url : nil,
                 outputFormat: wantsContainer ? .attachedASIC : .embeddedPAdES,
-                pin: pin.isEmpty ? nil : pin,
+                pin: needsPIN ? pin : nil,
                 extraFiles: attachments,
                 eform: pending.request.engineEForm,
                 signatureLevelOverride: level,

@@ -28,9 +28,10 @@ final class DriverProbeReuseTests: XCTestCase {
 
     // MARK: - The rule
 
-    func testAYoungProbeIsReusedWhateverTheReadersShow() {
-        XCTAssertTrue(reuses(probe([eid], eidCard), nil, after: 1))
-        XCTAssertTrue(reuses(probe([eid], eidCard), emptyReader, after: 1))
+    func testAYoungProbeIsInvalidatedWhenTheReadersChange() {
+        XCTAssertFalse(reuses(probe([eid], eidCard), nil, after: 1))
+        XCTAssertFalse(reuses(probe([eid], eidCard), emptyReader, after: 1))
+        XCTAssertTrue(reuses(probe([eid], nil), nil, after: 1))
     }
 
     func testSigningNeverReusesOnAgeAlone() {
@@ -80,6 +81,27 @@ final class DriverProbeReuseTests: XCTestCase {
     }
 
     // MARK: - The provider
+
+    func testEIDInsertionDoesNotOfferSecureStoreWhileTheClientStarts() async throws {
+        let atr = try XCTUnwrap(CardDriver.slovakEIDATRs.first).map { String(format: "%02x", $0) }.joined()
+        let inserted = CardReaderSnapshot.Slot(name: "Reader", state: .validCard, atr: atr)
+        let readers = Readers(icaCard)
+        let ica = SigningDriver(id: "secure_store", displayName: "I.CA", tokenPresent: true)
+        let engine = CountingDriversEngine(drivers: [ica, eidWithoutCard])
+        let clock = TestClock()
+        let provider = EngineBridgeSigningProvider(engine: engine, readerSnapshot: { readers.value }, now: clock.now)
+        let before = await provider.availableIdentities()
+        XCTAssertEqual(before.first?.requiresPIN, true)
+        readers.value = CardReaderSnapshot(slots: [inserted])
+        let waiting = await provider.availableIdentities()
+        XCTAssertTrue(waiting.isEmpty)
+        engine.setDrivers([ica, eid])
+        clock.advance(by: 3)
+        let ready = await provider.availableIdentities()
+        XCTAssertEqual(ready.first?.usesProtectedAuthenticationPath, true)
+        XCTAssertFalse(CardReaderSnapshot(slots: [inserted] + icaCard.slots).hasOnlySlovakEIDs)
+        XCTAssertFalse(emptyReader.hasOnlySlovakEIDs)
+    }
 
     func testThePollStartsOneHelperWhileTheCardStaysIn() async {
         let engine = CountingDriversEngine(drivers: [eid])

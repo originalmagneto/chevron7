@@ -1,0 +1,1 @@
+- **Rozpoznanie občianskeho preukazu pri podpise z prehliadača.** Chevron7 počká na rozpoznanie karty a pri prechode na eID vymaže PIN predchádzajúcej karty. BOK zadávajte iba v okne eID klienta.

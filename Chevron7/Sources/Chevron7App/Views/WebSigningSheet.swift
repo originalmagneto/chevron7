@@ -355,7 +355,7 @@ struct WebSigningSheet: View {
     private var cardStatus: some View {
         if coordinator.identities.isEmpty {
             HStack(spacing: 8) {
-                Text("Vložte kartu do čítačky.")
+                Text("Vložte kartu do čítačky. Pri občianskom preukaze spustite aj eID klienta.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button("Hľadať znova") {
