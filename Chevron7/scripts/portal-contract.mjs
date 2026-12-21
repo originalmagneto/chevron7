@@ -33,6 +33,7 @@ const FIXTURES = {
     rpvsBridge: path.join(fixtureDir, 'rpvs-DBridge.min.js'),
     rpvsSign: path.join(fixtureDir, 'rpvs-DitecSign.min.js'),
     kosice: path.join(fixtureDir, 'kosice-signer.js'),
+    socpoist: path.join(fixtureDir, 'socpoist-signer.js'),
     dbridge: ['config.js', 'dCommon.min.js', 'dSigXadesBp.min.js'].map((name) => path.join(fixtureDir, `dbridge-${name}`)),
 };
 
@@ -780,6 +781,48 @@ async function bratislavaScenarios() {
         JSON.stringify(request).slice(0, 240));
 }
 
+// The workdesk selects D.Launcher 2 before it calls the BP adapter.
+async function socpoistScenarios() {
+    const page = newPage(null, 'eformulare.socpoist.sk');
+    check('socpoist: D.Bridge 1.5 platform name', page.ditec.AbstractJsCore?.PLATFORM_DLAUNCHER2 === 'dLauncher2');
+    if (!fs.existsSync(FIXTURES.socpoist)) {
+        console.log('SKIP: socpoist signer (run scripts/fetch-portal-fixtures.sh)');
+        return;
+    }
+
+    // The portal decodes the schemas before addXmlObject. Browser atob rejects
+    // literal XML, whereas Buffer.from(..., 'base64') silently drops characters.
+    const sb = page.sandbox;
+    sb.atob = atob;
+    sb.ditec = page.ditec;
+    vm.runInContext('Math.uuid = () => "test";', sb);
+    vm.runInContext(fs.readFileSync(FIXTURES.socpoist, 'utf8'), sb, { filename: 'socpoist-signer.js' });
+    const xml = '<Test>Žiadosť</Test>';
+    const api = { postAsForm: async () => ({ data: { xsd: b64('<schema/>'), xslt: b64('<stylesheet/>') } }) };
+    const config = {
+        langId: 'sk', resourceUrl: { getXmlDetail: '/test' },
+        eformMetadata: { name: 'Test', title: 'Test', identifier: 'Test', version: '1.0', targetNamespace: 'urn:test' },
+    };
+    let signer;
+    sb.addSignerImplementation({ factory(name, deps) {
+        signer = deps.at(-1)(null, { debug() {}, error() {} }, sb.window, api, null);
+    } });
+    for (const outcome of ['signed', 'cancelled']) {
+        page.app.outcome = outcome;
+        const results = [];
+        const before = page.requests.length;
+        signer.signXml(config, xml, (value) => results.push(value), (error) => results.push(String(error)),
+            () => results.push('cancelled'), () => {}, () => {});
+        await settle();
+        check(`socpoist: ${outcome} returns once`, results.length === 1 && results[0] === (outcome === 'signed' ? SIGNED : 'cancelled'), results);
+        const request = page.requests[before];
+        check(`socpoist: ${outcome} requests one ASiC-E with unchanged XML and schema references`,
+            page.requests.length === before + 1 && request?.container === 'ASiC_E' && request.content === b64(xml)
+            && request.eform?.schema === '<schema/>' && request.eform.transformation === '<stylesheet/>'
+            && request.eform.embedUsedSchemas === false && request.eform.schemaIdentifier === 'urn:test/form.xsd');
+    }
+}
+
 // --- ditec.js surface the portals rely on ---
 
 async function surfaceScenarios() {
@@ -836,6 +879,7 @@ await pfsScenario();
 await rpvsScenarios();
 await kosiceScenarios();
 await bratislavaScenarios();
+await socpoistScenarios();
 await surfaceScenarios();
 currentPage = null;
 

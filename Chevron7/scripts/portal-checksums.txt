@@ -32,3 +32,5 @@ ef94e0f4dcf507c71b35e072cc6dc5204afbf60878980588255e34abe53137e7  https://rpvs.g
 # inline script of every e-form page; the page around it changes per request, so only that script is
 # hashed (fourth field). The widget's default container "xxades" drives dSigXadesJs.
 b66faab7236fb4980a211a4f9db8f45d3f60d534e1c5a8b5f51bff606580477d  https://www.esluzbykosice.sk/info/e-form/229  kosice-signer.js  inline:lomtec.signer
+# Social Insurance Agency workdesk: both signXml and signAttachment select D.Launcher 2 before deploy.
+2f52a56a7caaf8a4a90a2e602dcb19f1963f0ba415c8c5c8c8f3c618e82fe29f  https://eformulare.socpoist.sk/socpoist-eform-workdesk/js/signer.js  socpoist-signer.js

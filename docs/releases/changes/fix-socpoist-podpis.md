@@ -1,0 +1,1 @@
+- **Podpisovanie na portáli Sociálnej poisťovne.** Opravili sme chybu, ktorá pri podpisovaní formulárov a príloh bránila otvoreniu Chevron7. Ak ste mali formulár otvorený už pred aktualizáciou, najprv si uložte rozpracované údaje a potom ho znova otvorte.

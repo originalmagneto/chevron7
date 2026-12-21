@@ -985,6 +985,11 @@
   lock("isAutogram", true);
   lock("isChevron7", true);
   lock("utils", utils);
+  // The Social Insurance workdesk reads this D.Bridge 1.5 constant before
+  // deploy() for both forms and attachments. Chevron7 still handles signing.
+  if (pageHost === "eformulare.socpoist.sk") {
+    lock("AbstractJsCore", Object.freeze({ PLATFORM_DLAUNCHER2: "dLauncher2" }));
+  }
   lock("dSigXadesJs", new DSigXadesAdapter());
   lock("dSigXadesBpJs", new DSigXadesBpAdapter());
 
