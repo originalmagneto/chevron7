@@ -30,7 +30,11 @@ code outside Settings and the model reads them. `ezzkUsername` is stored and not
 ### Same thing in several places or under several names
 
 - Timestamp service: "Aktívna TSA" (Settings), no label (signing inspector), "Služba TSA" (batch). One value.
+  The engine also keeps `preferences.timestampSource`, a fallback without any UI for requests that name no
+  authority. It gets no row.
 - Detection provider: two plain choices in Settings, five raw technical names in the conversion canvas.
+  "Interný režim" and "Vypnuté" do the same: both add no model, and the built-in rules always run
+  (`ZakoSessionStore.buildPipeline`).
 - eIdentita portal address: Settings (Advanced) and the setup sheet.
 - Name and IČO: once in the profile, once in the EZZK account; the app warns when they differ.
 - "Quick Action" in Settings, "Rýchla akcia" in the guide and the manual.
@@ -50,6 +54,16 @@ code outside Settings and the model reads them. `ezzkUsername` is stored and not
 
 TSA, "Vektorová zachovávajúca", "Rasterizovaná garancia", on-device, prompt, dataset, recall,
 endpoint, Base URL, Quick Action, API.
+
+### Settings-like actions elsewhere
+
+- Help menu: Sprievodca (also in Všeobecné) and the plugin link (opens Asistenti AI). Both stay.
+- File menu: "Otvoriť nedávne ▸ Vymazať menu" next to the switch in Všeobecné. Both stay.
+- The first-run guide repeats Safari, Chrome, Finder and .asice. It stays; its texts that name panes change
+  (`OnboardingView.swift:176`, `:196`, `:336`).
+- The Finder signing window says its choices are changed "v hlavnom okne", which is correct and stays.
+- "Keychain" and "Kľúčenka" are both used. Settings use "Kľúčenka", the consent text keeps its wording
+  unless the owner approves a new one.
 
 ## Approaches
 
@@ -102,7 +116,7 @@ endpoint, Base URL, Quick Action, API.
 | EZZK (Rozšírené) | Overenie záznamu | Zaručená konverzia, Podrobnosti |
 | EZZK (Rozšírené) | Evidenčné čísla | Podrobnosti, only in Testovacia evidencia |
 | EZZK (Rozšírené) | Notifikačný e-mail, Adresa eDesk | hidden, values kept |
-| AI a učenie | Poskytovateľ detekcie | Zaručená konverzia: "Hľadanie pečiatok a podpisov v skene" |
+| AI a učenie | Poskytovateľ detekcie | Zaručená konverzia, Podrobnosti: "Model navyše", one picker. Stored `disabled` shows as "Žiadny, len tento Mac" and is not rewritten |
 | AI a učenie | Klasifikovať neisté nálezy (Apple Intelligence) | same section |
 | AI a učenie | Učiť sa z potvrdených a odmietnutých prvkov | same section |
 | AI a učenie | Counts, Vymazať, Exportovať dataset | sheet "Učenie a vlastný detektor…" |
@@ -113,7 +127,7 @@ endpoint, Base URL, Quick Action, API.
 | Všeobecné | Dokumenty na Macu a iPhone | iPhone a mobil: "Spoločné dokumenty" |
 | Mobil a eIdentita | Autogram v mobile (text) | iPhone a mobil: "Ďalšie aplikácie cez QR kód" |
 | Mobil a eIdentita | eIdentita stav, Nastaviť eIdentitu… | same section |
-| Mobil a eIdentita (Rozšírené) | Portál eIdentity, Odstrániť kľúč | eIdentita sheet only |
+| Mobil a eIdentita (Rozšírené) | Portál eIdentity, Odstrániť kľúč | eIdentita sheet; the status row names the test or production portal |
 | Mobil a eIdentita (Rozšírené) | Server Autogram v mobile | iPhone a mobil, Podrobnosti |
 | Prehliadač a Finder | Ďalšie kópie Chevron7 | Safari, Chrome a Finder, first when present |
 | Prehliadač a Finder | Safari: prepojenie, rozšírenie | Safari, Chrome a Finder |
@@ -134,7 +148,7 @@ endpoint, Base URL, Quick Action, API.
 ## Does not change
 
 The confirmation before Ostrá evidencia, the timestamp rules (Sectigo by default, BOSA for PDF batches,
-guaranteed conversion only Sectigo), consent texts, `PhoneSync` and client signing stay as they are.
+guaranteed conversion only Sectigo), the `TimestampAuthority` notes, consent texts, `PhoneSync` and client signing stay as they are.
 
 ## Not checked
 
