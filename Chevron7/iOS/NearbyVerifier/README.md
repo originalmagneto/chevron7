@@ -1,0 +1,78 @@
+# Nearby PDF verifier for the Mac app
+
+This repository holds the parts of the iPhone project that the Mac app needs. The iPhone app itself and its tests are not published here. `CHEVRON7_NEARBY=1 ./build_app.sh --release package` builds and bundles this helper.
+
+The Mac invokes a fresh arm64 helper for one operation. Build from
+`Chevron7/` with release Xcode 27 and CMake after the
+[iOS parser prerequisites](../PDF/README.md) have populated the archive
+cache. The helper build verifies both source archives offline. It links
+qpdf and libjpeg-turbo statically and uses the system cryptography APIs.
+Package [the notices](../PDF/Notices.txt) with the helper.
+
+```sh
+bash iOS/PDF/prepare.sh iphoneos
+bash iOS/NearbyVerifier/build.sh iOS/.build/mac-nearby-verifier
+```
+
+## One-shot protocol
+
+Write an unsigned four-byte big-endian source length to stdin, followed by
+the exact reviewed PDF (1 byte to 32 MiB). For `--preflight`, close stdin
+there. The helper runs the iPhone's own review (`PDFReview`) and requires that
+a signature may be added. An existing signature or document timestamp must
+match its own revision. In the default verification mode, append the signed PDF
+(up to 34 MiB) before closing stdin. Missing returns always fail. Use no
+file paths or document metadata in the arguments. Require a normal exit
+with status zero. Treat every error, timeout or signal as a failed check.
+Only acknowledge delivery after writing the verified bytes successfully.
+
+Two modes serve remote signing. A length is always four bytes, big-endian.
+
+| Mode | Input |
+| --- | --- |
+| `--remote` | length and source, length and access certificate, signed PDF |
+| `--access` | length and issuer, length and message, length and signature, access certificate |
+
+`--remote` does everything the default mode does and also requires the same holder
+name in the access and signing certificates. Exit status 3 reports a valid
+signature of another person. Treat it as a failure too. `--access` accepts only
+the pinned SVK eID PCA issuer and does not check revocation.
+
+Verification repeats that review of the source, so a changed earlier
+signature fails. It binds the entire source prefix and length, reconstructs the
+incremental revision, checks the detached signature using the embedded
+leaf and pinned SVK eID ACA2 issuer, and compares the complete rebuilt CMS.
+The embedded BOSA token must cover the signature value and pass the shared
+trust checks, including the 30-minute age limit. Expired CRL evidence
+triggers a bounded HTTPS refresh of the two fixed Belgian public CRLs.
+No PDF or digest goes to that service. Stale trust lists fail closed.
+
+This narrow return check does not perform online signer revocation checks,
+identify a particular recipient, or establish legal qualification. It
+does not validate arbitrary PAdES profiles or archival timestamps.
+
+## Documents signed on the Mac
+
+When the desktop engine's libraries are present, the test signs the sample
+with DSS and disposable keys using the engine's parameters: invisible, with
+a visible stamp, and with a document timestamp under the signature. Each
+document goes to the phone peer, gets a second signature and returns. DSS
+then confirms both signatures and their timestamps. The parameters are
+copied into `MacSignature.java`. The test does not run the engine itself.
+
+## Local regression checks
+
+These run in the private iPhone project. The test script uses Python 3 and the OpenSSL 3 command-line utility to
+create disposable credentials and verify a local RFC 3161 token. Only a
+temporary test executable accepts this authority. The ordinary helper must
+reject it. Tests cover malformed frames, source substitution, appended
+changes, missing evidence and modification of the certificates, signature
+or token.
+
+The exchange test substitutes loopback endpoints for Bonjour discovery
+in a temporary copy of the session source. Two peers use real TLS, confirm
+matching codes, transfer a synthetic PDF, sign it in software, verify and
+save it inside the temporary directory, and acknowledge delivery. After
+restoring pairing from memory, a changed return must fail without a save
+or receipt. This does not exercise discovery on a LAN, a real signing card,
+Apple device provisioning, or the live timestamp service.

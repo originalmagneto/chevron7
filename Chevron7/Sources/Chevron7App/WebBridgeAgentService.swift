@@ -65,7 +65,7 @@ enum WebBridgeAgentService {
         case renew
     }
 
-    /// Defaults key holding the SHA-256 of the agent plist last registered.
+    /// Defaults key holding the team and the SHA-256 of the agent plist last registered.
     static let registeredDefinitionKey = "webBridgeAgent.registeredDefinition"
 
     private static let log = Logger(subsystem: ProductIdentity.bundleIdentifier, category: "web-bridge-agent")
@@ -86,8 +86,19 @@ enum WebBridgeAgentService {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// The plist together with the team that signed the app. After a change of the
+    /// Developer ID the registration still belongs to the old team, whose agent no
+    /// longer exists, so the same plist from another team counts as changed.
+    static func definition(digest: String?, teamIdentifier: String?) -> String? {
+        digest.map { "\(teamIdentifier ?? "none")/\($0)" }
+    }
+
+    private static func ownDefinition() -> String? {
+        definition(digest: definitionDigest(), teamIdentifier: ownTeamIdentifier())
+    }
+
     private static func rememberRegisteredDefinition(defaults: UserDefaults = .standard) {
-        defaults.set(definitionDigest(), forKey: registeredDefinitionKey)
+        defaults.set(ownDefinition(), forKey: registeredDefinitionKey)
     }
 
     static func plan(teamIdentifier: String?, launchMode: AppLaunchMode, translocated: Bool,
@@ -227,7 +238,7 @@ enum WebBridgeAgentService {
             if migrated { rememberRegisteredDefinition() }
         } else {
             let registration = registration(
-                status: service.status, bundledDefinition: definitionDigest(),
+                status: service.status, bundledDefinition: ownDefinition(),
                 registeredDefinition: UserDefaults.standard.string(forKey: registeredDefinitionKey))
             if registration == .renew {
                 // Only after the definition changed, never on every launch: the

@@ -174,6 +174,19 @@ final class OnboardingTests: XCTestCase {
 
     // MARK: Steps
 
+    func testIPhoneLinkRequiresPublishedStoreIDAndNearbySigning() {
+        XCTAssertNil(Onboarding.iPhoneStoreURL(id: nil, nearbyAvailable: true))
+        XCTAssertNil(Onboarding.iPhoneStoreURL(id: "1234567890", nearbyAvailable: false))
+        XCTAssertEqual(Onboarding.iPhoneStoreURL(id: "1234567890", nearbyAvailable: true)?.absoluteString,
+                       "https://apps.apple.com/app/id1234567890")
+    }
+
+    func testIPhoneLinkRejectsMalformedStoreIDs() {
+        for id in ["", "0", "01234", "+123", "-1", "123 ", "１２３", "123?test", "https://example.com"] {
+            XCTAssertNil(Onboarding.iPhoneStoreURL(id: id, nearbyAvailable: true), id)
+        }
+    }
+
     func testChromeStepOnlyWithABrowserAndTheHost() {
         XCTAssertEqual(Onboarding.steps(chromium: .noBrowser, hasChromeHost: true),
                        [.welcome, .safari, .finder, .features])

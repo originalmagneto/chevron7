@@ -1,0 +1,7 @@
+.build/
+!Chevron7iOS.xcodeproj/
+Chevron7iOS.xcodeproj/xcuserdata/
+Chevron7iOS.xcodeproj/project.xcworkspace/
+*.xcarchive/
+*.ipa
+__pycache__/

@@ -106,6 +106,13 @@ enum Onboarding {
             step != .chrome || (chromium != .noBrowser && hasChromeHost)
         }
     }
+
+    /// Set Chevron7iPhoneStoreID in the Mac bundle only once the iPhone app is public.
+    static func iPhoneStoreURL(id: String?, nearbyAvailable: Bool) -> URL? {
+        guard nearbyAvailable, let id, let number = UInt64(id), number > 0,
+              String(number) == id else { return nil }
+        return URL(string: "https://apps.apple.com/app/id\(id)")
+    }
 }
 
 /// Asks a main window to open the guide; the first `RootView` to see the request takes it.
@@ -205,6 +212,7 @@ struct OnboardingStatus: Equatable {
     var chromium: ChromiumIntegration.Summary = .noBrowser
     var hasChromeHost = false
     var hasChromeStore = false
+    var iPhoneStoreURL: URL?
     var quickAction: QuickActionVisibility = .notInstalled
     var verifyService: FinderServiceVisibility = .available
     var quickLook: QuickLookPreviewState = .notRegistered
@@ -236,6 +244,10 @@ struct OnboardingStatus: Equatable {
         status.chromium = ChromiumIntegration.currentSummary()
         status.hasChromeHost = ChromiumIntegration.hasHost
         status.hasChromeStore = ChromiumIntegration.storeURL != nil
+        status.iPhoneStoreURL = Onboarding.iPhoneStoreURL(
+            id: Bundle.main.object(forInfoDictionaryKey: "Chevron7iPhoneStoreID") as? String,
+            nearbyAvailable: NearbyVerification.isAvailable
+        )
         status.quickAction = FinderQuickActionService.currentVisibility()
         status.verifyService = VerifySignaturesService.currentVisibility()
         status.quickLook = await QuickLookExtensionRegistration.currentPreviewState()

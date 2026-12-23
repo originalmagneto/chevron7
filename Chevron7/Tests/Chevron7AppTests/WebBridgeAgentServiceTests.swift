@@ -122,6 +122,20 @@ final class WebBridgeAgentServiceTests: XCTestCase {
                        .keep)
     }
 
+    /// The move to another Developer ID ships the same plist.
+    func testTheSamePlistFromAnotherTeamIsRegisteredAgain() {
+        func definition(_ team: String?) -> String? {
+            WebBridgeAgentService.definition(digest: "abc", teamIdentifier: team)
+        }
+        func registration(_ bundled: String?, _ registered: String?) -> WebBridgeAgentService.Registration {
+            WebBridgeAgentService.registration(status: .enabled, bundledDefinition: bundled, registeredDefinition: registered)
+        }
+        XCTAssertEqual(registration(definition("TEAMNEW001"), definition("TEAMOLD001")), .renew)
+        XCTAssertEqual(registration(definition("TEAMNEW001"), definition("TEAMNEW001")), .keep)
+        XCTAssertEqual(registration(definition("TEAMNEW001"), "abc"), .renew, "digest remembered by 1.39 and older")
+        XCTAssertNil(WebBridgeAgentService.definition(digest: nil, teamIdentifier: "TEAMNEW001"))
+    }
+
     func testDefinitionDigestReadsTheBundledPlist() throws {
         let agents = directory.appendingPathComponent("Contents/Library/LaunchAgents", isDirectory: true)
         try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)

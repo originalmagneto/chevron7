@@ -22,10 +22,26 @@ struct MobileSettingsPane: View {
                 Toggle("Ponúkať podpis občianskym preukazom s NFC cez iPhone",
                        isOn: $settingsStore.settings.mobileSigningEnabled)
             } header: {
-                Label("Autogram v mobile", systemImage: "iphone.gen3.radiowaves.left.and.right")
+                Label("Podpísať mobilom", systemImage: "iphone.gen3.radiowaves.left.and.right")
                     .labelStyle(ChevronSectionLabelStyle())
-            } footer: {
+            }
+
+            if NearbyVerification.isAvailable {
+                Section {
+                    Text("Odporúčaný spôsob, ak máte Mac aj iPhone. PDF prejde priamo cez lokálnu sieť, bez QR kódu a bez nahratia na server. Prvýkrát zvoľte v Chevron7 na iPhone Prijať z Macu a porovnajte číslice na oboch zariadeniach. Potom stačí mať Chevron7 na iPhone otvorený.")
+                } header: {
+                    Label("Chevron7 na iPhone", systemImage: "laptopcomputer.and.iphone")
+                        .labelStyle(ChevronSectionLabelStyle())
+                } footer: {
+                    Text("Týmto spôsobom podpíšete PDF a pridáte podpis aj do už podpísaného. Na ostatné dokumenty použite kartu alebo aplikácie nižšie. Pre časovú pečiatku dostane belgická BOSA odtlačok podpisu cez HTTP.")
+                }
+            }
+
+            Section {
                 Text("Dokument sa zašifruje kľúčom, ktorý pozná len tento Mac, nahrá sa na server Slovensko.Digital a po naskenovaní QR kódu ho podpíšete v aplikácii Autogram v mobile. Server dokument zmaže do 24 hodín.")
+            } header: {
+                Label("Autogram v mobile", systemImage: "qrcode")
+                    .labelStyle(ChevronSectionLabelStyle())
             }
 
             Section {

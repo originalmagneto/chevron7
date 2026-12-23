@@ -5,11 +5,41 @@ import Foundation
 import Observation
 import Chevron7Kit
 
-/// Which phone app signs: the open-source Autogram v mobile (AVM relay) or
-/// the state eIdentita app (Autogram Portal bundle as relay).
+/// The native nearby channel is independent of the two portal-backed QR flows.
 public enum MobileSigningMethod: Sendable {
+    /// The person's own iPhone nearby.
+    case chevron7
+    /// Another person's iPhone over the internet.
+    case chevron7Client
     case autogramMobile
     case eidentita
+
+    /// Chevron7 on an iPhone signs the reviewed bytes as they are and returns a PDF with a timestamp.
+    var usesChevron7: Bool { self == .chevron7 || self == .chevron7Client }
+}
+
+/// A failure whose text already is a whole sentence for the person.
+struct PhoneSigningError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// One request to Chevron7 on an iPhone. `SigningSessionStore` saves the verified result.
+@MainActor
+protocol PhoneSigning: AnyObject {
+    var method: MobileSigningMethod { get }
+    var isAvailable: Bool { get }
+    var started: Bool { get }
+    var cancelled: Bool { get }
+    /// The document may have left this Mac, so nobody can rule out a signature any more.
+    var releasedDocument: Bool { get }
+    /// What to do when the request fails after the release.
+    var advice: String { get }
+    /// The file was saved after the connection had already ended.
+    var missedReceipt: Bool { get }
+    func sign(name: String, pdf: Data) async throws -> SignedConversionResult
+    func didSave()
+    func cancel()
 }
 
 /// Owns one mobile session at a time and the presentation flag of the QR sheet.

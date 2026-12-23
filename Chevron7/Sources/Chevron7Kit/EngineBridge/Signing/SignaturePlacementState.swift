@@ -11,7 +11,14 @@ import Observation
 @MainActor
 @Observable
 public final class SignaturePlacementState {
-    @ObservationIgnored public private(set) var assets: [SignatureAsset] = []
+    private static let sessions = NSHashTable<SignaturePlacementState>.weakObjects()
+    public static var activeArtwork: Set<UUID> {
+        Set(sessions.allObjects.compactMap { state in
+            state.document != nil && state.isEnabled ? state.selectedAsset?.id : nil
+        })
+    }
+
+    public private(set) var assets: [SignatureAsset] = []
     public private(set) var selectedAsset: SignatureAsset?
     public private(set) var layout: VisibleSignatureLayout = .detailed
     public var isEnabled = false
@@ -36,6 +43,7 @@ public final class SignaturePlacementState {
         refreshAssets()
         restorePreferences()
         updateDocument(document)
+        Self.sessions.add(self)
     }
 
     // MARK: - Document
@@ -67,6 +75,7 @@ public final class SignaturePlacementState {
         }
         refreshAssets()
         select(asset)
+        NotificationCenter.default.post(name: SignatureAssetStore.libraryChanged, object: nil)
     }
 
     public func select(_ asset: SignatureAsset) {
@@ -79,11 +88,17 @@ public final class SignaturePlacementState {
     }
 
     public func delete(_ asset: SignatureAsset) throws {
-        try assetStore.delete(asset)
+        guard !Self.sessions.allObjects.contains(where: {
+            $0 !== self && $0.document != nil && $0.isEnabled && $0.selectedAsset?.id == asset.id
+        }) else { throw CocoaError(.fileWriteNoPermission) }
+        try assetStore.retire(asset)
+        if selectedAsset?.id == asset.id {
+            selectedAsset = nil
+            clearComposition()
+            persistPreferences()
+        }
         refreshAssets()
-        guard selectedAsset?.id == asset.id else { return }
-        clearComposition()
-        persistPreferences()
+        NotificationCenter.default.post(name: SignatureAssetStore.libraryChanged, object: nil)
     }
 
     public func setEnabled(_ enabled: Bool) {
@@ -219,7 +234,12 @@ public final class SignaturePlacementState {
     // MARK: - Persistence
 
     public func refreshAssets() {
-        assets = (try? assetStore.listAssets()) ?? []
+        guard let current = try? assetStore.listAssets() else { return }
+        assets = current
+        if let selectedAsset, !isEnabled, !current.contains(where: { $0.id == selectedAsset.id }) {
+            self.selectedAsset = nil
+            clearComposition()
+        }
     }
 
     func restorePreferences() {

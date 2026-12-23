@@ -97,8 +97,10 @@ public struct EZZKTokenStore: EZZKTokenStoring, Sendable {
     }
 }
 
-struct SystemEZZKKeychainAdapter: EZZKKeychainAdapter {
-    func read(service: String, account: String) throws -> Data? {
+public struct SystemEZZKKeychainAdapter: EZZKKeychainAdapter {
+    public init() {}
+
+    public func read(service: String, account: String) throws -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -119,7 +121,7 @@ struct SystemEZZKKeychainAdapter: EZZKKeychainAdapter {
         return data
     }
 
-    func write(_ data: Data, service: String, account: String) throws {
+    public func write(_ data: Data, service: String, account: String) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -143,7 +145,7 @@ struct SystemEZZKKeychainAdapter: EZZKKeychainAdapter {
         }
     }
 
-    func delete(service: String, account: String) throws {
+    public func delete(service: String, account: String) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
