@@ -44,10 +44,15 @@ struct RecordFirstPending: Codable, Equatable, Sendable {
     let appendedClause: AppendedClause?
     /// One PDF: the delivered file's name, fixed before the clause and the record named it.
     let fixedTarget: URL?
-    /// The client signature's authorities: the record's for the container, the PAdES order
-    /// (BOSA first) for one PDF.
+    /// The client signature's authorities, the same as the record's.
     let clientTimestampServers: [String]?
     let clientTSAURL: String?
+
+    /// The authority the client signature really asks. A conversion stored by an earlier version
+    /// may name BOSA; every ZaKo signature asks Sectigo now. Nil in Demo without a timestamp.
+    var clientTimestampURL: String? {
+        clientTSAURL == nil && clientTimestampServers == nil ? nil : TimestampAuthority.zakoURL
+    }
 }
 
 /// What happened when ZaKo was asked to open a stored record-first conversion.
@@ -400,8 +405,8 @@ extension ZakoSessionStore {
                 appendedClause: appendedClause,
                 identityID: identityID,
                 stamps: pending.stampsSignatures,
-                tsaURL: pending.clientTSAURL,
-                timestampServers: pending.clientTimestampServers,
+                tsaURL: pending.clientTimestampURL,
+                timestampServers: pending.clientTimestampURL.map { [$0] },
                 prefixChangedMessage: Self.recordFirstSinglePDFPrefixChangedMessage)
             signed = output.signed
             analysisProgressText = "Ukladám a zapisujem do evidencie…"
@@ -424,11 +429,11 @@ extension ZakoSessionStore {
                     pdfData: pending.finalPDF,
                     identityID: identityID,
                     includeTimestamp: pending.stampsSignatures,
-                    tsaURL: pending.clientTSAURL,
+                    tsaURL: pending.clientTimestampURL,
                     outputFormat: .embeddedPAdES,
                     pin: signingPIN.isEmpty ? nil : signingPIN,
                     filename: pending.containerDocumentName,
-                    timestampServers: pending.clientTimestampServers,
+                    timestampServers: pending.clientTimestampURL.map { [$0] },
                     appendedClause: appendedClause))
             }
             guard Self.singlePDFKeepsSource(signed, source: pending.finalPDF) else {
@@ -445,12 +450,12 @@ extension ZakoSessionStore {
                     pdfData: pending.finalPDF,
                     identityID: identityID,
                     includeTimestamp: pending.stampsSignatures,
-                    tsaURL: pending.clientTSAURL,
+                    tsaURL: pending.clientTimestampURL,
                     pin: signingPIN.isEmpty ? nil : signingPIN,
                     extraFiles: pending.containerFiles,
                     filename: pending.containerDocumentName,
                     signsExtraFilesAsDataObjects: true,
-                    timestampServers: pending.clientTimestampServers))
+                    timestampServers: pending.clientTimestampURL.map { [$0] }))
             }
             guard let asic = signed.asicData else {
                 throw SigningError.signingFailed("Podpis doložky a dokumentu nevrátil kontajner ASiC-E.")

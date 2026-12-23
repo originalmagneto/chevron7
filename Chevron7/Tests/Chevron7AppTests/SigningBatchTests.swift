@@ -1307,7 +1307,7 @@ final class SigningBatchTests: XCTestCase {
         let snapshot = try XCTUnwrap(store.batchSettingsSnapshot)
         XCTAssertEqual(snapshot.outputFormat, .embeddedPAdES)
         XCTAssertTrue(snapshot.includeQualifiedTimestamp)
-        XCTAssertEqual(snapshot.tsaURL, store.selectedTSAURL)
+        XCTAssertEqual(snapshot.tsaURL, TimestampAuthority.bosaURL)
         XCTAssertTrue(snapshot.convertToPDFA)
         XCTAssertEqual(snapshot.selectedIdentityID, "identity")
         XCTAssertEqual(store.batchItems.compactMap(\.plannedOutputURL?.lastPathComponent),
@@ -1907,9 +1907,8 @@ final class SigningBatchTests: XCTestCase {
         let recorded = await provider.recordedRequests()
         let request = try XCTUnwrap(recorded.first)
         XCTAssertTrue(request.includeTimestamp)
-        // The selection falls back to the default (BOSA), which an ASiC-E swaps for Sectigo.
         XCTAssertEqual(request.tsaURL, TimestampAuthority.sectigoQualifiedURL)
-        XCTAssertEqual(store.selectedTSAURL, TimestampAuthority.legacyDefaultURL)
+        XCTAssertEqual(store.selectedTSAURL, TimestampAuthority.defaultURL)
         XCTAssertNil(store.timestampAuthorityWarning)
     }
 
@@ -1933,14 +1932,14 @@ final class SigningBatchTests: XCTestCase {
 
     /// slovensko.sk does not see a BOSA timestamp in XAdES (ECDSA), so an ASiC-E gets Sectigo
     /// with a note under the picker, while PAdES keeps BOSA.
-    func testAnASiCEOfTheDefaultAuthorityTimestampsWithSectigo() async throws {
+    func testAnASiCEWithBOSAChosenTimestampsWithSectigo() async throws {
         let provider = RecordingSigningProvider(alwaysAddsQualifiedTimestamp: true)
         let store = makeStore(provider: provider)
         await store.addDocuments(at: [makePDF(named: "zmluva.pdf")], selectLast: true)
         store.identities = await provider.availableIdentities()
         store.selectedIdentityID = "identity"
         store.outputFormat = .attachedASIC
-        XCTAssertEqual(store.selectedTSAURL, TimestampAuthority.bosaURL)
+        store.selectedTSAURL = TimestampAuthority.bosaURL
         let note = try XCTUnwrap(store.timestampAuthoritySubstitutionNote)
         XCTAssertFalse(note.contains("\u{2014}"))
 
@@ -1953,7 +1952,7 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(store.selectedTSAURL, TimestampAuthority.bosaURL, "The choice itself stays")
     }
 
-    func testAPAdESOfTheDefaultAuthorityKeepsBOSA() async throws {
+    func testASinglePAdESTimestampsWithTheDefaultSectigo() async throws {
         let provider = RecordingSigningProvider(alwaysAddsQualifiedTimestamp: true)
         let store = makeStore(provider: provider)
         await store.addDocuments(at: [makePDF(named: "zmluva.pdf")], selectLast: true)
@@ -1966,8 +1965,8 @@ final class SigningBatchTests: XCTestCase {
 
         let recorded = await provider.recordedRequests()
         let request = try XCTUnwrap(recorded.first)
-        XCTAssertEqual(request.tsaURL, TimestampAuthority.bosaURL)
-        XCTAssertEqual(store.lastTimestampAuthority?.url, TimestampAuthority.bosaURL)
+        XCTAssertEqual(request.tsaURL, TimestampAuthority.sectigoQualifiedURL)
+        XCTAssertEqual(store.lastTimestampAuthority?.url, TimestampAuthority.sectigoQualifiedURL)
     }
 
     /// Another built-in or a custom authority is never overridden, also for an ASiC-E.
@@ -1997,14 +1996,36 @@ final class SigningBatchTests: XCTestCase {
 
         await store.prepareBatch(ids: store.queue.map(\.id))
         XCTAssertEqual(store.batchSettingsSnapshot?.tsaURL, TimestampAuthority.bosaURL)
+        XCTAssertEqual(store.batchTimestampAuthorityNote, TimestampAuthority.batchSubstitutionNote)
+        XCTAssertEqual(store.selectedTSAURL, TimestampAuthority.sectigoQualifiedURL, "The choice itself stays")
         store.outputFormat = .attachedASIC
         store.refreshReadyBatchOptions()
+        XCTAssertEqual(store.batchTimestampAuthorityNote, TimestampAuthority.batchContainersNote)
+        store.batchASiCPackaging = .combined
+        XCTAssertNil(store.batchTimestampAuthorityNote, "One container takes one timestamp")
+        store.batchASiCPackaging = .perDocument
         XCTAssertEqual(store.batchSettingsSnapshot?.tsaURL, TimestampAuthority.sectigoQualifiedURL)
         await store.startBatch()
 
         let recorded = await provider.recordedRequests()
         XCTAssertEqual(recorded.count, 2)
         XCTAssertTrue(recorded.allSatisfy { $0.tsaURL == TimestampAuthority.sectigoQualifiedURL })
+    }
+
+    /// Finder prepares a batch also for one file, which stays on the chosen Sectigo.
+    func testABatchOfOnePDFKeepsSectigo() async throws {
+        let provider = RecordingSigningProvider(alwaysAddsQualifiedTimestamp: true)
+        let store = makeStore(provider: provider)
+        await store.addDocuments(at: [makePDF(named: "a.pdf")], selectLast: false)
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        store.outputFormat = .embeddedPAdES
+
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        XCTAssertEqual(store.batchSettingsSnapshot?.tsaURL, TimestampAuthority.sectigoQualifiedURL)
+        XCTAssertNil(store.batchTimestampAuthorityNote)
+        store.refreshReadyBatchOptions()
+        XCTAssertEqual(store.batchSettingsSnapshot?.tsaURL, TimestampAuthority.sectigoQualifiedURL)
     }
 
     /// A custom authority is still sent, but every picker warns that its qualification is unknown.
@@ -2084,7 +2105,7 @@ final class SigningBatchTests: XCTestCase {
             recentDocumentStore: recent)
         // Settings persist in the test process's defaults; start every test from the default.
         store.batchASiCPackaging = .perDocument
-        store.selectedTSAURL = TimestampAuthority.legacyDefaultURL
+        store.selectedTSAURL = TimestampAuthority.defaultURL
         return store
     }
 

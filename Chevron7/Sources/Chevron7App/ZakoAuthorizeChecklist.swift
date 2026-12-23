@@ -274,20 +274,12 @@ extension ZakoSessionStore {
             performingPersonChecklistItem,
             identityChecklistItem,
             mandateChecklistItem,
-            ZakoChecklistItem(met: true, title: "QTS z kvalifikovaných autorít časových pečiatok",
+            ZakoChecklistItem(met: true, title: "QTS od Sectigo",
                               symbol: "clock.badge.checkmark")
         ]
     }
 
     private var p2eChecklistItems: [ZakoChecklistItem] {
-        // Outside Demo the switch is hidden and the qualified built-in authorities always stamp.
-        let qtsReady = showsQualifiedTimestampToggle
-            ? (!usesQualifiedTimestamp
-               || !settings.selectedTSAURL.trimmingCharacters(in: .whitespaces).isEmpty)
-            : !TimestampAuthority.qualifiedURLs.isEmpty
-        let qtsLabel = !showsQualifiedTimestampToggle
-            ? "QTS z kvalifikovaných autorít časových pečiatok"
-            : (usesQualifiedTimestamp ? "QTS pripravená s TSA službou" : "QTS nepoužitá")
         let pendingElements = pendingSecurityElementCount
         let unreviewed = unreviewedNonEmptyPages.count
         return [
@@ -321,8 +313,8 @@ extension ZakoSessionStore {
                               hint: "Vyplňte ho v doložke."),
             identityChecklistItem,
             mandateChecklistItem,
-            ZakoChecklistItem(met: qtsReady, title: qtsLabel, symbol: "clock.badge.checkmark",
-                              hint: "Vyberte službu časových pečiatok v Nastaveniach.")
+            ZakoChecklistItem(met: true, title: usesQualifiedTimestamp ? "QTS od Sectigo" : "QTS nepoužitá",
+                              symbol: "clock.badge.checkmark")
         ]
     }
 

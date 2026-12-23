@@ -30,7 +30,7 @@ The BOSA timestamp is signed with elliptic curves, which the Slovak XAdES valida
 
 ## Impact
 
-- Every XAdES signature with a timestamp from BOSA, the default (`TimestampAuthority.legacyDefaultURL`): main window ASiC-E, batch ASiC-E, extended containers.
+- Every XAdES signature with a timestamp from BOSA, the default at the time: main window ASiC-E, batch ASiC-E, extended containers.
 - ZaKo outside Demo always passes `TimestampAuthority.qualifiedURLs` with BOSA first (`ZakoSessionStore`), so the client ASiC-E (PDF/A plus clause) of every guaranteed conversion carries a timestamp CEP does not see. The record container sent to EZZK has the same timestamp; how EZZK evaluates it is unknown.
 - PAdES is not affected.
 - The content timestamp of PR #83 (AllDataObjectsTimeStamp) comes from the same TSA, and CEP does not report content timestamps at all (chapter 5.1.4.3).
@@ -65,7 +65,7 @@ Reading the results:
 - C "Nie", D "Áno": both the TSA and the encoding matter; do both changes.
 - C and D "Nie": Sectigo is refused too (likely the listing rule); only a directly listed RSA authority such as CA Disig works, which needs a contract and credentials support.
 
-Still open: a PAdES signed with Sectigo selected in Settings, before Sectigo becomes the default for PAdES too.
+Still open: a PAdES signed with Sectigo checked on slovensko.sk (see the change of 2026-12-23).
 
 ## Decision and change (2026-10-15)
 
@@ -74,6 +74,15 @@ The owner: Sectigo Qualified as the default only for ASiC-E (XAdES) and ZaKo; PA
 - An XAdES signature never takes BOSA: `TimestampAuthority.authorityURL(forSelected:signsXAdES:)` swaps BOSA for Sectigo for the signature timestamp and the content timestamp, in the main window, the batch (by its format), an extended container and the browser panel, and the engine provider applies the same rule to whatever `tsaURL` it receives.
 - ZaKo outside Demo hands the engine `TimestampAuthority.xadesQualifiedURLs` (Sectigo, then CA Disig), so neither the client ASiC-E nor the record container can get BOSA.
 - The stored choice is not migrated. A stored BOSA is the shipped default for almost everyone and cannot be told apart from a deliberate pick, and no one has a reason to want an XAdES timestamp slovensko.sk cannot see, so BOSA chosen means BOSA for PAdES and Sectigo for ASiC-E, which the pickers and Settings say under the choice. Another built-in (Sectigo, CA Disig) and every custom URL are sent as chosen.
+
+## Decision and change (2026-12-23)
+
+This replaces the decision above. The owner: Sectigo Qualified by default for every format, BOSA for batches, only Sectigo for ZaKo with a notice about its limitation. The reason is BOSA's terms, which state non-commercial use; Sectigo asks scripts for at least 15 seconds between two timestamps.
+
+- `TimestampAuthority.defaultURL` is Sectigo. A stored BOSA moves to it once (`AppSettings.timestampDefaultRevision`); a BOSA chosen later stays.
+- A batch of more than one PDF signed as PAdES swaps Sectigo for BOSA (`authorityURL(forSelected:signsXAdES:inBatch:)`). An ASiC-E batch stays on Sectigo, because slovensko.sk does not show BOSA in XAdES. The app does not space the requests out; it recommends one shared container instead.
+- ZaKo asks `TimestampAuthority.zakoURL` (Sectigo) for the record and the client output, also when it resumes a conversion stored by an earlier version. There is no fallback, also in the Keychain and Demo signers (`SigningRequest.timestampFallbacks`), so an outage stops the signature. The authorization screen says so.
+- Not verified: a PAdES with a Sectigo timestamp on slovensko.sk, and how Sectigo treats requests closer than 15 seconds apart. A conversion asks for two or more timestamps itself.
 
 ## Method
 

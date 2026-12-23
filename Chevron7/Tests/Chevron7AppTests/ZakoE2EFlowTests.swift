@@ -329,8 +329,8 @@ final class ZakoE2EFlowTests: XCTestCase {
         XCTAssertTrue(request.includeTimestamp, "outside Demo the one PDF is always Baseline T")
         XCTAssertTrue(request.extraFiles.isEmpty)
         XCTAssertFalse(request.signsExtraFilesAsDataObjects)
-        XCTAssertEqual(request.timestampServers, TimestampAuthority.zakoPAdESQualifiedURLs.map(\.absoluteString))
-        XCTAssertEqual(request.tsaURL, TimestampAuthority.zakoPAdESQualifiedURLs.first?.absoluteString)
+        XCTAssertEqual(request.timestampServers, [TimestampAuthority.zakoURL])
+        XCTAssertEqual(request.tsaURL, TimestampAuthority.zakoURL)
         let clause = try XCTUnwrap(request.appendedClause)
         XCTAssertEqual(renderer.renderedForms, [.clauseE2E_1_3])
         let renderedXML = try XCTUnwrap(renderer.renderedXML.first)
@@ -342,9 +342,9 @@ final class ZakoE2EFlowTests: XCTestCase {
         XCTAssertEqual(clause.attachmentMimeType, AppendedClause.xdcMimeType)
         XCTAssertTrue(renderedXML.contains("PDF/A-3"), "the clause names the delivered PDF/A-3")
         XCTAssertEqual(request.filename, "zmluva-konvertovane.pdf")
-        // The record keeps the XAdES order of its own authorities.
+        // The record asks the same authority.
         let recordRequest = try XCTUnwrap(provider.recordRequests.first)
-        XCTAssertEqual(recordRequest.timestampServers, TimestampAuthority.zakoQualifiedURLs.map(\.absoluteString))
+        XCTAssertEqual(recordRequest.timestampServers, [TimestampAuthority.zakoURL])
         XCTAssertNil(recordRequest.appendedClause)
     }
 

@@ -64,6 +64,7 @@ public final class KeychainXAdESSigningProvider: QualifiedSigningProviding, @unc
                 signer: signer,
                 includeTimestamp: request.includeTimestamp,
                 tsaURL: tsaURL,
+                timestampFallbacks: request.timestampFallbacks(signsXAdES: false),
                 stamp: request.visualStamp)
             return SignedConversionResult(
                 pdfData: signedPDF,
@@ -106,7 +107,8 @@ public final class KeychainXAdESSigningProvider: QualifiedSigningProviding, @unc
                                                   certificate: certificate,
                                                   signer: signer,
                                                   includeTimestamp: request.includeTimestamp,
-                                                  tsaURL: tsaURL)
+                                                  tsaURL: tsaURL,
+                                                  timestampFallbacks: request.timestampFallbacks(signsXAdES: true))
 
         var files: [ASiCEPackager.Entry] = [
             ASiCEPackager.Entry(path: "mimetype",

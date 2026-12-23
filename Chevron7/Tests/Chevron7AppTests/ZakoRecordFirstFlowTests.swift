@@ -470,8 +470,8 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
         XCTAssertEqual(fixedTarget, directory.appendingPathComponent("Zmluva o dielo.pdf"))
         XCTAssertTrue(provider.clientRequests.isEmpty)
         let recordRequest = try XCTUnwrap(provider.recordRequests.first)
-        XCTAssertEqual(recordRequest.timestampServers, TimestampAuthority.zakoQualifiedURLs.map(\.absoluteString),
-                       "the record keeps the XAdES order")
+        XCTAssertEqual(recordRequest.timestampServers, [TimestampAuthority.zakoURL],
+                       "the record asks the same authority")
 
         // Meanwhile the setting changes and a file takes the fixed name; EZZK processes the record.
         settingsStore.settings.zakoClientOutput = .asicContainer
@@ -493,8 +493,8 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
         XCTAssertEqual(request.appendedClause, storedClause)
         XCTAssertTrue(request.extraFiles.isEmpty)
         XCTAssertTrue(request.includeTimestamp, "outside Demo the one PDF is always Baseline T")
-        XCTAssertEqual(request.timestampServers, TimestampAuthority.zakoPAdESQualifiedURLs.map(\.absoluteString))
-        XCTAssertEqual(request.tsaURL, TimestampAuthority.zakoPAdESQualifiedURLs.first?.absoluteString)
+        XCTAssertEqual(request.timestampServers, [TimestampAuthority.zakoURL])
+        XCTAssertEqual(request.tsaURL, TimestampAuthority.zakoURL)
         XCTAssertEqual(try Data(contentsOf: fixedTarget), Data("earlier".utf8), "an existing file is never replaced")
         let outputs = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path))
         XCTAssertEqual(outputs, ["Zmluva o dielo.pdf", "Zmluva o dielo (2).pdf"])

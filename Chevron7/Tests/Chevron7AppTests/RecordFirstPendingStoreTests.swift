@@ -42,6 +42,18 @@ final class RecordFirstPendingStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.all.count, 1)
     }
 
+    /// A conversion stored by an earlier version may name BOSA for the client signature.
+    func testAStoredConversionAsksSectigoWhateverAuthorityItNames() throws {
+        let directory = makeTemporaryDirectory("pending-store-tsa")
+        let pending = Self.samplePending()
+        XCTAssertEqual(pending.clientTimestampServers, ["https://bosa.example"])
+        try RecordFirstPendingStore(directory: directory).save(pending)
+
+        let reloaded = try XCTUnwrap(RecordFirstPendingStore(directory: directory).pending(id: pending.recordID))
+
+        XCTAssertEqual(reloaded.clientTimestampURL, TimestampAuthority.sectigoQualifiedURL)
+    }
+
     func testRemoveDeletesFile() throws {
         let directory = makeTemporaryDirectory("pending-store-remove")
         let store = RecordFirstPendingStore(directory: directory)

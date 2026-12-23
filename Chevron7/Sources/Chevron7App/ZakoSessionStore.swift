@@ -1808,42 +1808,11 @@ final class ZakoSessionStore {
                 lastError = "Zvolený certifikát nie je mandátnym certifikátom pre zaručenú konverziu. Pokračovanie je možné len s výslovným override (audit záznam)."
                 return
             }
-            // Outside Demo the timestamp is qualified by construction: the engine gets only the
-            // built-in qualified authorities for both signatures (spec Revision 5, ruling 3).
+            // Both signatures ask only Sectigo, in either format (`TimestampAuthority.zakoURL`).
             let stampsSignatures = usesQualifiedTimestamp
-            let timestampServers: [String]?
-            let tsaURL: String?
-            if settingsStore.ezzkAccountController.isDemoMode {
-                if stampsSignatures,
-                   settings.selectedTSAURL.trimmingCharacters(in: .whitespaces).isEmpty {
-                    throw SigningError.timestampFailed
-                }
-                timestampServers = nil
-                tsaURL = stampsSignatures ? settings.timestampAuthority(signsXAdES: true).url : nil
-            } else {
-                // Sectigo first, BOSA only when every other authority fails: slovensko.sk does not
-                // see a BOSA timestamp in XAdES, but a conversion must not stop for an outage.
-                let qualified = TimestampAuthority.zakoQualifiedURLs.map(\.absoluteString)
-                guard let first = qualified.first else { throw SigningError.timestampFailed }
-                timestampServers = qualified
-                tsaURL = first
-            }
-            // The one PDF is a PAdES signature, which slovensko.sk sees with BOSA's timestamp, so
-            // it keeps the PAdES order (BOSA first); the record above stays XAdES.
-            let clientTimestampServers: [String]?
-            let clientTSAURL: String?
-            if !deliversSinglePDF {
-                clientTimestampServers = timestampServers
-                clientTSAURL = tsaURL
-            } else if settingsStore.ezzkAccountController.isDemoMode {
-                clientTimestampServers = nil
-                clientTSAURL = stampsSignatures ? settings.timestampAuthority(signsXAdES: false).url : nil
-            } else {
-                let qualified = TimestampAuthority.zakoPAdESQualifiedURLs.map(\.absoluteString)
-                guard let first = qualified.first else { throw SigningError.timestampFailed }
-                clientTimestampServers = qualified
-                clientTSAURL = first
-            }
+            let timestamps = zakoTimestampChoice()
+            let timestampServers = timestamps.servers
+            let tsaURL = timestamps.tsaURL
 
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
@@ -1889,8 +1858,8 @@ final class ZakoSessionStore {
                     clientOutput: deliversSinglePDF ? .singlePDF : .asicContainer,
                     appendedClause: appendedClause,
                     fixedTarget: singlePDFTarget,
-                    clientTimestampServers: clientTimestampServers,
-                    clientTSAURL: clientTSAURL)
+                    clientTimestampServers: timestampServers,
+                    clientTSAURL: tsaURL)
                 let formPack = selectedFormPack
                 let securityReview = securityReviewSnapshot
                 let securityElementCount = confirmedElementsSnapshot.count
@@ -1951,11 +1920,11 @@ final class ZakoSessionStore {
                             pdfData: finalPDF,
                             identityID: identityID,
                             includeTimestamp: stampsSignatures,
-                            tsaURL: clientTSAURL,
+                            tsaURL: tsaURL,
                             outputFormat: .embeddedPAdES,
                             pin: signingPIN.isEmpty ? nil : signingPIN,
                             filename: containerDocumentName,
-                            timestampServers: clientTimestampServers,
+                            timestampServers: timestampServers,
                             appendedClause: appendedClause))
                     }
                 } else {

@@ -105,10 +105,10 @@ final class TimestampClientTests: XCTestCase {
         XCTAssertEqual(migrated.selectedTSAURL, "http://moja-tsa.kancelaria.sk/tsp")
 
         let fresh = AppSettings()
-        XCTAssertEqual(fresh.selectedTSAURL, TimestampAuthority.legacyDefaultURL)
+        XCTAssertEqual(fresh.selectedTSAURL, TimestampAuthority.defaultURL)
         XCTAssertTrue(fresh.availableTSAServers.contains { $0.url == "http://tsa.belgium.be/connect" })
         XCTAssertTrue(fresh.availableTSAServers.contains { $0.url == "http://tsa.disig.sk/qts" })
-        XCTAssertEqual(fresh.activeTSA.url, TimestampAuthority.legacyDefaultURL)
+        XCTAssertEqual(fresh.activeTSA.url, TimestampAuthority.defaultURL)
 
         var custom = AppSettings(customTSAServers: ["https://internal.tsa/x"],
                                  selectedTSAURL: "https://internal.tsa/x")
@@ -139,7 +139,7 @@ final class TimestampClientTests: XCTestCase {
         XCTAssertTrue(TimestampAuthority.isRetiredUnqualified("http://time.certum.pl"))
         let stored = try JSONDecoder().decode(
             AppSettings.self, from: Data("{\"selectedTSAURL\":\"http://time.certum.pl\"}".utf8))
-        XCTAssertEqual(stored.activeTSA.url, TimestampAuthority.legacyDefaultURL)
+        XCTAssertEqual(stored.activeTSA.url, TimestampAuthority.defaultURL)
     }
 
     /// A non-qualified authority chosen before it left the list falls back to the default,
@@ -147,24 +147,24 @@ final class TimestampClientTests: XCTestCase {
     func testARetiredUnqualifiedAuthorityFallsBackToTheDefault() throws {
         let stored = try JSONDecoder().decode(
             AppSettings.self, from: Data("{\"selectedTSAURL\":\"http://timestamp.digicert.com\"}".utf8))
-        XCTAssertEqual(stored.selectedTSAURL, TimestampAuthority.legacyDefaultURL)
+        XCTAssertEqual(stored.selectedTSAURL, TimestampAuthority.defaultURL)
         XCTAssertTrue(stored.customTSAServers.isEmpty)
 
         let legacy = try JSONDecoder().decode(
             AppSettings.self, from: Data("{\"tsaURL\":\"http://timestamp.sectigo.com\"}".utf8))
-        XCTAssertEqual(legacy.selectedTSAURL, TimestampAuthority.legacyDefaultURL)
+        XCTAssertEqual(legacy.selectedTSAURL, TimestampAuthority.defaultURL)
         XCTAssertTrue(legacy.customTSAServers.isEmpty)
 
         let typed = try JSONDecoder().decode(
             AppSettings.self,
             from: Data("{\"customTSAServers\":[\"http://timestamp.digicert.com\"],\"selectedTSAURL\":\"http://timestamp.digicert.com\"}".utf8))
         XCTAssertTrue(typed.customTSAServers.isEmpty)
-        XCTAssertEqual(typed.activeTSA.url, TimestampAuthority.legacyDefaultURL)
+        XCTAssertEqual(typed.activeTSA.url, TimestampAuthority.defaultURL)
 
         let inMemory = AppSettings(customTSAServers: ["http://timestamp.digicert.com"],
                                    selectedTSAURL: "http://timestamp.digicert.com")
         XCTAssertFalse(inMemory.availableTSAServers.contains { $0.url == "http://timestamp.digicert.com" })
-        XCTAssertEqual(inMemory.activeTSA.url, TimestampAuthority.legacyDefaultURL)
+        XCTAssertEqual(inMemory.activeTSA.url, TimestampAuthority.defaultURL)
     }
 
     /// A custom URL stays usable, but the app cannot know whether it is qualified.
@@ -206,16 +206,43 @@ final class TimestampClientTests: XCTestCase {
                        "http://tsa.disig.sk/qts")
         XCTAssertEqual(TimestampAuthority.authorityURL(forSelected: "https://tsa.kancelaria.test/tsp", signsXAdES: true),
                        "https://tsa.kancelaria.test/tsp")
-        XCTAssertEqual(TimestampAuthority.legacyDefaultURL, TimestampAuthority.bosaURL, "PAdES keeps BOSA as the default")
+        XCTAssertEqual(TimestampAuthority.defaultURL, TimestampAuthority.sectigoQualifiedURL)
         XCTAssertFalse(TimestampAuthority.xadesSubstitutionNote.contains("\u{2014}"))
     }
 
-    /// ZaKo's list: the XAdES list in its order, then BOSA alone as the last resort.
-    func testZaKoTriesBOSAOnlyAfterEveryOtherAuthority() {
-        let xades = TimestampAuthority.xadesQualifiedURLs.map(\.absoluteString)
-        let zako = TimestampAuthority.zakoQualifiedURLs.map(\.absoluteString)
-        XCTAssertEqual(zako, xades + [TimestampAuthority.bosaURL])
-        XCTAssertTrue(Set(zako).isSubset(of: Set(TimestampAuthority.qualifiedURLs.map(\.absoluteString))))
+    /// Sectigo asks scripts for 15 seconds between two timestamps, so a batch of PDFs takes BOSA;
+    /// a batch of ASiC-E stays on Sectigo and any other choice is kept.
+    func testABatchOfPDFsTakesBOSAInsteadOfSectigo() {
+        let sectigo = TimestampAuthority.sectigoQualifiedURL
+        XCTAssertEqual(TimestampAuthority.authorityURL(forSelected: sectigo, signsXAdES: false, inBatch: true),
+                       TimestampAuthority.bosaURL)
+        XCTAssertEqual(TimestampAuthority.authorityURL(forSelected: sectigo, signsXAdES: false), sectigo)
+        for selected in [sectigo, TimestampAuthority.bosaURL] {
+            XCTAssertEqual(TimestampAuthority.authorityURL(forSelected: selected, signsXAdES: true, inBatch: true), sectigo)
+        }
+        for selected in ["http://tsa.disig.sk/qts", "https://tsa.kancelaria.test/tsp"] {
+            XCTAssertEqual(TimestampAuthority.authorityURL(forSelected: selected, signsXAdES: false, inBatch: true), selected)
+        }
+        for note in [TimestampAuthority.batchSubstitutionNote, TimestampAuthority.batchContainersNote,
+                     TimestampAuthority.bosaTermsNote] {
+            XCTAssertFalse(note.contains("\u{2014}"))
+        }
+    }
+
+    /// Every save wrote the old default, so a stored BOSA moves to Sectigo once. A BOSA chosen
+    /// after that survives the next launch, and no other stored choice is touched.
+    func testAStoredBOSAMovesToTheNewDefaultOnce() throws {
+        let old = Data("{\"selectedTSAURL\":\"http://tsa.belgium.be/connect\"}".utf8)
+        var settings = try JSONDecoder().decode(AppSettings.self, from: old)
+        XCTAssertEqual(settings.selectedTSAURL, TimestampAuthority.sectigoQualifiedURL)
+
+        settings.selectedTSAURL = TimestampAuthority.bosaURL
+        let again = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(again.selectedTSAURL, TimestampAuthority.bosaURL)
+
+        let disig = try JSONDecoder().decode(
+            AppSettings.self, from: Data("{\"selectedTSAURL\":\"http://tsa.disig.sk/qts\"}".utf8))
+        XCTAssertEqual(disig.selectedTSAURL, "http://tsa.disig.sk/qts")
     }
 
     /// The XAdES list for the main window and the local signer: Sectigo first, never BOSA, every one qualified.
@@ -229,12 +256,30 @@ final class TimestampClientTests: XCTestCase {
 
     func testSettingsNameTheAuthorityEachFormatUses() {
         let defaults = AppSettings()
-        XCTAssertEqual(defaults.timestampAuthority(signsXAdES: false).url, TimestampAuthority.bosaURL)
+        XCTAssertEqual(defaults.timestampAuthority(signsXAdES: false).url, TimestampAuthority.sectigoQualifiedURL)
+        XCTAssertEqual(defaults.timestampAuthority(signsXAdES: false, inBatch: true).url, TimestampAuthority.bosaURL)
         XCTAssertEqual(defaults.timestampAuthority(signsXAdES: true).url, TimestampAuthority.sectigoQualifiedURL)
         XCTAssertTrue(defaults.timestampAuthority(signsXAdES: true).name.contains("Sectigo"))
         let custom = AppSettings(customTSAServers: ["https://tsa.kancelaria.test/tsp"],
                                  selectedTSAURL: "https://tsa.kancelaria.test/tsp")
         XCTAssertEqual(custom.timestampAuthority(signsXAdES: true).url, "https://tsa.kancelaria.test/tsp")
+    }
+
+    /// The Keychain and Demo signers ask nobody beyond an explicit list, so ZaKo has no fallback there either.
+    func testAnExplicitListLeavesLocalSignersNoOtherAuthority() async throws {
+        var zako = SigningRequest(pdfData: Data("d".utf8), identityID: "id", includeTimestamp: true,
+                                  tsaURL: TimestampAuthority.zakoURL)
+        XCTAssertEqual(zako.timestampFallbacks(signsXAdES: true), TimestampAuthority.xadesQualifiedURLs)
+        XCTAssertEqual(zako.timestampFallbacks(signsXAdES: false), TimestampAuthority.qualifiedURLs)
+        zako.timestampServers = [TimestampAuthority.zakoURL]
+        for signsXAdES in [true, false] {
+            let transport = URLRecordingTransport(response: Data())
+            _ = try? await RFC3161TimestampClient(transport: transport).requestToken(
+                for: zako.pdfData, tsaURL: try XCTUnwrap(URL(string: TimestampAuthority.zakoURL)),
+                fallbacks: zako.timestampFallbacks(signsXAdES: signsXAdES))
+            let asked = await transport.asked().map(\.absoluteString)
+            XCTAssertEqual(asked, [TimestampAuthority.sectigoQualifiedURL])
+        }
     }
 
     /// The local XAdES signer (Keychain, Demo) asks Sectigo for BOSA and never falls back to BOSA.

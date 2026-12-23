@@ -159,7 +159,7 @@ final class FileSigningCoordinator {
     var timestampDescription: String {
         guard let store else { return "" }
         guard store.addsQualifiedTimestamp(viaMobile: false) else { return "Bez časovej pečiatky" }
-        return "Áno, \(store.timestampAuthority(for: store.outputFormat).name)"
+        return "Áno, \(store.timestampAuthority(for: store.outputFormat, documentCount: documents.count).name)"
     }
 
     var pdfaDescription: String {

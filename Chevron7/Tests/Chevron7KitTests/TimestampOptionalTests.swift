@@ -69,13 +69,11 @@ final class TimestampOptionalTests: XCTestCase {
     }
 }
 
-final class ZakoPAdESAuthorityTests: XCTestCase {
-    func testPadesZakoAuthoritiesStartWithBosa() {
-        let urls = TimestampAuthority.zakoPAdESQualifiedURLs.map(\.absoluteString)
-        XCTAssertEqual(urls.first, TimestampAuthority.bosaURL)
-        XCTAssertEqual(urls.dropFirst().first, TimestampAuthority.sectigoQualifiedURL)
-        for url in urls {
-            XCTAssertTrue(TimestampAuthority.builtIn.first { $0.url == url }?.isQualified == true, url)
-        }
+final class ZakoAuthorityTests: XCTestCase {
+    func testZaKoAsksOnlySectigoAndSaysWhatThatMeans() {
+        XCTAssertEqual(TimestampAuthority.zakoURL, TimestampAuthority.sectigoQualifiedURL)
+        XCTAssertTrue(TimestampAuthority.zakoLimitNote.contains("Sectigo"))
+        XCTAssertTrue(TimestampAuthority.zakoLimitNote.contains("15 sekúnd"))
+        XCTAssertFalse(TimestampAuthority.zakoLimitNote.contains("\u{2014}"))
     }
 }

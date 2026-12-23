@@ -84,7 +84,7 @@ Pri občianskom preukaze sa BOK zadáva v okne eID klienta; pri ostatných kart�
 
 ### Časová pečiatka
 
-Kvalifikovanú časovú pečiatku zapnete prepínačom pri podpise, v dávke aj v Nastaveniach (Podpisovanie). Ponuka obsahuje iba kvalifikované služby (BOSA, Sectigo Qualified a CA Disig, ktorá vyžaduje zmluvu s Disigom) a vlastné adresy; pri vlastnej adrese aplikácia upozorní, že jej kvalifikáciu nevie overiť. Bez pečiatky sa podpisuje úrovňou B, rovnako ako v aplikácii Autogram. Pri podpise mobilom pridáva pečiatku služba v telefóne a obrazovka po podpise ukáže autoritu, ktorú overenie v pečiatke našlo.
+Kvalifikovanú časovú pečiatku zapnete prepínačom pri podpise, v dávke aj v Nastaveniach (Podpisovanie). Ponuka obsahuje iba kvalifikované služby (predvolené Sectigo Qualified, BOSA, ktorá vo svojich podmienkach uvádza nekomerčné použitie, a CA Disig, ktorá vyžaduje zmluvu s Disigom) a vlastné adresy; pri vlastnej adrese aplikácia upozorní, že jej kvalifikáciu nevie overiť. Bez pečiatky sa podpisuje úrovňou B, rovnako ako v aplikácii Autogram. Pri podpise mobilom pridáva pečiatku služba v telefóne a obrazovka po podpise ukáže autoritu, ktorú overenie v pečiatke našlo.
 
 ### Dávkové podpisovanie
 
@@ -95,7 +95,7 @@ Kvalifikovanú časovú pečiatku zapnete prepínačom pri podpise, v dávke aj 
 | Formát podpisu | **PAdES** (podpis priamo v každom PDF, výstup `<názov>_podpisane.pdf`) alebo **ASiC-E (XAdES)**. |
 | Balenie ASiC-E | **Samostatný kontajner pre každý dokument** (predvolené) alebo **Jeden spoločný kontajner**, v ktorom je každé PDF samostatným dokumentom jedného podpisu. Aplikácia si poslednú voľbu pamätá. |
 | Názov kontajnera | Pri spoločnom kontajneri predvyplnený ako `<prvý dokument>_podpisane`. Nepovolené znaky sa nahradia a existujúci súbor sa nikdy neprepíše (pridá sa „(2)“). |
-| Časová pečiatka | Zapína sa priamo v dávke, s výberom služby. Neplatná adresa služby nechá dávku pripravenú, ale nedovolí ju spustiť. |
+| Časová pečiatka | Zapína sa priamo v dávke, s výberom služby. Pri viacerých PDF sa namiesto Sectigo použije BOSA, lebo Sectigo žiada medzi pečiatkami odstup aspoň 15 sekúnd. Kontajnery ASiC-E ostávajú na Sectigo, preto je pri väčšej dávke vhodnejší jeden spoločný kontajner. Neplatná adresa služby nechá dávku pripravenú, ale nedovolí ju spustiť. |
 | PDF/A | Konverzia do PDF/A pred podpisom. Už podpísané PDF sa nekonvertujú ani nepečiatkujú. |
 | Vizuálna pečiatka | Preberá sa z náhľadu dokumentu (umiestnenie a vzhľad). |
 
@@ -209,6 +209,7 @@ Chevron7 komunikuje s EZZK s prihlasovacím menom a heslom, ktoré advokát dost
 - **Ochrana pred stratou čísla:** mimo skúšobného režimu aplikácia nepridelí číslo ani neautorizuje s ukážkovým podpisom bez karty.
 - **Výstup pre klienta** je jeden kontajner `<názov výstupu>.asice`, v ktorom sú PDF/A a doložka `<číslo>.xml.xdcf` podpísané spolu s kvalifikovanou časovou pečiatkou, rovnako ako v kontajneroch z podpisuj.sk. Uloží sa vedľa zdroja a nikdy neprepíše existujúci súbor.
 - **Záznam o konverzii** (record 1.0) sa podpíše rovnakým PIN hneď po doložke, mimo skúšobného režimu vždy s kvalifikovanou časovou pečiatkou, a sám sa odošle do EZZK. Ostáva v Registri konverzií; **Uložiť záznam…** ho uloží ako `<číslo>.record.asice`.
+- **Časová pečiatka konverzie** je pri podpise kartou vždy od Sectigo, bez náhradnej služby. Keď Sectigo neodpovie, konverzia sa nedokončí a treba ju zopakovať neskôr. Sectigo žiada pri automatizovanom pečiatkovaní odstup aspoň 15 sekúnd, preto nespúšťajte konverzie tesne po sebe.
 - **Stav v EZZK:** aplikácia čakajúce záznamy odosiela a ich stav overuje každých päť minút (Prijatý na spracovanie, Spracovaný, Odmietnutý), alebo hneď cez **Overiť v EZZK**. Odosiela len v režime, v ktorom záznam vznikol, ale stav overí vždy. Pri prerušenom spojení záznam znova neposiela naslepo: najprv overí, či ho EZZK už má. Záznam odoslaný po polnoci dňa pridelenia sa označí ako oneskorený. Záznam, ktorý EZZK pri odoslaní odmietlo, sa dá po potvrdení odoslať znova. Ak sa záznam nepodarí podpísať, výstupy pre klienta ostanú a riadok má stav Záznam nepodpísaný.
 - **Register** má filter stavu, vyhľadávanie, detail a CSV export. Riadok, ktorého záznam sa práve podpisuje alebo odosiela, sa nedá vymazať. Posledných päť konverzií je aj v bočnom paneli.
 

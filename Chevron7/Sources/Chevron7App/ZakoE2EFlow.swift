@@ -467,10 +467,7 @@ extension ZakoSessionStore {
                 return
             }
             guard let identityID = selectedIdentityID else { throw SigningError.identityUnavailable }
-            // The record and the container are XAdES; the one PDF is PAdES and keeps the PAdES
-            // order (BOSA first).
-            let timestamps = try zakoTimestampChoice()
-            let clientTimestamps = deliversSinglePDF ? try zakoTimestampChoice(signsPAdES: true) : timestamps
+            let timestamps = zakoTimestampChoice()
             let containerFiles = deliversSinglePDF ? [] : ASiCEPackager().zakoContainer(
                 pdfData: newDocument,
                 pdfFileName: containerDocumentName,
@@ -502,8 +499,8 @@ extension ZakoSessionStore {
                     clientOutput: clientOutput,
                     appendedClause: appendedClause,
                     fixedTarget: singlePDFTarget,
-                    clientTimestampServers: clientTimestamps.servers,
-                    clientTSAURL: clientTimestamps.tsaURL)
+                    clientTimestampServers: timestamps.servers,
+                    clientTSAURL: timestamps.tsaURL)
                 try await startRecordFirst(pending, recordDelivery: recordDelivery, identityID: identityID) {
                     // The PDF's name and the delivered file are written once the client output is signed.
                     try e2eSignedRow(id: pending.recordID, attestation: pending.attestation,
@@ -523,9 +520,9 @@ extension ZakoSessionStore {
                 containerFiles: containerFiles,
                 appendedClause: appendedClause,
                 identityID: identityID,
-                stamps: clientTimestamps.stamps,
-                tsaURL: clientTimestamps.tsaURL,
-                timestampServers: clientTimestamps.servers,
+                stamps: timestamps.stamps,
+                tsaURL: timestamps.tsaURL,
+                timestampServers: timestamps.servers,
                 prefixChangedMessage: Self.singlePDFPrefixChangedMessage)
             let signed = output.signed
             if let number = signedAttestation.evidenceNumber {
@@ -773,22 +770,10 @@ extension ZakoSessionStore {
         }
     }
 
-    /// The timestamp authorities of a ZaKo signature: in Demo the switch and the chosen
-    /// authority, outside Demo the built-in qualified ones, Sectigo first and BOSA last for
-    /// XAdES, BOSA first for PAdES (`signsPAdES`, the one PDF).
-    func zakoTimestampChoice(signsPAdES: Bool = false) throws -> (stamps: Bool, servers: [String]?, tsaURL: String?) {
+    /// The timestamp authority of every ZaKo signature: Sectigo alone, whatever Settings say.
+    /// Only Demo can sign without a timestamp.
+    func zakoTimestampChoice() -> (stamps: Bool, servers: [String]?, tsaURL: String?) {
         let stamps = usesQualifiedTimestamp
-        if settingsStore.ezzkAccountController.isDemoMode {
-            if stamps, settings.selectedTSAURL.trimmingCharacters(in: .whitespaces).isEmpty {
-                throw SigningError.timestampFailed
-            }
-            return (stamps, nil, stamps ? settings.timestampAuthority(signsXAdES: !signsPAdES).url : nil)
-        }
-        // A PAdES signature (the one PDF) keeps BOSA first, which slovensko.sk sees in PAdES;
-        // XAdES puts Sectigo first because slovensko.sk does not see a BOSA timestamp there.
-        let qualified = (signsPAdES ? TimestampAuthority.zakoPAdESQualifiedURLs
-                                    : TimestampAuthority.zakoQualifiedURLs).map(\.absoluteString)
-        guard let first = qualified.first else { throw SigningError.timestampFailed }
-        return (stamps, qualified, first)
+        return stamps ? (true, [TimestampAuthority.zakoURL], TimestampAuthority.zakoURL) : (false, nil, nil)
     }
 }

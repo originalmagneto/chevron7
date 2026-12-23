@@ -429,6 +429,12 @@ struct AuthorizeView: View {
                 .controlSize(.small)
                 .disabled(timestampLocked || isBusy)
             }
+            if store.usesQualifiedTimestamp {
+                Label(TimestampAuthority.zakoLimitNote, systemImage: "info.circle")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if store.requiresMandateOverride {
                 VStack(alignment: .leading, spacing: 6) {

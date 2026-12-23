@@ -227,11 +227,7 @@ final class ZakoRecordRouteTests: XCTestCase {
         guard requests.count == 2 else {
             return XCTFail("expected the client container and the record to be signed, got \(requests.count) requests")
         }
-        let qualified = TimestampAuthority.zakoQualifiedURLs.map(\.absoluteString)
-        XCTAssertEqual(qualified.first, TimestampAuthority.sectigoQualifiedURL)
-        XCTAssertEqual(qualified.last, TimestampAuthority.bosaURL,
-                       "BOSA, which slovensko.sk does not show in XAdES, is only the last resort")
-        XCTAssertEqual(qualified.filter { $0 == TimestampAuthority.bosaURL }.count, 1)
+        let qualified = [TimestampAuthority.sectigoQualifiedURL]
         for request in requests {
             XCTAssertTrue(request.includeTimestamp)
             XCTAssertEqual(request.timestampServers, qualified)

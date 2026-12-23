@@ -16,7 +16,9 @@ public struct TimestampAuthority: Codable, Hashable, Identifiable, Sendable {
 
     public var id: String { url }
 
-    public static let legacyDefaultURL = bosaURL
+    /// What a new installation uses, and what a stored BOSA from before this default becomes
+    /// once (`AppSettings.timestampDefaultRevision`).
+    public static let defaultURL = sectigoQualifiedURL
 
     public static let bosaURL = "http://tsa.belgium.be/connect"
     public static let sectigoQualifiedURL = "http://timestamp.sectigo.com/qualified"
@@ -24,10 +26,10 @@ public struct TimestampAuthority: Codable, Hashable, Identifiable, Sendable {
     /// The authorities the pickers offer. Every one is qualified, because the pickers sit under
     /// the switch "Kvalifikovaná časová pečiatka (QTS)" and card signing always timestamps.
     public static let builtIn: [TimestampAuthority] = [
-        TimestampAuthority(name: "Belgium BOSA (kvalifikovaná)", url: bosaURL, isQualified: true),
         // Upstream Autogram's first default authority (UserSettings.DEFAULT_TSA_SERVER), free and
         // signed by "Sectigo Qualified Time Stamping Signer" of Sectigo (Europe) SL, Spain.
         TimestampAuthority(name: "Sectigo (ES, kvalifikovaná)", url: sectigoQualifiedURL, isQualified: true),
+        TimestampAuthority(name: "Belgium BOSA (kvalifikovaná)", url: bosaURL, isQualified: true),
         TimestampAuthority(name: "CA Disig (SK, kvalifikovaná, vyžaduje zmluvu s Disig)", url: "http://tsa.disig.sk/qts", isQualified: true)
     ]
 
@@ -73,43 +75,50 @@ public struct TimestampAuthority: Codable, Hashable, Identifiable, Sendable {
         url.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(bosaURL) == .orderedSame
     }
 
-    /// The authority a signature of this format gets for the person's choice: an XAdES (ASiC-E)
-    /// signature never takes one slovensko.sk cannot see and gets Sectigo Qualified instead;
-    /// PAdES, other built-ins and custom URLs keep the choice.
-    public static func authorityURL(forSelected selected: String, signsXAdES: Bool) -> String {
-        signsXAdES && isUnseenInXAdES(selected) ? sectigoQualifiedURL : selected
+    /// The authority a signature gets for the person's choice. An XAdES (ASiC-E) signature never
+    /// takes one slovensko.sk cannot see and gets Sectigo Qualified instead. A PDF signed in a
+    /// batch takes BOSA instead of Sectigo, which asks scripts for 15 seconds between two
+    /// timestamps (owner's decision of 2026-12-23). Any other choice is kept.
+    public static func authorityURL(forSelected selected: String, signsXAdES: Bool, inBatch: Bool = false) -> String {
+        if signsXAdES { return isUnseenInXAdES(selected) ? sectigoQualifiedURL : selected }
+        return inBatch && isSectigoQualified(selected) ? bosaURL : selected
+    }
+
+    public static func isSectigoQualified(_ url: String) -> Bool {
+        url.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(sectigoQualifiedURL) == .orderedSame
     }
 
     /// Qualified authorities for XAdES, in the order tried: Sectigo first, never one
-    /// slovensko.sk cannot see. ZaKo adds BOSA after them as its last resort (`zakoQualifiedURLs`).
+    /// slovensko.sk cannot see.
     public static var xadesQualifiedURLs: [URL] {
         let usable = builtIn.filter { $0.isQualified && !isUnseenInXAdES($0.url) }
         let ordered = usable.filter { $0.url == sectigoQualifiedURL } + usable.filter { $0.url != sectigoQualifiedURL }
         return ordered.compactMap { URL(string: $0.url) }
     }
 
-    /// ZaKo's authorities outside Demo, in the order tried: those slovensko.sk sees in XAdES
-    /// first, then BOSA as the last resort, so an outage of Sectigo (and CA Disig without a
-    /// contract) never stops a conversion. A BOSA timestamp is still qualified; slovensko.sk
-    /// only does not show it in XAdES (owner's decision of 2026-10-16).
-    public static var zakoQualifiedURLs: [URL] {
-        let lastResort = builtIn.filter { $0.isQualified && isUnseenInXAdES($0.url) }
-        return xadesQualifiedURLs + lastResort.compactMap { URL(string: $0.url) }
-    }
+    /// The only authority of a guaranteed conversion, for the client output and the record in
+    /// either format (owner's decision of 2026-12-23). There is no fallback: while Sectigo does
+    /// not answer, the conversion is not signed.
+    public static let zakoURL = sectigoQualifiedURL
 
-    /// ZaKo's authorities for the one-PDF PAdES signature, in the order tried: BOSA (the PAdES
-    /// default, which slovensko.sk shows), then Sectigo Qualified, then the other qualified built-ins.
-    public static var zakoPAdESQualifiedURLs: [URL] {
-        let qualified = builtIn.filter { $0.isQualified }
-        let ordered = qualified.filter { $0.url == bosaURL }
-            + qualified.filter { $0.url == sectigoQualifiedURL }
-            + qualified.filter { $0.url != bosaURL && $0.url != sectigoQualifiedURL }
-        return ordered.compactMap { URL(string: $0.url) }
-    }
+    /// Shown before a conversion is authorized.
+    public static let zakoLimitNote =
+        "Zaručená konverzia pri podpise kartou používa časovú pečiatku len od Sectigo. Ak služba neodpovie, konverzia sa nedokončí a treba ju zopakovať neskôr. Sectigo žiada pri automatizovanom pečiatkovaní odstup aspoň 15 sekúnd, preto nespúšťajte konverzie tesne po sebe."
 
     /// Shown under the pickers while BOSA is chosen for (or could reach) an ASiC-E signature.
     public static let xadesSubstitutionNote =
         "Podpis ASiC-E (XAdES) dostane časovú pečiatku od Sectigo: pečiatku BOSA v ASiC-E slovensko.sk nezobrazí. PAdES ostáva na BOSA."
+
+    /// Shown in a batch of PAdES signatures while Sectigo is chosen.
+    public static let batchSubstitutionNote =
+        "Pri hromadnom podpise PDF sa použije BOSA, lebo Sectigo žiada medzi pečiatkami odstup aspoň 15 sekúnd. BOSA vo svojich podmienkach uvádza nekomerčné použitie."
+
+    /// Shown in a batch that asks Sectigo for one timestamp per ASiC-E container.
+    public static let batchContainersNote =
+        "Každý kontajner dostane vlastnú pečiatku od Sectigo, ktoré žiada medzi pečiatkami odstup aspoň 15 sekúnd. Pri väčšej dávke zvoľte jeden spoločný kontajner."
+
+    /// Shown in Settings while BOSA is chosen.
+    public static let bosaTermsNote = "BOSA vo svojich podmienkach uvádza nekomerčné použitie."
 
     public static func resolveSelected(customServers: [String], selectedTSAURL: String)
         -> [TimestampAuthority] {
@@ -122,5 +131,16 @@ public struct TimestampAuthority: Codable, Hashable, Identifiable, Sendable {
             }
         }
         return all
+    }
+}
+
+extension SigningRequest {
+    /// What a local signer asks after `tsaURL`: an explicit list (ZaKo) allows nothing beyond
+    /// itself, otherwise the built-in qualified authorities for the format.
+    func timestampFallbacks(signsXAdES: Bool) -> [URL] {
+        if let timestampServers, !timestampServers.isEmpty {
+            return timestampServers.compactMap(URL.init(string:))
+        }
+        return signsXAdES ? TimestampAuthority.xadesQualifiedURLs : TimestampAuthority.qualifiedURLs
     }
 }
