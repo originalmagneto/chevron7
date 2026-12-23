@@ -301,11 +301,11 @@ struct AnalysisCanvasView: View {
     private var detectionProviderPicker: some View {
         let currentMode = store.settingsStore.settings.aiMode
         return Menu {
-            Picker("Poskytovateľ detekcie", selection: Binding(
-                get: { store.settingsStore.settings.aiMode },
+            Picker("Model navyše", selection: Binding(
+                get: { store.settingsStore.settings.aiMode.choice },
                 set: { store.settingsStore.settings.aiMode = $0 })) {
-                ForEach(AppSettings.AIMode.allCases) { mode in
-                    Label(mode.rawValue, systemImage: icon(for: mode)).tag(mode)
+                ForEach(AppSettings.AIMode.choices) { mode in
+                    Label(mode.modelName, systemImage: icon(for: mode)).tag(mode)
                 }
             }
 
@@ -314,18 +314,17 @@ struct AnalysisCanvasView: View {
         }
         .controlSize(.large)
         .fixedSize()
-        .accessibilityLabel("Poskytovateľ detekcie")
-        .accessibilityValue(currentMode.rawValue)
-        .help("Detekcia: \(currentMode.rawValue). Apple Vision beží vždy on-device; zvolený režim dopĺňa LLM klasifikáciu. Zmena sa prejaví pri ďalšej analýze.")
+        .accessibilityLabel("Model navyše na hľadanie prvkov")
+        .accessibilityValue(currentMode.modelName)
+        .help("Model navyše: \(currentMode.modelName). Vstavané pravidlá bežia vždy na tomto Macu. Zmena sa prejaví pri ďalšej analýze.")
     }
 
     private func icon(for mode: AppSettings.AIMode) -> String {
         switch mode {
         case .omlxLocal: return "apple.logo"
         case .ollamaLocal: return "laptopcomputer"
-        case .builtInOnDevice: return "bolt.badge.checkmark"
+        case .builtInOnDevice, .disabled: return "bolt.badge.checkmark"
         case .customAPIKey: return "key.fill"
-        case .disabled: return "xmark.circle"
         }
     }
 

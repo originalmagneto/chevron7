@@ -193,14 +193,14 @@ struct OnboardingView: View {
             Rule()
             if status.safariBridgeNeedsAttention {
                 StatusLine(state: .off, title: "Prepojenie so Safari treba dokončiť.",
-                           detail: "Postup je v Nastaveniach, časť Prehliadač a Finder.")
+                           detail: "Postup je v Nastaveniach, časť Safari, Chrome a Finder.")
                 Rule()
             }
             ActionRow {
                 Button("Otvoriť nastavenia Safari…") { openSafari() }
                     .prominent(status.safariExtension != .enabled)
                 if status.safariBridgeNeedsAttention {
-                    OpenSettingsButton(pane: .browserFinder) { Text("Otvoriť Nastavenia…") }
+                    OpenSettingsButton(section: .safari) { Text("Otvoriť Nastavenia…") }
                 }
             }
             Message(safariMessage)
@@ -232,7 +232,7 @@ struct OnboardingView: View {
                     }
                     .prominent(!status.chromium.isCurrent)
                 }
-                OpenSettingsButton(pane: .browserFinder) {
+                OpenSettingsButton(section: .chrome) {
                     Text(status.hasChromeStore ? "Ďalšie možnosti…" : "Otvoriť Nastavenia…")
                 }
             }
@@ -252,7 +252,7 @@ struct OnboardingView: View {
                            detail: "V kontextovej ponuke PDF, časť Rýchle akcie.")
             case .hiddenInFinder:
                 StatusLine(state: .off, title: "Rýchla akcia Podpísať v Chevron7",
-                           detail: "Vo Findere je vypnutá. Zapnete ju medzi rozšíreniami Findera.")
+                           detail: "Vo Finderi je vypnutá. Zapnete ju medzi rozšíreniami Findera.")
             case .notInstalled:
                 StatusLine(state: .pending, title: "Rýchla akcia Podpísať v Chevron7",
                            detail: "Nainštaluje sa pri spustení z priečinka Applications.")
@@ -284,7 +284,7 @@ struct OnboardingView: View {
                 Button("Otvoriť rozšírenia v Systémových nastaveniach…") { actions.openExtensionsSettings() }
                     .prominent(!status.isComplete(.finder))
                 if status.quickAction == .hiddenInFinder {
-                    Button("Ako aktivovať vo Findere…") { showFinderGuide = true }
+                    Button("Ako aktivovať vo Finderi…") { showFinderGuide = true }
                 }
             }
             Note("V časti Rozšírenia zapnite Chevron7 pri Finderi a pri Quick Look.")

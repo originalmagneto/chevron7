@@ -24,7 +24,7 @@ enum E2EProductionPolicy {
 /// and EZZK are the P→E path. Spec: `docs/superpowers/specs/2026-10-16-zako-e2e-design.md`.
 extension ZakoSessionStore {
     static let e2eMobileMessage = "Zaručenú konverziu elektronického dokumentu autorizujte kartou s mandátnym certifikátom."
-    static let e2eNeedsQualifiedValidationMessage = "V ostrej evidencii treba podpisy klienta overiť kvalifikovanou službou validácie (§ 3 ods. 4 vyhlášky č. 70/2021 Z. z.). Pripojte jej výsledok pri overení; službu pridáte v Nastaveniach, EZZK, Rozšírené nastavenia, Kvalifikovaná služba validácie."
+    static let e2eNeedsQualifiedValidationMessage = "V ostrej evidencii treba podpisy klienta overiť kvalifikovanou službou validácie (§ 3 ods. 4 vyhlášky č. 70/2021 Z. z.). Pripojte jej výsledok pri overení; službu pridáte v Nastaveniach, časť Zaručená konverzia, Overenie podpisov klienta."
 
     func resetElectronicOriginal() {
         electronicOriginal = nil
@@ -609,7 +609,7 @@ extension ZakoSessionStore {
             return base + " Nenačítal sa dôveryhodný zoznam, preto skúste overenie znova."
         }
         if now < ZakoRegime.recordFirstFrom {
-            return base + " Do 31. 12. 2026 ho môžete konvertovať doterajším postupom: vypnite „Postup od 1. 1. 2027 vopred“ v Nastaveniach (EZZK)."
+            return base + " Do 31. 12. 2026 ho môžete konvertovať doterajším postupom: vypnite „Postup od 1. 1. 2027 vopred“ v Nastaveniach, časť Zaručená konverzia, Podrobnosti."
         }
         return base
     }

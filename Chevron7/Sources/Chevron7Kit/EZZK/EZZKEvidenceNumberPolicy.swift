@@ -55,7 +55,7 @@ public enum EZZKEvidenceNumberPolicy {
 
     /// Where the clause's person comes from: the office name is not on the ZaKo form.
     public static let mismatchHint =
-        "Doložka berie údaje z Nastavení, karta Profily advokáta (ak je vyplnený Názov kancelárie, doložka uvádza ten)."
+        "Doložka berie údaje z Nastavení, časť Zaručená konverzia, Kto konverziu vykonáva (ak je vyplnený Názov kancelárie, doložka uvádza ten)."
 
 
     private static func normalized(_ value: String) -> String {

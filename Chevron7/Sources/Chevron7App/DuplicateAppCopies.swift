@@ -112,7 +112,7 @@ enum DuplicateAppCopies {
     }
 }
 
-/// The other copies found at launch, for Settings, Prehliadač a Finder.
+/// The other copies found at launch, for Settings, Safari, Chrome a Finder.
 @MainActor
 @Observable
 final class DuplicateAppCopyMonitor {

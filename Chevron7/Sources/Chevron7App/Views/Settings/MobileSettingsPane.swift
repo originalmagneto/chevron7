@@ -1,89 +1,57 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
+import AppKit
 import Chevron7Kit
 import SwiftUI
 
 struct MobileSettingsPane: View {
     @Bindable var settingsStore: AppSettingsStore
     @Environment(\.settingsReadDeviceStatus) private var readDeviceStatus
-    let showAdvanced: Bool
     @State private var keyStored = false
     @State private var showSetup = false
 
     var body: some View {
         let settings = settingsStore.settings
-        let avmActive = SettingsAdvancedState.avmServerIsActive(settings)
-        let portalActive = SettingsAdvancedState.agpPortalIsActive(settings)
         let pills = SettingsStatus.mobile(mobileSigningEnabled: settings.mobileSigningEnabled,
                                           eidentitaKeyStored: keyStored, eidentitaUserID: settings.agpUserID)
         SettingsPaneForm(pane: .mobile, pills: pills) {
-            Section {
-                Toggle("Ponúkať podpis občianskym preukazom s NFC cez iPhone",
-                       isOn: $settingsStore.settings.mobileSigningEnabled)
-            } header: {
-                Label("Podpísať mobilom", systemImage: "iphone.gen3.radiowaves.left.and.right")
-                    .labelStyle(ChevronSectionLabelStyle())
+            SettingsGroup(section: .phone) {
+                Toggle(isOn: $settingsStore.settings.mobileSigningEnabled) {
+                    Text("Ponúkať podpis mobilom")
+                    Text(NearbyVerification.isAvailable
+                         ? "Občianskym preukazom s NFC cez Chevron7 na iPhone, Autogram v mobile alebo eIdentitu"
+                         : "Občianskym preukazom s NFC cez Autogram v mobile alebo eIdentitu")
+                }
             }
 
             if NearbyVerification.isAvailable {
-                Section {
-                    Text("Odporúčaný spôsob, ak máte Mac aj iPhone. PDF prejde priamo cez lokálnu sieť, bez QR kódu a bez nahratia na server. Prvýkrát zvoľte v Chevron7 na iPhone Prijať z Macu a porovnajte číslice na oboch zariadeniach. Potom stačí mať Chevron7 na iPhone otvorený.")
-                } header: {
-                    Label("Chevron7 na iPhone", systemImage: "laptopcomputer.and.iphone")
-                        .labelStyle(ChevronSectionLabelStyle())
-                } footer: {
-                    Text("Týmto spôsobom podpíšete PDF a pridáte podpis aj do už podpísaného. Na ostatné dokumenty použite kartu alebo aplikácie nižšie. Pre časovú pečiatku dostane belgická BOSA odtlačok podpisu cez HTTP.")
-                }
+                NearbyPhoneSection(readsKeychain: readDeviceStatus)
             }
 
-            Section {
-                Text("Dokument sa zašifruje kľúčom, ktorý pozná len tento Mac, nahrá sa na server Slovensko.Digital a po naskenovaní QR kódu ho podpíšete v aplikácii Autogram v mobile. Server dokument zmaže do 24 hodín.")
-            } header: {
-                Label("Autogram v mobile", systemImage: "qrcode")
-                    .labelStyle(ChevronSectionLabelStyle())
-            }
+            DocumentFolderSettings()
 
-            Section {
-                LabeledContent("Stav") {
-                    if let eidentita = pills.last { StatusPill(model: eidentita) }
+            SettingsGroup(section: .phoneApps) {
+                LabeledContent {
+                    Text(settings.mobileSigningEnabled ? "Pripravené" : "Vypnuté").foregroundStyle(.secondary)
+                } label: {
+                    Text("Autogram v mobile")
+                    Text("Zašifrovaný dokument ide cez server Slovensko.Digital")
                 }
-                HStack {
-                    Spacer()
+                LabeledContent {
                     Button("Nastaviť eIdentitu…") { showSetup = true }
-                        .disabled(!settings.mobileSigningEnabled)
+                } label: {
+                    Text("eIdentita (štátna aplikácia)")
+                    Text("\(SettingsStatus.eidentita(keyStored: keyStored, userID: settings.agpUserID)), \(SettingsStatus.eidentitaPortal(settings))")
                 }
-            } header: {
-                Label("eIdentita (štátna aplikácia)", systemImage: "person.badge.key")
-                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
-                Text("Dokument sa nahrá do vášho balíka na portáli Autogram, QR kód naskenujete aplikáciou eIDENTITA a podpísaný dokument sa stiahne späť.")
+                Text("Autogram v mobile: dokument sa zašifruje kľúčom, ktorý pozná len tento Mac, a podpíšete ho po naskenovaní QR kódu. Server dokument zmaže do 24 hodín. eIdentita: dokument sa nahrá do vášho balíka na portáli Autogram, QR kód naskenujete aplikáciou eIDENTITA a podpísaný dokument sa stiahne späť.")
             }
 
-            if showAdvanced || avmActive || portalActive {
-                Section {
-                    if showAdvanced || avmActive {
-                        HStack {
-                            TextField("Server Autogram v mobile", text: $settingsStore.settings.avmBaseURL,
-                                      prompt: Text(AVMClient.publicBaseURL.absoluteString))
-                            if !showAdvanced { AdvancedBadge() }
-                        }
-                    }
-                    if showAdvanced || portalActive {
-                        HStack {
-                            TextField("Portál eIdentity", text: $settingsStore.settings.agpBaseURL,
-                                      prompt: Text(AGPClient.defaultBaseURL.absoluteString))
-                            if !showAdvanced { AdvancedBadge() }
-                        }
-                    }
-                    if showAdvanced, keyStored {
-                        Button("Odstrániť kľúč eIdentity", role: .destructive) {
-                            try? AGPKeyStore().delete()
-                            keyStored = EidentitaKey.isStored()
-                        }
-                    }
-                } header: {
-                    AdvancedSectionHeader()
+            SettingsDetails(pane: .mobile, isChanged: SettingsAdvancedState.avmServerIsActive(settings)) {
+                SettingsGroup(section: .avmServer) {
+                    TextField("Adresa", text: $settingsStore.settings.avmBaseURL,
+                              prompt: Text(AVMClient.publicBaseURL.absoluteString))
                 } footer: {
                     Text("Aplikácia Autogram v mobile otvára len odkazy z autogram.slovensko.digital. Iný server je určený len na testovanie.")
                 }
@@ -95,5 +63,59 @@ struct MobileSettingsPane: View {
         }) {
             EidentitaSetupSheet(settingsStore: settingsStore) { showSetup = false }
         }
+    }
+}
+
+/// The iPhone paired for a direct transfer. Pairing itself starts by sending a PDF.
+struct NearbyPhoneSection: View {
+    let readsKeychain: Bool
+    @State private var session: NearbySession
+    @State private var showForget = false
+    @State private var issue: String?
+
+    init(readsKeychain: Bool, session: NearbySession? = nil) {
+        self.readsKeychain = readsKeychain
+        _session = State(initialValue: session ?? NearbySession())
+    }
+
+    var body: some View {
+        SettingsGroup(section: .nearbyPhone) {
+            LabeledContent {
+                if session.paired {
+                    HStack {
+                        StatusPill(model: StatusPillModel(tone: .ok, text: "Spárovaný"))
+                        Button("Zabudnúť iPhone…", role: .destructive) { showForget = true }
+                    }
+                } else {
+                    Text("Nespárovaný").foregroundStyle(.secondary)
+                }
+            } label: {
+                Text("Môj iPhone")
+                Text(session.paired
+                     ? "Pri podpise stačí mať Chevron7 na iPhone otvorený."
+                     : "Spárujete ho pri prvom podpise: v Chevron7 na iPhone zvoľte Prijať z Macu a porovnajte číslice na oboch zariadeniach.")
+            }
+            if let issue { InlineError(message: issue) }
+        } footer: {
+            Text("Odporúčaný spôsob, ak máte Mac aj iPhone. PDF prejde priamo cez lokálnu sieť, bez QR kódu a bez nahratia na server. Podpíšete tak PDF a pridáte podpis aj do už podpísaného, na ostatné dokumenty použite kartu alebo aplikácie nižšie. Pre časovú pečiatku dostane belgická BOSA odtlačok podpisu cez HTTP.")
+        }
+        .onAppear(perform: inspect)
+        // Back from a transfer in the main window, which may have paired or forgotten it.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in inspect() }
+        .confirmationDialog("Zabudnúť spárovaný iPhone?", isPresented: $showForget, titleVisibility: .visible) {
+            Button("Zabudnúť iPhone", role: .destructive) {
+                do { try session.forget(); issue = nil }
+                catch { issue = "Párovanie sa nepodarilo odstrániť." }
+            }
+            Button("Zrušiť", role: .cancel) {}
+        } message: {
+            Text("Na iPhone tiež vyberte Prijať z Macu a Zabudnúť Mac.")
+        }
+    }
+
+    private func inspect() {
+        guard readsKeychain else { return }
+        do { try session.inspectPair(); issue = nil }
+        catch { issue = "Párovanie sa nedá načítať. Skontrolujte Kľúčenku." }
     }
 }

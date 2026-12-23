@@ -55,11 +55,20 @@ final class SettingsHarmonySnapshotTests: XCTestCase {
         store.settings.aiMode = .builtInOnDevice
         for dark in [false, true] {
             for pane in SettingsPane.allCases {
-                for advanced in [false, true] {
-                    let screen = SettingsDetail(pane: pane, settingsStore: store, showAdvanced: advanced)
+                let detail = SettingsSection.available(otherCopies: false).first { $0.pane == pane && $0.isDetail }
+                for (width, height) in [(540, 700), (680, 700), (1000, 700)] {
+                    let screen = SettingsDetail(pane: pane, settingsStore: store)
                         .environment(store.ezzkAccountController)
-                    let size = advanced ? NSSize(width: 540, height: 560) : NSSize(width: 680, height: 640)
-                    try captureAppScreen(screen, named: "\(pane.rawValue)-\(Int(size.width))", dark: dark, size: size, in: output)
+                    try captureAppScreen(screen, named: "\(pane.rawValue)-\(width)", dark: dark,
+                                         size: NSSize(width: width, height: height), in: output)
+                }
+                // Tall enough for the whole pane, with "Podrobnosti" open.
+                if let detail {
+                    let screen = SettingsDetail(pane: pane, settingsStore: store)
+                        .environment(store.ezzkAccountController)
+                        .environment(\.settingsFocus, SettingsFocus(detail))
+                    try captureAppScreen(screen, named: "\(pane.rawValue)-details", dark: dark,
+                                         size: NSSize(width: 540, height: 2100), in: output)
                 }
             }
             let libraryRoot = output.appendingPathComponent("library-\(UUID().uuidString)")
@@ -75,8 +84,22 @@ final class SettingsHarmonySnapshotTests: XCTestCase {
             let profile = AdvocateProfile(fullName: "Mgr. Ján Testovací", officeName: "Skúšobná kancelária")
             populated.settings.profiles = [profile]
             populated.settings.activeProfileID = profile.id
-            try captureAppScreen(ProfileSettingsPane(settingsStore: populated), named: "profile-filled", dark: dark,
-                        size: NSSize(width: 540, height: 560), in: output)
+            populated.settings.aiMode = .customAPIKey
+            try captureAppScreen(ConversionSettingsPane(settingsStore: populated), named: "conversion-filled", dark: dark,
+                        size: NSSize(width: 540, height: 2500), in: output)
+            for paired in [false, true] {
+                let session = NearbySession(vault: FixedPairStore(key: paired ? Data(repeating: 1, count: 32) : nil))
+                let screen = Form { NearbyPhoneSection(readsKeychain: true, session: session) }.settingsForm().chevronWorkspace()
+                try captureAppScreen(screen, named: "nearby-\(paired ? "paired" : "unpaired")", dark: dark,
+                                     size: NSSize(width: 540, height: 300), in: output)
+            }
+            try captureAppScreen(DetectorLearningSheet(settingsStore: populated, onClose: {}), named: "learning", dark: dark,
+                        size: NSSize(width: 560, height: 560), in: output)
+            for (query, name) in [("", "sidebar"), ("pečiatka", "sidebar-search")] {
+                try captureAppScreen(SettingsSidebar(selection: .constant(.signing), query: .constant(query), result: .constant(nil),
+                                                     results: SettingsSection.search(query, in: SettingsSection.allCases)),
+                                     named: name, dark: dark, size: NSSize(width: 235, height: 460), in: output)
+            }
             try captureAppScreen(FinderGuideSheet(onClose: {}), named: "finder-guide", dark: dark,
                         size: NSSize(width: 520, height: 460), in: output)
             try captureAppScreen(ChromeGuideSheet(onClose: {}), named: "chrome-guide", dark: dark,
@@ -100,4 +123,12 @@ final class SettingsHarmonySnapshotTests: XCTestCase {
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
         return url
     }
+}
+
+/// A pairing that never reaches the Keychain.
+private struct FixedPairStore: NearbyPairStore {
+    let key: Data?
+    func load() throws -> Data? { key }
+    func remember(_ key: Data) throws {}
+    func forget() throws {}
 }

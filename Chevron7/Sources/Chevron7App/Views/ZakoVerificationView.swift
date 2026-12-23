@@ -470,9 +470,9 @@ struct ZakoVerificationInspector: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if services.isEmpty {
-                    OpenSettingsButton { Text("Pridať službu v Nastaveniach…") }
+                    OpenSettingsButton(section: .clientValidation) { Text("Pridať službu v Nastaveniach…") }
                         .buttonStyle(.link)
-                        .help("Nastavenia, EZZK, Rozšírené nastavenia, Kvalifikovaná služba validácie")
+                        .help("Nastavenia, Zaručená konverzia, Overenie podpisov klienta")
                 }
                 ForEach(services) { service in
                     if let portal = service.portalURL {

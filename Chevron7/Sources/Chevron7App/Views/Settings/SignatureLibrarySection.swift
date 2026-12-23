@@ -19,7 +19,7 @@ struct SignatureLibrarySection: View {
     @State private var message: String?
 
     var body: some View {
-        Section {
+        SettingsGroup(section: .signatures) {
             if assets.isEmpty {
                 Label("Zatiaľ nemáte uložený grafický podpis.", systemImage: "signature")
                     .foregroundStyle(.secondary)
@@ -46,9 +46,6 @@ struct SignatureLibrarySection: View {
                         .buttonStyle(.link)
                 }
             }
-        } header: {
-            Label("Grafické podpisy", systemImage: "signature")
-                .labelStyle(ChevronSectionLabelStyle())
         } footer: {
             Text("Obrázok podpisu vyberiete pri podpisovaní PDF a umiestnite ho na stranu. Pridajte PNG, JPEG alebo prvú stranu PDF, najlepšie s priehľadným pozadím. Samotný obrázok nenahrádza elektronický podpis.")
         }

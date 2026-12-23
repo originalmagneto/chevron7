@@ -7,22 +7,26 @@ import XCTest
 final class SettingsPaneTests: XCTestCase {
     func testSidebarOrder() {
         XCTAssertEqual(SettingsPane.allCases.map(\.title), [
-            "Profil advokáta", "EZZK", "Podpisovanie", "Mobil a eIdentita",
-            "Prehliadač a Finder", "Asistenti AI", "AI a učenie", "Všeobecné"])
+            "Podpisovanie", "Zaručená konverzia", "iPhone a mobil",
+            "Safari, Chrome a Finder", "Asistenti AI", "Všeobecné"])
     }
 
-    func testStoredPaneWins() {
-        XCTAssertEqual(SettingsPane.initial(stored: "ai", ezzkConnected: false), .ai)
-        XCTAssertEqual(SettingsPane.initial(stored: "assistants", ezzkConnected: true), .assistants)
+    func testEveryPaneStoredByAnEarlierVersionStillOpens() {
+        let expected: [String: SettingsPane] = [
+            "profile": .conversion, "ezzk": .conversion, "ai": .conversion, "signing": .signing,
+            "mobile": .mobile, "browserFinder": .browserFinder, "assistants": .assistants, "general": .general]
+        for (stored, pane) in expected {
+            XCTAssertEqual(SettingsPane.initial(stored: stored), pane, stored)
+        }
+        for pane in SettingsPane.allCases { XCTAssertEqual(SettingsPane.initial(stored: pane.rawValue), pane) }
     }
 
-    func testFirstOpenShowsEZZKUntilConnected() {
-        XCTAssertEqual(SettingsPane.initial(stored: "", ezzkConnected: false), .ezzk)
-        XCTAssertEqual(SettingsPane.initial(stored: "", ezzkConnected: true), .profile)
+    func testFirstOpenAndUnknownPaneShowSigning() {
+        XCTAssertEqual(SettingsPane.initial(stored: ""), .signing)
+        XCTAssertEqual(SettingsPane.initial(stored: "unknown"), .signing)
     }
 
-    func testUnknownStoredPaneFallsBack() {
-        XCTAssertEqual(SettingsPane.initial(stored: "conversion", ezzkConnected: true), .profile)
-        XCTAssertEqual(SettingsPane.initial(stored: "ai", ezzkConnected: false, hasOtherAppCopies: true), .browserFinder)
+    func testAnotherCopyOfTheAppOpensItsPaneFirst() {
+        XCTAssertEqual(SettingsPane.initial(stored: "conversion", hasOtherAppCopies: true), .browserFinder)
     }
 }

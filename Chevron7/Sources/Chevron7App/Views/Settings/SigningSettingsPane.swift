@@ -7,7 +7,6 @@ import SwiftUI
 struct SigningSettingsPane: View {
     @Bindable var settingsStore: AppSettingsStore
     @Environment(\.settingsReadDeviceStatus) private var readDeviceStatus
-    let showAdvanced: Bool
     @State private var newTSAURL = ""
     @State private var tsaTestStatus: String?
     @State private var tsaTestFailed = false
@@ -18,99 +17,51 @@ struct SigningSettingsPane: View {
 
     var body: some View {
         let settings = settingsStore.settings
-        let customActive = SettingsAdvancedState.customTSAIsActive(settings)
         SettingsPaneForm(pane: .signing, pills: SettingsStatus.signing(settings)) {
             SignatureLibrarySection(store: readDeviceStatus ? SignatureAssetStore() : nil)
 
-            Section {
-                Picker("Aktívna TSA", selection: $settingsStore.settings.selectedTSAURL) {
+            SettingsGroup(section: .timestamp) {
+                Picker("Časovú pečiatku vydáva", selection: $settingsStore.settings.selectedTSAURL) {
                     ForEach(settings.availableTSAServers) { server in
                         Text(server.name).tag(server.url)
                     }
                 }
-                LabeledContent("Adresa") {
-                    Text(settings.activeTSA.url)
-                        .font(.callout.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                HStack {
-                    Button {
-                        testTSAConnection()
-                    } label: {
-                        if isTestingTSA {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Label("Otestovať spojenie", systemImage: "bolt.horizontal.circle")
-                        }
-                    }
-                    .disabled(isTestingTSA || settings.selectedTSAURL.isEmpty)
-                    Spacer()
-                    if let tsaTestStatus {
-                        if tsaTestFailed {
-                            InlineError(message: tsaTestStatus)
-                        } else {
-                            Label(tsaTestStatus, systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                        }
-                    }
-                }
-            } header: {
-                Label("Časová pečiatka", systemImage: "clock.badge.checkmark")
-                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
-                if settings.activeTSAQualificationIsUnverified {
-                    Label(TimestampAuthority.unverifiedQualificationWarning,
-                          systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-                if TimestampAuthority.isUnseenInXAdES(settings.activeTSA.url) {
-                    Label(TimestampAuthority.xadesSubstitutionNote, systemImage: "info.circle")
-                    Label(TimestampAuthority.bosaTermsNote, systemImage: "info.circle")
+                VStack(alignment: .leading, spacing: 6) {
+                    if settings.activeTSAQualificationIsUnverified {
+                        Label(TimestampAuthority.unverifiedQualificationWarning,
+                              systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                    if TimestampAuthority.isUnseenInXAdES(settings.activeTSA.url) {
+                        Label(TimestampAuthority.xadesSubstitutionNote, systemImage: "info.circle")
+                        Label(TimestampAuthority.bosaTermsNote, systemImage: "info.circle")
+                    } else if TimestampAuthority.isSectigoQualified(settings.activeTSA.url) {
+                        Text(TimestampAuthority.batchSubstitutionNote)
+                    }
+                    Text("Zaručená konverzia pri podpise kartou používa časovú pečiatku len od Sectigo.")
                 }
             }
 
-            Section {
-                Picker("Režim PDF/A", selection: $settingsStore.settings.pdfaMode) {
+            SettingsGroup(section: .pdfa) {
+                Picker("Spôsob prevodu", selection: $settingsStore.settings.pdfaMode) {
                     ForEach(PDFAConversionMode.allCases, id: \.self) { mode in
-                        Text(mode.rawValue).tag(mode)
+                        Text(mode.settingsTitle).tag(mode)
                     }
                 }
-                .pickerStyle(.segmented)
-            } header: {
-                Label("PDF/A", systemImage: "doc.badge.gearshape")
-                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
-                Text("Vektorová konverzia zachováva textovú vrstvu; rasterizovaná garancia (200 dpi) vyrovná problematické skeny. Obe spĺňajú PDF/A-2b.")
+                Text("Zachovať text je vhodné pre väčšinu dokumentov. Prevod na obrázky (200 dpi) pomôže pri problematických skenoch. Oba spôsoby spĺňajú PDF/A-2b.")
             }
 
-            if showAdvanced || customActive {
-                Section {
-                    ForEach(settings.customTSAServers, id: \.self) { server in
-                        HStack {
-                            Image(systemName: "globe").foregroundStyle(.secondary)
-                            Text(server).font(.callout.monospaced()).textSelection(.enabled)
-                            Spacer()
-                            if !showAdvanced, server == settings.selectedTSAURL { AdvancedBadge() }
-                            Button(role: .destructive) {
-                                tsaToDelete = server
-                            } label: {
-                                Image(systemName: "trash")
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Odstrániť TSA server")
-                        }
-                    }
-                    HStack {
-                        TextField("Nový server", text: $newTSAURL, prompt: Text("https://vlastna-tsa.sk/tsp"))
-                        Button("Pridať") { addTSA() }
-                            .disabled(newTSAURL.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                } header: {
-                    AdvancedSectionHeader(title: "Vlastné TSA servery")
-                }
+            SettingsGroup(section: .documentChoices) {
+                LabeledContent("Formát, vizuálna pečiatka a certifikát", value: "Podľa posledného podpisu")
+            } footer: {
+                Text("Meníte ich pri podpisovaní, v paneli vpravo od dokumentu. Chevron7 si ich zapamätá.")
+            }
+
+            SettingsDetails(pane: .signing, isChanged: SettingsAdvancedState.signingIsActive(settings)) {
+                connectionSection
+                customTimestampsSection
             }
         }
         .onChange(of: settingsStore.settings.selectedTSAURL) {
@@ -119,14 +70,74 @@ struct SigningSettingsPane: View {
             tsaTestFailed = false
             isTestingTSA = false
         }
-        .confirmationDialog("Naozaj chcete odstrániť tento TSA server?",
+        .confirmationDialog("Odstrániť túto službu časovej pečiatky?",
                             isPresented: Binding(get: { tsaToDelete != nil },
                                                  set: { if !$0 { tsaToDelete = nil } }),
                             titleVisibility: .visible) {
-            Button("Odstrániť TSA server", role: .destructive) { deleteTSA() }
+            Button("Odstrániť službu", role: .destructive) { deleteTSA() }
             Button("Zrušiť", role: .cancel) { tsaToDelete = nil }
         } message: {
-            Text("Server bude odstránený zo zoznamu vlastných TSA služieb.")
+            Text("Zmizne zo zoznamu vlastných služieb. Ak je vybratá, Chevron7 sa vráti k Sectigo.")
+        }
+    }
+
+    private var connectionSection: some View {
+        SettingsGroup(section: .timestampConnection) {
+            LabeledContent("Adresa") {
+                Text(settingsStore.settings.activeTSA.url)
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            HStack {
+                Button {
+                    testTSAConnection()
+                } label: {
+                    if isTestingTSA {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text("Otestovať spojenie")
+                    }
+                }
+                .disabled(isTestingTSA || settingsStore.settings.selectedTSAURL.isEmpty)
+                Spacer()
+                if let tsaTestStatus {
+                    if tsaTestFailed {
+                        InlineError(message: tsaTestStatus)
+                    } else {
+                        Label(tsaTestStatus, systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    }
+                }
+            }
+        }
+    }
+
+    private var customTimestampsSection: some View {
+        SettingsGroup(section: .customTimestamps) {
+            ForEach(settingsStore.settings.customTSAServers, id: \.self) { server in
+                HStack {
+                    Image(systemName: "globe").foregroundStyle(.secondary)
+                    Text(server).font(.callout.monospaced()).textSelection(.enabled)
+                    Spacer()
+                    Button(role: .destructive) {
+                        tsaToDelete = server
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Odstrániť službu \(server)")
+                }
+            }
+            HStack {
+                TextField("Nová služba", text: $newTSAURL, prompt: Text(verbatim: "https://vlastna-tsa.sk/tsp"))
+                Button("Pridať") { addTSA() }
+                    .disabled(newTSAURL.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        } footer: {
+            Text("Pridanú službu potom vyberte hore v časti Časová pečiatka.")
         }
     }
 
@@ -161,7 +172,7 @@ struct SigningSettingsPane: View {
                 isTestingTSA = false
             }
             guard let url = URL(string: urlString), url.scheme != nil else {
-                finish(failed: true, message: "Neplatná adresa TSA.")
+                finish(failed: true, message: "Neplatná adresa služby.")
                 return
             }
             do {
@@ -171,11 +182,21 @@ struct SigningSettingsPane: View {
                     finish(failed: false,
                            message: "Pečiatka prijatá (\(AttestationClauseGenerator.isoFormatter.string(from: time)))")
                 } else {
-                    finish(failed: false, message: "Token prijatý (\(reply.token.count) B).")
+                    finish(failed: false, message: "Pečiatka prijatá (\(reply.token.count) B).")
                 }
             } catch {
                 finish(failed: true, message: error.localizedDescription)
             }
+        }
+    }
+}
+
+extension PDFAConversionMode {
+    /// Raw values are stored, so only this label may change.
+    var settingsTitle: String {
+        switch self {
+        case .vectorPreserving: "Zachovať text"
+        case .rasterGuaranteed: "Previesť na obrázky"
         }
     }
 }

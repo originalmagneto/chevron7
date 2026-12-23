@@ -8,10 +8,10 @@ import SwiftUI
 struct BrowserFinderSettingsPane: View {
     @Bindable var settingsStore: AppSettingsStore
     @Environment(\.settingsReadDeviceStatus) private var readDeviceStatus
-    let showAdvanced: Bool
     @State private var agentStatus: WebBridgeAgentService.Status = .notRegistered
     @State private var quickAction: QuickActionVisibility = .notInstalled
     @State private var finderMessage: String?
+    @State private var servicesMessage: String?
     @State private var showFinderGuide = false
     @State private var copyMonitor = DuplicateAppCopyMonitor.shared
     @State private var copyMessage: String?
@@ -25,15 +25,16 @@ struct BrowserFinderSettingsPane: View {
     @State private var chromiumMessage: String?
     @State private var showChromeGuide = false
 
+    private var hasOwnFolder: Bool {
+        !settingsStore.settings.webSigningOutputPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var resolvedFolder: String {
         let configured = settingsStore.settings.webSigningOutputPath.trimmingCharacters(in: .whitespacesAndNewlines)
         return configured.isEmpty ? settingsStore.outputDirectory.path : (configured as NSString).expandingTildeInPath
     }
 
     var body: some View {
-        let settings = settingsStore.settings
-        let folderActive = SettingsAdvancedState.webSigningFolderIsActive(settings)
-        let retentionActive = SettingsAdvancedState.webSigningRetentionIsActive(settings)
         SettingsPaneForm(pane: .browserFinder,
                          pills: SettingsStatus.browserFinder(agent: agentStatus, quickAction: quickAction,
                                                              otherCopies: copyMonitor.copies.count,
@@ -43,96 +44,33 @@ struct BrowserFinderSettingsPane: View {
                 otherCopiesSection
             }
 
-            Section {
+            SettingsGroup(section: .safari) {
                 agentStatusRow
                 extensionStatusRow
-                Toggle("Ukladať podpísané dokumenty aj lokálne", isOn: $settingsStore.settings.webSigningSavesLocally)
-            } header: {
-                Label("Safari", systemImage: "safari")
-                    .labelStyle(ChevronSectionLabelStyle())
-            } footer: {
-                Text("Podpis z prehliadača sa vracia stránke. Bez lokálnej kópie po ňom na Macu nezostane súbor, ktorý by sa dal neskôr overiť.")
             }
 
             chromiumSection
 
-            Section {
-                LabeledContent("Quick Action") {
-                    Text(quickActionText).foregroundStyle(.secondary)
-                }
-                HStack {
-                    // Installed but switched off in Finder: the guide is the fix, not a reinstall.
-                    if quickAction == .hiddenInFinder {
-                        Button("Ako aktivovať vo Findere…") { showFinderGuide = true }
-                            .buttonStyle(.glassProminent)
-                    } else {
-                        Button("Ako aktivovať vo Findere…") { showFinderGuide = true }
-                    }
-                    Spacer()
-                    if quickAction == .notInstalled {
-                        Button("Nainštalovať Quick Action") { install() }
-                            .buttonStyle(.glassProminent)
-                    }
-                }
-                if let finderMessage {
-                    Text(finderMessage).font(.callout).foregroundStyle(.secondary)
-                }
-                LabeledContent("Kontajnery .asice otvára") {
-                    HStack {
-                        Text(containerHandler ?? "žiadna aplikácia").foregroundStyle(.secondary)
-                        if !containerIsDefault {
-                            Button("Otvárať v Chevron7") { makeContainerDefault() }
-                        }
-                    }
-                }
-                if let containerMessage {
-                    Text(containerMessage).font(.callout).foregroundStyle(.secondary)
-                }
-            } header: {
-                Label("Finder", systemImage: "folder")
-                    .labelStyle(ChevronSectionLabelStyle())
-            } footer: {
-                Text("Podpíše označené PDF kartou priamo z Findera, bez hlavného okna: malé okno ukáže súbory a vaše nastavenia podpisu a podpíše ich až po vašom potvrdení. Podpisy overíte cez Služby ▸ Overiť podpisy v Chevron7. Medzerník na kontajneri ukáže jeho súbory a podpisy bez overenia.")
-            }
+            portalCopiesSection
+            finderSection
 
-            if showAdvanced || folderActive || retentionActive {
-                Section {
-                    if showAdvanced || folderActive {
-                        HStack {
-                            TextField("Priečinok kópií", text: $settingsStore.settings.webSigningOutputPath,
-                                      prompt: Text("Predvolený priečinok aplikácie"))
-                            Button("Vybrať…") { chooseFolder() }
-                            if !showAdvanced { AdvancedBadge() }
-                        }
-                        .disabled(!settings.webSigningSavesLocally)
-                        LabeledContent("Aktuálne") {
-                            Text(resolvedFolder).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                        }
-                    }
-                    if showAdvanced || retentionActive {
-                        HStack {
-                            Picker("Presunúť kópie do Koša", selection: $settingsStore.settings.webSigningRetentionDays) {
-                                Text("Nikdy").tag(0)
-                                Text("Po 7 dňoch").tag(7)
-                                Text("Po 30 dňoch").tag(30)
-                                Text("Po 90 dňoch").tag(90)
-                            }
-                            if !showAdvanced { AdvancedBadge() }
-                        }
-                        .disabled(!settings.webSigningSavesLocally)
-                    }
-                    if showAdvanced {
+            SettingsDetails(pane: .browserFinder, isChanged: false) {
+                SettingsGroup(section: .macServices) {
+                    HStack {
+                        Text("Rýchla akcia a položky v ponuke Služby")
+                        Spacer()
                         Button("Obnoviť služby macOS") {
-                            finderMessage = FinderQuickActionService.refreshServicesCache()
+                            servicesMessage = FinderQuickActionService.refreshServicesCache()
                                 ? "Registrácia služieb bola odoslaná systému macOS."
                                 : "Registráciu služieb sa nepodarilo obnoviť."
                             quickAction = FinderQuickActionService.currentVisibility()
                         }
                     }
-                } header: {
-                    AdvancedSectionHeader()
+                    if let servicesMessage {
+                        Text(servicesMessage).font(.callout).foregroundStyle(.secondary)
+                    }
                 } footer: {
-                    Text("Kôš sa týka iba kópií podpisov z prehliadača. Dokumenty podpísané v aplikácii zostávajú, kde ste ich uložili.")
+                    Text("Pomôže, keď rýchlu akciu vo Finderi nevidíte.")
                 }
             }
         }
@@ -163,10 +101,76 @@ struct BrowserFinderSettingsPane: View {
         }
     }
 
+    private var portalCopiesSection: some View {
+        SettingsGroup(section: .portalCopies) {
+            Toggle("Uložiť kópiu aj na tento Mac", isOn: $settingsStore.settings.webSigningSavesLocally)
+            if settingsStore.settings.webSigningSavesLocally {
+                LabeledContent {
+                    HStack {
+                        if hasOwnFolder {
+                            Button("Predvolený") { settingsStore.settings.webSigningOutputPath = "" }
+                                .accessibilityLabel("Použiť predvolený priečinok")
+                        }
+                        Button("Vybrať…") { chooseFolder() }
+                    }
+                } label: {
+                    Text(hasOwnFolder ? "Priečinok" : "Predvolený priečinok aplikácie")
+                    Text(resolvedFolder).textSelection(.enabled)
+                }
+                Picker("Presunúť kópie do Koša", selection: $settingsStore.settings.webSigningRetentionDays) {
+                    Text("Nikdy").tag(0)
+                    Text("Po 7 dňoch").tag(7)
+                    Text("Po 30 dňoch").tag(30)
+                    Text("Po 90 dňoch").tag(90)
+                }
+            }
+        } footer: {
+            Text("Podpis z prehliadača sa vracia stránke. Bez lokálnej kópie po ňom na Macu nezostane súbor, ktorý by sa dal neskôr overiť. Kôš sa týka iba týchto kópií, dokumenty podpísané v aplikácii zostávajú, kde ste ich uložili.")
+        }
+    }
+
+    private var finderSection: some View {
+        SettingsGroup(section: .finder) {
+            LabeledContent("Rýchla akcia \(FinderQuickActionService.menuTitle)") {
+                Text(quickActionText).foregroundStyle(quickAction == .visible ? .secondary : Color.orange)
+            }
+            HStack {
+                // Installed but switched off in Finder: the guide is the fix, not a reinstall.
+                if quickAction == .hiddenInFinder {
+                    Button("Ako aktivovať vo Finderi…") { showFinderGuide = true }
+                        .buttonStyle(.glassProminent)
+                } else {
+                    Button("Ako aktivovať vo Finderi…") { showFinderGuide = true }
+                }
+                Spacer()
+                if quickAction == .notInstalled {
+                    Button("Nainštalovať rýchlu akciu") { install() }
+                        .buttonStyle(.glassProminent)
+                }
+            }
+            if let finderMessage {
+                Text(finderMessage).font(.callout).foregroundStyle(.secondary)
+            }
+            LabeledContent("Súbory .asice otvára") {
+                HStack {
+                    Text(containerHandler ?? "žiadna aplikácia").foregroundStyle(.secondary)
+                    if !containerIsDefault {
+                        Button("Otvárať v Chevron7") { makeContainerDefault() }
+                    }
+                }
+            }
+            if let containerMessage {
+                Text(containerMessage).font(.callout).foregroundStyle(.secondary)
+            }
+        } footer: {
+            Text("Podpíše označené PDF kartou priamo z Findera, bez hlavného okna: malé okno ukáže súbory a vaše nastavenia podpisu a podpíše ich až po vašom potvrdení. Podpisy overíte cez Služby ▸ Overiť podpisy v Chevron7. Medzerník na kontajneri ukáže jeho súbory a podpisy bez overenia.")
+        }
+    }
+
     /// The Chrome extension: nothing is written into a browser's folder until the
     /// person clicks Install.
     private var chromiumSection: some View {
-        Section {
+        SettingsGroup(section: .chrome) {
             if ChromiumIntegration.hasHost {
                 switch chromium {
                 case .installed:
@@ -206,9 +210,6 @@ struct BrowserFinderSettingsPane: View {
             if let chromiumMessage {
                 Text(chromiumMessage).font(.callout).foregroundStyle(.secondary)
             }
-        } header: {
-            Label("Chrome a ďalšie prehliadače", systemImage: "globe")
-                .labelStyle(ChevronSectionLabelStyle())
         } footer: {
             Text(ChromiumIntegration.storeURL == nil
                  ? "Prepojenie je malý súbor v priečinku prehliadača, cez ktorý sa rozšírenie spojí s Chevron7. Zapíše sa až po kliknutí a hostiteľa Chevron7 spustí iba podpísaný Chrome, Edge, Brave, Arc alebo Vivaldi. Rozšírenie zatiaľ nie je v Internetovom obchode Chrome: pridáte ho raz sami v režime pre vývojárov."
@@ -229,7 +230,7 @@ struct BrowserFinderSettingsPane: View {
     /// Other copies of the app, each with its own Safari extension that a portal may
     /// pick instead of this one's.
     private var otherCopiesSection: some View {
-        Section {
+        SettingsGroup(section: .otherCopies) {
             ForEach(copyMonitor.copies) { copy in
                 LabeledContent {
                     otherCopyAction(copy)
@@ -241,9 +242,6 @@ struct BrowserFinderSettingsPane: View {
             if let copyMessage {
                 Text(copyMessage).font(.callout).foregroundStyle(.secondary)
             }
-        } header: {
-            Label("Ďalšie kópie Chevron7", systemImage: "square.on.square")
-                .labelStyle(ChevronSectionLabelStyle())
         } footer: {
             Text("Každá kópia pridáva do Safari vlastné rozšírenie Chevron7 a portál môže použiť rozšírenie zo staršej kópie. Podpis potom zlyhá s chybou „-200: Chevron7 nie je dostupný“. Ponechajte iba kópiu, ktorá je spustená teraz (\(DuplicateAppCopies.runningDescription)).")
         }
@@ -273,7 +271,7 @@ struct BrowserFinderSettingsPane: View {
     private var quickActionText: String {
         switch quickAction {
         case .visible: "Zobrazená v kontextovej ponuke"
-        case .hiddenInFinder: "Nainštalovaná, ale vo Findere vypnutá"
+        case .hiddenInFinder: "Nainštalovaná, ale vo Finderi vypnutá"
         case .notInstalled: "Nenainštalovaná"
         }
     }
@@ -299,8 +297,8 @@ struct BrowserFinderSettingsPane: View {
 
     private func install() {
         finderMessage = FinderQuickActionService.installQuickAction()
-            ? "Quick Action bola nainštalovaná do služieb Findera."
-            : "Quick Action sa nepodarilo nainštalovať."
+            ? "Rýchla akcia je nainštalovaná medzi službami Findera."
+            : "Rýchlu akciu sa nepodarilo nainštalovať."
         quickAction = FinderQuickActionService.currentVisibility()
     }
 
@@ -378,7 +376,7 @@ struct BrowserFinderSettingsPane: View {
                 Button("Zaregistrovať") { agentStatus = WebBridgeAgentService.registerNow() }
             }
         case .refusedByMacOS(legacyAgentInstalled: false):
-            InlineError(message: "macOS registráciu prepojenia so Safari zatiaľ odmieta. Ak ste práve odstránili staré prepojenie, reštartujte Mac a o pár minút kliknite na Zaregistrovať. Skontrolujte tiež, či je Chevron7 (the Software s.r.o.) zapnutý v Systémové nastavenia → Všeobecné → Položky pri prihlásení a rozšírenia → Povoliť na pozadí.")
+            InlineError(message: "macOS registráciu prepojenia so Safari zatiaľ odmieta. Ak ste práve odstránili staré prepojenie, reštartujte Mac a o pár minút kliknite na Zaregistrovať. Skontrolujte tiež, či je Chevron7 (Human in the Loop, s. r. o.) zapnutý v Systémové nastavenia → Všeobecné → Položky pri prihlásení a rozšírenia → Povoliť na pozadí.")
             HStack {
                 Button("Otvoriť Položky pri prihlásení…") { WebBridgeAgentService.openLoginItemsSettings() }
                 Button("Zaregistrovať") { agentStatus = WebBridgeAgentService.registerNow() }
@@ -408,19 +406,19 @@ struct FinderGuideSheet: View {
 
     private let steps = [
         "Nainštalujte Chevron7 do priečinka Applications.",
-        "Kliknite na Nainštalovať Quick Action. Chevron7 ju uloží do ~/Library/Services.",
-        "Vo Findere otvorte Quick Actions → Customize… a zaškrtnite \(FinderQuickActionService.menuTitle).",
+        "Kliknite na Nainštalovať rýchlu akciu, ak ju Nastavenia ponúkajú. Chevron7 ju uloží do ~/Library/Services.",
+        "Vo Finderi otvorte Rýchle akcie ▸ Prispôsobiť… a zaškrtnite \(FinderQuickActionService.menuTitle).",
         "Označte jeden alebo viac PDF súborov.",
-        "Kliknite pravým tlačidlom a zvoľte Quick Actions → \(FinderQuickActionService.menuTitle).",
-        "Chevron7 otvorí PDF v časti Podpisovanie. Skontrolujte ich a podpíšte; PIN alebo BOK zadáte iba počas podpisu.",
+        "Kliknite pravým tlačidlom a zvoľte Rýchle akcie ▸ \(FinderQuickActionService.menuTitle).",
+        "Malé okno Chevron7 ukáže súbory. Skontrolujte ich a podpíšte; PIN alebo BOK zadáte iba počas podpisu.",
     ]
 
     var body: some View {
-        SettingsGuide(title: "Aktivácia vo Findere",
+        SettingsGuide(title: "Aktivácia vo Finderi",
                       subtitle: "Ako pridať podpisovanie PDF medzi rýchle akcie.",
                       symbol: "folder", steps: steps, onClose: onClose) {
             Section {
-                Text("Ak položka nie je ani v Customize…, ukončite a znova spustite Chevron7, v Rozšírených kliknite na Obnoviť služby macOS a reštartujte Finder. Workflow prijíma iba PDF súbory, nie ASiC-E kontajnery. PIN sa nikdy neukladá.")
+                Text("Ak položka nie je ani v Prispôsobiť…, ukončite a znova spustite Chevron7, v časti Safari, Chrome a Finder otvorte Podrobnosti, kliknite na Obnoviť služby macOS a reštartujte Finder. Workflow prijíma iba PDF súbory, nie ASiC-E kontajnery. PIN sa nikdy neukladá.")
                     .foregroundStyle(.secondary)
             }
         }

@@ -251,6 +251,7 @@ struct Chevron7App: App {
         Window("Nastavenia", id: SettingsWindow.id) {
             SettingsView(settingsStore: model.settingsStore, waitForLearningWrites: { await model.zakoStore.waitForBankWrites() })
                 .environment(model.ezzkAccountController)
+                .environment(\.checkForUpdates, model.updater.manualCheck)
                 .frame(minWidth: 760, minHeight: 560)
         }
         .defaultSize(width: 900, height: 640)
@@ -561,13 +562,15 @@ private struct OnboardingWindowContent: View {
 /// settings live in a regular `Window` scene.
 struct OpenSettingsButton<Label: View>: View {
     @Environment(\.openWindow) private var openWindow
-    /// The pane to show, or nil for the one Settings remember.
+    /// The pane or section to show, or neither for the pane Settings remember.
     var pane: SettingsPane? = nil
+    var section: SettingsSection? = nil
     @ViewBuilder var label: () -> Label
 
     var body: some View {
         Button {
-            SettingsRoute.shared.requested = pane
+            SettingsRoute.shared.requested = section.map(SettingsTarget.init(section:))
+                ?? pane.map(SettingsTarget.init(pane:))
             AppDelegate.becomeRegularApp()
             openWindow(id: SettingsWindow.id)
         } label: {

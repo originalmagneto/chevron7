@@ -74,7 +74,7 @@ final class DetectorTrainingOverviewTests: XCTestCase {
         XCTAssertEqual(learnOff.readiness, .held)
         XCTAssertNotEqual(learnOff.headline, "Pripravené na trénovanie")
         XCTAssertEqual(learnOff.continueBlockedReason,
-                       "Učenie z kontrol je vypnuté. Zapnite ho v Nastaveniach, AI a učenie.")
+                       "Učenie z kontrol je vypnuté. Zapnite ho v Nastaveniach, časť Zaručená konverzia.")
 
         let offersOff = overview(report(pages: 40, documents: 8, offersEnabled: false), offersEnabled: false)
         XCTAssertEqual(offersOff.readiness, .held)

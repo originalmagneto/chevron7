@@ -7,13 +7,10 @@ import XCTest
 
 @MainActor
 final class QualifiedValidationSettingsTests: XCTestCase {
-    func testGroupIsAdvancedUntilAServiceIsAdded() {
-        let settingsStore = makeSettingsStore()
-        XCTAssertFalse(SettingsAdvancedState.qualifiedValidationIsActive(settingsStore.settings))
-        settingsStore.settings.qualifiedValidationServices.append(
-            QualifiedValidationService(name: "Validácia Disig", provider: "Disig, a.s.",
-                                       portalURL: URL(string: "https://eidas.disig.sk")))
-        XCTAssertTrue(SettingsAdvancedState.qualifiedValidationIsActive(settingsStore.settings))
+    /// The link in a conversion must never lead to a group that is hidden.
+    func testGroupIsNotUnderDetails() {
+        XCTAssertFalse(SettingsSection.clientValidation.isDetail)
+        XCTAssertEqual(SettingsSection.clientValidation.pane, .conversion)
     }
 
     func testFooterNamesTheDecreeAndTheProviders() {

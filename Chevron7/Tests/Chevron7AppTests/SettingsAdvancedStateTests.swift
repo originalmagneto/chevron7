@@ -8,43 +8,64 @@ import Chevron7Kit
 final class SettingsAdvancedStateTests: XCTestCase {
     func testDefaultsAreNotActive() {
         let settings = AppSettings()
-        XCTAssertFalse(SettingsAdvancedState.ezzkModeIsActive(settings))
-        XCTAssertFalse(SettingsAdvancedState.customTSAIsActive(settings))
+        XCTAssertFalse(SettingsAdvancedState.signingIsActive(settings))
+        XCTAssertFalse(SettingsAdvancedState.conversionIsActive(settings))
         XCTAssertFalse(SettingsAdvancedState.avmServerIsActive(settings))
-        XCTAssertFalse(SettingsAdvancedState.agpPortalIsActive(settings))
-        XCTAssertFalse(SettingsAdvancedState.webSigningFolderIsActive(settings))
-        XCTAssertFalse(SettingsAdvancedState.webSigningRetentionIsActive(settings))
-        XCTAssertFalse(SettingsAdvancedState.aiProviderIsActive(settings))
     }
 
-    func testOnlyTheTestModeIsAdvanced() {
-        XCTAssertTrue(SettingsAdvancedState.ezzkModeIsActive(AppSettings(ezzkMode: .test)))
-        XCTAssertFalse(SettingsAdvancedState.ezzkModeIsActive(AppSettings(ezzkMode: .production)))
+    func testOnlyTheTestEnvironmentOpensDetails() {
+        XCTAssertTrue(SettingsAdvancedState.conversionIsActive(AppSettings(ezzkMode: .test)))
+        XCTAssertFalse(SettingsAdvancedState.conversionIsActive(AppSettings(ezzkMode: .production)))
+    }
+
+    func testRecordFirstPreviewCountsOnlyBeforeItsDate() {
+        var settings = AppSettings()
+        settings.zakoRecordFirstPreview = true
+        let date = ZakoRegime.recordFirstFrom
+        XCTAssertTrue(SettingsAdvancedState.conversionIsActive(settings, now: date.addingTimeInterval(-1)))
+        XCTAssertFalse(SettingsAdvancedState.conversionIsActive(settings, now: date))
     }
 
     func testSelectedCustomTSAIsActive() {
         let url = "https://tsa.example.sk/tsp"
-        XCTAssertTrue(SettingsAdvancedState.customTSAIsActive(
+        XCTAssertTrue(SettingsAdvancedState.signingIsActive(
             AppSettings(customTSAServers: [url], selectedTSAURL: url)))
-        XCTAssertFalse(SettingsAdvancedState.customTSAIsActive(
-            AppSettings(customTSAServers: [url])))
+        XCTAssertFalse(SettingsAdvancedState.signingIsActive(AppSettings(customTSAServers: [url])))
     }
 
-    func testChangedServersAreActive() {
+    func testChangedServerIsActive() {
         XCTAssertTrue(SettingsAdvancedState.avmServerIsActive(AppSettings(avmBaseURL: "https://avm.example.sk/api/v1")))
-        XCTAssertTrue(SettingsAdvancedState.agpPortalIsActive(AppSettings(agpBaseURL: "https://agp.example.sk")))
-    }
-
-    func testWebSigningCustomisationsAreActive() {
-        XCTAssertTrue(SettingsAdvancedState.webSigningFolderIsActive(AppSettings(webSigningOutputPath: "~/Podpisy")))
-        XCTAssertFalse(SettingsAdvancedState.webSigningFolderIsActive(AppSettings(webSigningOutputPath: "  ")))
-        XCTAssertTrue(SettingsAdvancedState.webSigningRetentionIsActive(AppSettings(webSigningRetentionDays: 30)))
     }
 
     func testExternalAIProvidersAreActive() {
         for mode in [AppSettings.AIMode.omlxLocal, .ollamaLocal, .customAPIKey] {
-            XCTAssertTrue(SettingsAdvancedState.aiProviderIsActive(AppSettings(aiMode: mode)), "\(mode)")
+            XCTAssertTrue(SettingsAdvancedState.conversionIsActive(AppSettings(aiMode: mode)), "\(mode)")
         }
-        XCTAssertFalse(SettingsAdvancedState.aiProviderIsActive(AppSettings(aiMode: .disabled)))
+        XCTAssertFalse(SettingsAdvancedState.conversionIsActive(AppSettings(aiMode: .disabled)))
+    }
+
+    func testStoredDisabledModelReadsAsNoneAndIsOfferedOnce() {
+        XCTAssertEqual(AppSettings.AIMode.disabled.choice, .builtInOnDevice)
+        XCTAssertEqual(AppSettings.AIMode.disabled.modelName, AppSettings.AIMode.builtInOnDevice.modelName)
+        XCTAssertEqual(AppSettings.AIMode.choices.map(\.modelName),
+                       ["Žiadny, len tento Mac", "oMLX", "Ollama", "Vlastné API"])
+    }
+
+    func testAccountTakesOnlyMissingValuesFromTheActiveProfile() {
+        let profile = AdvocateProfile(fullName: "Mgr. Ján Testovací", ico: "00000001", officeName: "Skúšobná kancelária")
+        var settings = AppSettings(profiles: [profile], activeProfileID: profile.id)
+        var filled = EZZKConnection.fillingAccount(settings)
+        XCTAssertEqual(filled?.ezzkPersonName, "Skúšobná kancelária")
+        XCTAssertEqual(filled?.ezzkICO, "00000001")
+
+        settings.ezzkPersonName = "Iná osoba"
+        filled = EZZKConnection.fillingAccount(settings)
+        XCTAssertEqual(filled?.ezzkPersonName, "Iná osoba")
+        XCTAssertEqual(filled?.ezzkICO, "00000001")
+
+        settings.ezzkICO = "00000002"
+        XCTAssertNil(EZZKConnection.fillingAccount(settings))
+        XCTAssertNil(EZZKConnection.fillingAccount(AppSettings()))
+        XCTAssertNil(EZZKConnection.fillingAccount(AppSettings(profiles: [AdvocateProfile()])))
     }
 }

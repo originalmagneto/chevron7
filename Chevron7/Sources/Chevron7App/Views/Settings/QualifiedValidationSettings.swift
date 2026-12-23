@@ -9,13 +9,15 @@ import Chevron7Kit
 /// imported at verification, so no credentials are stored.
 struct QualifiedValidationSection: View {
     @Bindable var settingsStore: AppSettingsStore
-    let showsBadge: Bool
     @State private var isAdding = false
 
     static let footer = "Pri zaručenej konverzii elektronického dokumentu v ostrej evidencii treba podpisy klienta overiť kvalifikovanou službou validácie (§ 3 ods. 4 vyhlášky č. 70/2021 Z. z.). Službu si zmluvne zabezpečte u poskytovateľa (napríklad Disig, Ardaco alebo NFQES) a jej výsledok potom pripojíte pri overení."
 
     var body: some View {
-        Section {
+        SettingsGroup(section: .clientValidation) {
+            if settingsStore.settings.qualifiedValidationServices.isEmpty {
+                Text("Zatiaľ žiadna služba").foregroundStyle(.secondary)
+            }
             ForEach(settingsStore.settings.qualifiedValidationServices) { service in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -36,11 +38,6 @@ struct QualifiedValidationSection: View {
                 }
             }
             Button("Pridať službu…") { isAdding = true }
-        } header: {
-            HStack {
-                AdvancedSectionHeader(title: "Kvalifikovaná služba validácie")
-                if showsBadge { AdvancedBadge() }
-            }
         } footer: {
             Text(Self.footer)
         }

@@ -42,7 +42,7 @@ enum SafariExtensionState {
     /// The SDK declares the completion handler `NS_SWIFT_UI_ACTOR`, so a Swift closure
     /// passed to `getStateOfSafariExtension` checks that it runs on the main actor,
     /// while SafariServices calls it on its XPC queue: 1.17.0 trapped there every time
-    /// Settings opened Prehliadač a Finder (2026-10-23). The selector is sent through
+    /// Settings opened Safari, Chrome a Finder (2026-10-23). The selector is sent through
     /// the runtime with a plain block instead, which carries no isolation.
     private static func requestState(_ done: @escaping @Sendable (Bool?) -> Void) {
         let selector = NSSelectorFromString("getStateOfSafariExtensionWithIdentifier:completionHandler:")

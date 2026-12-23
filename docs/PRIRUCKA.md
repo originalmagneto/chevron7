@@ -109,7 +109,7 @@ Bez čítačky podpíšete dokument občianskym preukazom s NFC a iPhonom. Tlač
 
 **Autogram v mobile.** Mac dokument zašifruje kľúčom, ktorý pozná len on, nahrá ho na server autogram.slovensko.digital, zobrazí QR kód a čaká. Po naskenovaní kódu aplikáciou [Autogram v mobile](https://sluzby.slovensko.digital/autogram-v-mobile/) telefón dokument podpíše a Mac si podpísaný súbor stiahne, overí a uloží rovnako ako pri karte. Server dokument dešifruje len v pamäti pri podpise a zmaže ho do 24 hodín. Netreba registráciu.
 
-**eIDENTITA (štátna aplikácia).** Ide cez portál Autogram: dokument sa nahrá do vášho balíka na portáli, QR kód naskenujete aplikáciou eIDENTITA a podpísaný dokument sa stiahne späť. Dokument ostáva v histórii portálu. Treba to raz nastaviť v **Nastavenia ▸ Mobil a eIdentita ▸ Nastaviť eIdentitu…**: prihlásite sa na portál (predvolený je testovací portál, na ktorom Slovensko.Digital dnes sprístupňuje API), požiadate o zapnutie API prístupu pre vašu organizáciu, vložíte verejný kľúč z Chevron7 na portál a prepíšete ID organizácie do Chevron7. Súkromný kľúč ostáva iba v Keychaine.
+**eIDENTITA (štátna aplikácia).** Ide cez portál Autogram: dokument sa nahrá do vášho balíka na portáli, QR kód naskenujete aplikáciou eIDENTITA a podpísaný dokument sa stiahne späť. Dokument ostáva v histórii portálu. Treba to raz nastaviť v **Nastavenia ▸ iPhone a mobil ▸ Nastaviť eIdentitu…**: prihlásite sa na portál (predvolený je testovací portál, na ktorom Slovensko.Digital dnes sprístupňuje API), požiadate o zapnutie API prístupu pre vašu organizáciu, vložíte verejný kľúč z Chevron7 na portál a prepíšete ID organizácie do Chevron7. Súkromný kľúč ostáva iba v Keychaine.
 
 <p align="center">
   <img src="diagrams/mobile-signing.svg" alt="Sekvencia podpisu mobilom cez Autogram v mobile" width="100%">
@@ -124,11 +124,11 @@ Bez čítačky podpíšete dokument občianskym preukazom s NFC a iPhonom. Tlač
 
 ### Rýchla akcia vo Finderi
 
-Označte vo Finderi jedno alebo viac PDF, prípadne priečinok, a v kontextovej ponuke zvoľte **Rýchle akcie ▸ Podpísať v Chevron7**. Hlavné okno sa neotvorí. Nad Finderom sa ukáže malé okno so zoznamom súborov, formátom, časovou pečiatkou, PDF/A a certifikátom z karty v čítačke; platia voľby, ktoré ste naposledy použili v Chevron7. Pri každom PDF vidíte, ako sa bude volať podpísaný súbor. Vznikne vedľa pôvodného s príponou `_podpisane` a nič sa neprepíše. Podpis spustíte až tlačidlom **Podpísať**. Kartu s PIN-om (napríklad I.CA) najprv overíte tlačidlom **Pokračovať**, okno potom ukáže certifikát z karty a podpis ešte raz potvrdíte. PIN sa použije iba na tento podpis a neukladá sa. Pri eID zadáte BOK v okne eID klienta, nie v Chevron7. Finder medzitým nečaká a po zatvorení okna dostane klávesnicu späť. Rýchlu akciu spúšťajte z kontextovej ponuky. Po spustení tlačidlom **⋯** v paneli ukážky ostane Finder zaseknutý, kým doň neklikniete. Robí to pri každej rýchlej akcii, nielen pri Chevron7. Pri každom PDF okno ukazuje jeho stav: pripravené, čaká, podpisuje sa, podpísané alebo zlyhalo, a pri viacerých dokumentoch aj celkový priebeh. **Zastaviť po tomto dokumente** nechá rozpracovaný dokument dopodpísať a uložiť a ďalšie nezačne. Jeden podpísaný dokument ohlási notifikácia, kliknutím naň ho ukáže Finder a okno sa zavrie samo. Pri viacerých dokumentoch, po zastavení alebo pri chybe okno ostane otvorené so zhrnutím: koľko sa podpísalo, čo zlyhalo a prečo, a **Ukázať vo Finderi** ukáže podpísané súbory. Z Findera sa podpisuje iba PDF, kartou a bez vizuálnej pečiatky. Už podpísané PDF dostane ďalší podpis a pôvodné podpisy ostanú. Kontajnery, iné súbory, podpis mobilom alebo umiestnenie pečiatky riešite cez **Otvoriť v Chevron7** v tom istom okne. Naraz podpíšete najviac 100 súborov. Podpisy v PDF alebo kontajneri ASiC-E overíte cez **Služby ▸ Overiť podpisy v Chevron7** v tej istej ponuke. Ak rýchlu akciu vo Finderi nevidíte, **Nastavenia ▸ Prehliadač a Finder** ukážu, či ju Finder zobrazuje, a cez **Ako aktivovať vo Findere…** vás prevedú zapnutím.
+Označte vo Finderi jedno alebo viac PDF, prípadne priečinok, a v kontextovej ponuke zvoľte **Rýchle akcie ▸ Podpísať v Chevron7**. Hlavné okno sa neotvorí. Nad Finderom sa ukáže malé okno so zoznamom súborov, formátom, časovou pečiatkou, PDF/A a certifikátom z karty v čítačke; platia voľby, ktoré ste naposledy použili v Chevron7. Pri každom PDF vidíte, ako sa bude volať podpísaný súbor. Vznikne vedľa pôvodného s príponou `_podpisane` a nič sa neprepíše. Podpis spustíte až tlačidlom **Podpísať**. Kartu s PIN-om (napríklad I.CA) najprv overíte tlačidlom **Pokračovať**, okno potom ukáže certifikát z karty a podpis ešte raz potvrdíte. PIN sa použije iba na tento podpis a neukladá sa. Pri eID zadáte BOK v okne eID klienta, nie v Chevron7. Finder medzitým nečaká a po zatvorení okna dostane klávesnicu späť. Rýchlu akciu spúšťajte z kontextovej ponuky. Po spustení tlačidlom **⋯** v paneli ukážky ostane Finder zaseknutý, kým doň neklikniete. Robí to pri každej rýchlej akcii, nielen pri Chevron7. Pri každom PDF okno ukazuje jeho stav: pripravené, čaká, podpisuje sa, podpísané alebo zlyhalo, a pri viacerých dokumentoch aj celkový priebeh. **Zastaviť po tomto dokumente** nechá rozpracovaný dokument dopodpísať a uložiť a ďalšie nezačne. Jeden podpísaný dokument ohlási notifikácia, kliknutím naň ho ukáže Finder a okno sa zavrie samo. Pri viacerých dokumentoch, po zastavení alebo pri chybe okno ostane otvorené so zhrnutím: koľko sa podpísalo, čo zlyhalo a prečo, a **Ukázať vo Finderi** ukáže podpísané súbory. Z Findera sa podpisuje iba PDF, kartou a bez vizuálnej pečiatky. Už podpísané PDF dostane ďalší podpis a pôvodné podpisy ostanú. Kontajnery, iné súbory, podpis mobilom alebo umiestnenie pečiatky riešite cez **Otvoriť v Chevron7** v tom istom okne. Naraz podpíšete najviac 100 súborov. Podpisy v PDF alebo kontajneri ASiC-E overíte cez **Služby ▸ Overiť podpisy v Chevron7** v tej istej ponuke. Ak rýchlu akciu vo Finderi nevidíte, **Nastavenia ▸ Safari, Chrome a Finder** ukážu, či ju Finder zobrazuje, a cez **Ako aktivovať vo Finderi…** vás prevedú zapnutím.
 
 ### Náhľad kontajnera medzerníkom
 
-Označte vo Finderi kontajner .asice a stlačte medzerník. Prvá strana náhľadu je prehľad: druh kontajnera a formát podpisu (XAdES alebo CAdES), pri každom podpise karta s menom z certifikátu, označením mandátneho certifikátu, úrovňou (napríklad XAdES BASELINE T), časom, ktorý podpis uvádza, časovou pečiatkou s jej časom a vydavateľom, vydavateľom certifikátu a súbormi, ktoré podpis pokrýva. Pod kartami je zoznam súborov s veľkosťou a počtom strán; podpisy PAdES vnútri vložených PDF sa ukážu ako samostatné karty. Za prehľadom nasledujú strany vložených PDF. Náhľad podpisy neoveruje: certifikáty, pečiatky ani zmeny nekontroluje a hovorí to sivá poznámka **Neoverené**. Overenie získate otvorením kontajnera v Chevron7. Pre samostatné PDF ukazuje Finder vlastný náhľad systému macOS. Tlačidlo vpravo hore v náhľade otvára kontajner v aplikácii, ktorú má Mac pre súbory .asice nastavenú ako predvolenú. Ak to nie je Chevron7, ponúkne vám to zmeniť [sprievodca pri prvom spustení](#prvé-spustenie). Inak sa aplikácia po inštalácii a po každej aktualizácii raz opýta, či ich má otvárať ona. Zmeniť to môžete aj v **Nastavenia ▸ Prehliadač a Finder**.
+Označte vo Finderi kontajner .asice a stlačte medzerník. Prvá strana náhľadu je prehľad: druh kontajnera a formát podpisu (XAdES alebo CAdES), pri každom podpise karta s menom z certifikátu, označením mandátneho certifikátu, úrovňou (napríklad XAdES BASELINE T), časom, ktorý podpis uvádza, časovou pečiatkou s jej časom a vydavateľom, vydavateľom certifikátu a súbormi, ktoré podpis pokrýva. Pod kartami je zoznam súborov s veľkosťou a počtom strán; podpisy PAdES vnútri vložených PDF sa ukážu ako samostatné karty. Za prehľadom nasledujú strany vložených PDF. Náhľad podpisy neoveruje: certifikáty, pečiatky ani zmeny nekontroluje a hovorí to sivá poznámka **Neoverené**. Overenie získate otvorením kontajnera v Chevron7. Pre samostatné PDF ukazuje Finder vlastný náhľad systému macOS. Tlačidlo vpravo hore v náhľade otvára kontajner v aplikácii, ktorú má Mac pre súbory .asice nastavenú ako predvolenú. Ak to nie je Chevron7, ponúkne vám to zmeniť [sprievodca pri prvom spustení](#prvé-spustenie). Inak sa aplikácia po inštalácii a po každej aktualizácii raz opýta, či ich má otvárať ona. Zmeniť to môžete aj v **Nastavenia ▸ Safari, Chrome a Finder**.
 
 ## Podpisovanie na štátnych weboch
 
@@ -143,19 +143,19 @@ Rozšírenie Chevron7 pre Safari podpisuje priamo na slovensko.sk (schránka aj 
 | Formuláre a prílohy | Chevron7 podpíše aj formulár, ktorý portál pripraví ako hotový kontajner. Keď portál pridá k jednému podpisu viac dokumentov (formulár a PDF prílohy), podpíšu sa jedným podpisom v jednom kontajneri ASiC-E a okno pri každom ukáže **Náhľad**. Viac dokumentov naraz sa podpíše, len keď je medzi nimi PDF, a len kartou. |
 | Formát | Určuje ho portál, nie nastavenia. PDF, ktoré nove.slovensko.sk pýta v obálke ASiC-E, sa podpíše ako kontajner s pôvodným PDF vnútri, kartou aj mobilom. |
 | Časová pečiatka | Portály pýtajú podpis bez pečiatky a aplikácia im pošle presne to. Na slovensko.sk sa prepínač pečiatky neponúka vôbec, lebo nove.slovensko.sk podpis s nevyžiadanou pečiatkou odmietne. Na ostatných weboch pri každej požiadavke začína vypnutý. |
-| Ukladanie | Podpis z prehliadača sa vracia stránke. Kópiu si aplikácia predvolene odkladá do vlastného priečinka; v **Nastavenia ▸ Prehliadač a Finder** sa dá priečinok zmeniť, ukladanie vypnúť alebo kópie presúvať do Koša po 7, 30 alebo 90 dňoch. |
+| Ukladanie | Podpis z prehliadača sa vracia stránke. Kópiu si aplikácia predvolene odkladá do vlastného priečinka; v **Nastavenia ▸ Safari, Chrome a Finder ▸ Kópie dokumentov z portálov** sa dá priečinok zmeniť, ukladanie vypnúť alebo kópie presúvať do Koša po 7, 30 alebo 90 dňoch. |
 | Návrat k pôvodnému | Prepínač v rozšírení vráti konkrétnu stránku jej pôvodnému podpisovaču (napríklad D.Bridge 2) bez vypínania celého rozšírenia. |
 
 ### Chrome, Edge, Brave, Arc a Vivaldi
 
 Rovnaké podpisovanie funguje aj v prehliadačoch postavených na Chromiu. Rozšírenie je v Internetovom obchode Chrome:
 
-1. V **Nastavenia ▸ Prehliadač a Finder** v časti **Chrome a ďalšie prehliadače** kliknite na **Pridať do Chrome**. Chevron7 nainštaluje prepojenie a otvorí stránku rozšírenia v obchode.
+1. V **Nastavenia ▸ Safari, Chrome a Finder** v časti **Chrome a ďalšie prehliadače** kliknite na **Pridať do Chrome**. Chevron7 nainštaluje prepojenie a otvorí stránku rozšírenia v obchode.
 2. V obchode kliknite na **Pridať do prehliadača Chrome**. Režim pre vývojárov netreba a rozšírenie sa aktualizuje samo. Edge, Brave, Arc a Vivaldi pridávajú rozšírenia z obchodu Chrome rovnako, Edge sa najprv opýta, či to povoliť.
 
 Rozšírenie je pribalené aj v aplikácii, ak ho chcete pridať ručne cez **Pridať ručne…**:
 
-1. V **Nastavenia ▸ Prehliadač a Finder** v časti **Chrome a ďalšie prehliadače** kliknite na **Nainštalovať prepojenie**. Chevron7 zapíše malý súbor do priečinka každého nájdeného prehliadača, cez ktorý sa rozšírenie spojí s aplikáciou. Bez kliknutia nezapíše nič a **Odstrániť prepojenie** ho kedykoľvek zmaže.
+1. V **Nastavenia ▸ Safari, Chrome a Finder** v časti **Chrome a ďalšie prehliadače** kliknite na **Nainštalovať prepojenie**. Chevron7 zapíše malý súbor do priečinka každého nájdeného prehliadača, cez ktorý sa rozšírenie spojí s aplikáciou. Bez kliknutia nezapíše nič a **Odstrániť prepojenie** ho kedykoľvek zmaže.
 2. V prehliadači otvorte `chrome://extensions` a zapnite **Režim pre vývojárov**.
 3. V Chevron7 kliknite na **Ako pridať rozšírenie…** a potom na **Ukázať vo Finderi**. Priečinok **ChromeExtension** pretiahnite na stránku rozšírení. Alebo kliknite v prehliadači na **Načítať rozbalené**, stlačte ⌘⇧G a vložte cestu, ktorú skopíruje **Kopírovať cestu**.
 
@@ -170,7 +170,7 @@ Rozšírenie je pribalené aj v aplikácii, ak ho chcete pridať ručne cez **Pr
 ### Keď podpisovanie zo Safari nejde
 
 1. Skontrolujte, že rozšírenie **Chevron7** je zapnuté v **Safari ▸ Nastavenia ▸ Rozšírenia**.
-2. Otvorte **Nastavenia ▸ Prehliadač a Finder** v Chevron7. Ukážu stav prepojenia so Safari a ponúknu, čo treba: **Zaregistrovať**, otvorenie **Položiek pri prihlásení** v nastaveniach macOS, alebo na Macoch so starou inštaláciou **Odstrániť staré prepojenie** (potom reštartujte Mac a o pár minút kliknite na **Zaregistrovať**).
+2. Otvorte **Nastavenia ▸ Safari, Chrome a Finder** v Chevron7. Ukážu stav prepojenia so Safari a ponúknu, čo treba: **Zaregistrovať**, otvorenie **Položiek pri prihlásení** v nastaveniach macOS, alebo na Macoch so starou inštaláciou **Odstrániť staré prepojenie** (potom reštartujte Mac a o pár minút kliknite na **Zaregistrovať**).
 3. Ukončite Safari (⌘Q) a otvorte ho znova. Safari si drží starú verziu rozšírenia až do ukončenia.
 
 ## Zaručená konverzia
@@ -199,13 +199,13 @@ Sekcia bezpečnostných prvkov v zázname o konverzii používa overenú štrukt
 ### Doložka a autorizácia
 
 - **Druh dokumentu navrhne text.** Zmluva, plná moc, rozsudok, osvedčenie alebo rozhodnutie sa odvodí z textu prvej strany; návrh sa ukáže ako tlačidlo **Použiť** a do doložky sa nikdy nezapíše sám. Každé pole má nápovedu.
-- **Údaje advokáta** sa vyplnia z profilu (**Nastavenia ▸ Profil advokáta**) a po podpise sa do profilu uložia.
+- **Údaje advokáta** sa vyplnia z profilu (**Nastavenia ▸ Zaručená konverzia ▸ Kto konverziu vykonáva**) a po podpise sa do profilu uložia.
 - **Autorizácia sa drží, nie kliká.** **Autorizovať konverziu** vyžaduje približne sekundové podržanie, lebo autorizácia spotrebuje evidenčné číslo. Klávesnica a VoiceOver potvrdzujú priamo.
 - **Len s mandátnym certifikátom.** Bez karty aplikácia vyzve na jej vloženie; karta bez mandátneho certifikátu sa odmietne. PIN si aplikácia pamätá len počas behu a zabudne ho, keď kartu vyberiete.
 
 ### EZZK
 
-Chevron7 komunikuje s EZZK s prihlasovacím menom a heslom, ktoré advokát dostal pri registrácii. V **Nastavenia ▸ EZZK** ich zadáte a kliknete na **Pripojiť k EZZK**: aplikácia sa po potvrdení prepne na ostrú evidenciu a prihlási sa; ak prihlásenie zlyhá, vráti predchádzajúci režim. Heslo sa uloží do Keychainu až vtedy, keď ho EZZK prijme, a prihlasovací token existuje len v pamäti aplikácie. V Rozšírených nastaveniach sa dá zvoliť režim: **Skúšobný režim (lokálne)** (bez EZZK, čísla tvaru `DEMO-rrmmdd-n`), **Testovacia evidencia** alebo **Ostrá evidencia**.
+Chevron7 komunikuje s EZZK s prihlasovacím menom a heslom, ktoré advokát dostal pri registrácii. V **Nastavenia ▸ Zaručená konverzia ▸ Účet EZZK** ich zadáte a kliknete na **Pripojiť k EZZK**: aplikácia sa po potvrdení prepne na ostrú evidenciu a prihlási sa; ak prihlásenie zlyhá, vráti predchádzajúci režim. Heslo sa uloží do Keychainu až vtedy, keď ho EZZK prijme, a prihlasovací token existuje len v pamäti aplikácie. Prázdny názov osoby a IČO doplní tlačidlo **Prevziať z profilu**. V riadku **Podrobnosti** na konci tej istej stránky sa dá zvoliť prostredie: **Skúšobný režim (lokálne)** (bez EZZK, čísla tvaru `DEMO-rrmmdd-n`), **Testovacia evidencia** alebo **Ostrá evidencia**.
 
 - **Evidenčné číslo** pridelí EZZK samo pri autorizácii, tesne pred podpisom. Číslo z iného dňa alebo z iného režimu aplikácia odmietne ešte pred podpisom, lebo EZZK nepoužité čísla o polnoci spotrebuje. Pridelené a nepoužité čísla sa v ten deň použijú znova.
 - **Ochrana pred stratou čísla:** mimo skúšobného režimu aplikácia nepridelí číslo ani neautorizuje s ukážkovým podpisom bez karty.
@@ -219,7 +219,7 @@ Technické podrobnosti: [EZZK-INTEGRATION.md](../Chevron7/docs/EZZK-INTEGRATION.
 
 ## Detekcia bezpečnostných prvkov a učenie
 
-Vstavaná detekcia beží na Macu a skladá sa z troch vrstiev. Listina ani jej časť neodchádza na server; externé modely sa použijú, len ak ich výslovne zapnete v **Nastavenia ▸ AI a učenie**. Ak zvolený model beží mimo tohto Macu, Chevron7 sa pri každom dokumente pred analýzou spýta, či môže strany odoslať, a pomenuje server. Bez súhlasu prebehne detekcia len v Macu.
+Vstavaná detekcia beží na Macu a skladá sa z troch vrstiev. Listina ani jej časť neodchádza na server; externé modely sa použijú, len ak ich výslovne zapnete v **Nastavenia ▸ Zaručená konverzia ▸ Podrobnosti ▸ Iný model na hľadanie prvkov**. Ak zvolený model beží mimo tohto Macu, Chevron7 sa pri každom dokumente pred analýzou spýta, či môže strany odoslať, a pomenuje server. Bez súhlasu prebehne detekcia len v Macu.
 
 <p align="center">
   <img src="diagrams/ai-vision.svg" alt="AI Vision: strana, kandidáti, klasifikácia, kontrola a učenie" width="100%">
@@ -247,7 +247,7 @@ Každý nález, ktorý potvrdíte alebo odmietnete, sa uloží ako **príklad**:
 | Prvok tam je, ale rámec sedí nepresne alebo má zlý druh | Rámec **posuňte alebo zmeňte druh a potvrďte**. Odmietnutím by sa skutočná pečiatka naučila ako „nie prvok“. |
 | Sami ste nakreslili rámec omylom | **Zmazať**. Nič sa neuloží. |
 
-Príklady sú uložené len na Macu (pozri [Kde sú vaše súbory](#kde-sú-vaše-súbory)). V **Nastavenia ▸ AI a učenie** sa dá učenie vypnúť, dataset vymazať alebo exportovať pre Create ML (exportujú sa len úplne skontrolované strany).
+Príklady sú uložené len na Macu (pozri [Kde sú vaše súbory](#kde-sú-vaše-súbory)). V **Nastavenia ▸ Zaručená konverzia** sa dá učenie vypnúť a cez **Učenie a vlastný detektor…** príklady vymazať alebo exportovať pre Create ML (exportujú sa len úplne skontrolované strany).
 
 ### Vlastný detektor
 
@@ -257,7 +257,7 @@ Príklady sú uložené len na Macu (pozri [Kde sú vaše súbory](#kde-sú-vaš
 
 Príklady vedia premenovať návrhy, ale nové rámce nenavrhnú. Keď skontrolujete dosť strán (40 strán z 8 dokumentov, 15 príkladov na druh), aplikácia ponúkne natrénovanie vlastného detektora, ktorý sa učí, kde prvky na vašich dokumentoch bývajú. Jeho návrhy prechádzajú rovnakou klasifikáciou aj vašou kontrolou.
 
-1. Ponuka sa objaví po konverzii, alebo ju otvoríte v **Nastavenia ▸ AI a učenie ▸ Otvoriť trénovanie…**.
+1. Ponuka sa objaví po konverzii, alebo ju otvoríte v **Nastavenia ▸ Zaručená konverzia ▸ Učenie a vlastný detektor… ▸ Otvoriť trénovanie…**.
 2. Pozrite správu: koľko strán a dokumentov máte a ktorým druhom chýbajú príklady.
 3. Spustite trénovanie (prvý raz približne 8 až 15 minút). Beží na pozadí a zrušením sa nič nestratí.
 4. Nový detektor sa ponúkne, len keď na dokumentoch, ktoré nevidel, nájde aspoň o 5 % prvkov viac a nechybuje pritom častejšie. Aktivujete ho tlačidlom **Používať nový detektor**; predchádzajúci ostáva na jedno vrátenie.

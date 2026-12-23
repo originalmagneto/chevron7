@@ -26,12 +26,9 @@ struct DocumentFolderSettings: View {
     @AppStorage("phoneOutput.folder") private var bookmark = Data()
 
     var body: some View {
-        Section {
+        SettingsGroup(section: .sharedDocuments) {
             DocumentFolderName()
             DocumentFolderButtons()
-        } header: {
-            Label("Dokumenty na Macu a iPhone", systemImage: "iphone")
-                .labelStyle(ChevronSectionLabelStyle())
         } footer: {
             Text("Najprv zapnite Dokumenty v Chevron7 na iPhone, potom tu pripojte ten istý priečinok. Na oboch zariadeniach použite rovnaký Apple účet. Odpojením sa súbory neodstránia." + (PhoneSync.isAvailable ? " Synchronizáciu grafických podpisov zapnete v okne Moje podpisy." : ""))
         }

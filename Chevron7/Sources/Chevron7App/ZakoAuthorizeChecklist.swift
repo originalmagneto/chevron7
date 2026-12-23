@@ -324,7 +324,7 @@ extension ZakoSessionStore {
         guard settingsStore.ezzkAccountController.mode != .demo else { return [] }
         return [ZakoChecklistItem(met: ezzkSignInRefusal == nil, title: "Prihlásenie do EZZK",
                                   symbol: "person.badge.shield.checkmark",
-                                  hint: "Prihláste sa v Nastaveniach, časť EZZK.", blocksBeforeCard: true)]
+                                  hint: "Prihláste sa v Nastaveniach, časť Zaručená konverzia, Účet EZZK.", blocksBeforeCard: true)]
     }
 
     private var inputSignatureChecklistItem: ZakoChecklistItem {

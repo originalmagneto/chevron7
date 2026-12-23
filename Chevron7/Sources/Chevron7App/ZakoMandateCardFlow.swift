@@ -116,7 +116,7 @@ extension ZakoSessionStore {
         await advanceCardFlow()
     }
 
-    nonisolated static let ezzkSignedOutMessage = "Prihláste sa do EZZK v Nastaveniach (EZZK)."
+    nonisolated static let ezzkSignedOutMessage = "Prihláste sa do EZZK v Nastaveniach, časť Zaručená konverzia."
 
     /// Outside Demo the number comes from EZZK, which needs the login saved in Settings. Said
     /// before the card and its PIN, so a signed-out account never costs a typed PIN.
