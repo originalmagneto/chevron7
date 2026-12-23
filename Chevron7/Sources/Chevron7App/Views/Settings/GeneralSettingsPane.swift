@@ -34,6 +34,7 @@ struct GeneralSettingsPane: View {
             } footer: {
                 Text("Po novej inštalácii sa sprievodca otvorí automaticky. Každé rozšírenie zapnete sami.")
             }
+            DocumentFolderSettings()
         }
     }
 }

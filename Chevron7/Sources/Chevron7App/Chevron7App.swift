@@ -201,6 +201,9 @@ extension FocusedValues {
         get { self[Chevron7CommandActionsKey.self] }
         set { self[Chevron7CommandActionsKey.self] = newValue }
     }
+
+    /// Opens the sheet in the window in front. Nil when its document cannot go to a client.
+    @Entry var requestClientSignature: (() -> Void)?
 }
 
 @main
@@ -211,6 +214,7 @@ struct Chevron7App: App {
     var body: some Scene {
         WindowGroup {
             RootView(model: model)
+                .modifier(MacInkSyncService())
                 .environment(model.ezzkAccountController)
                 // Not .frame(minWidth:): it lowered the split view's own minimum and let
                 // the window shrink until the columns could not fit (see MinimumSizeFloor).
@@ -230,6 +234,17 @@ struct Chevron7App: App {
         .commands {
             Chevron7Commands(updater: model.updater)
         }
+
+        Window("Moje podpisy", id: MacInkLibraryView.windowID) {
+            MacInkLibraryView()
+                .modifier(MacInkSyncService())
+        }
+        .defaultSize(width: 640, height: 500)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])
+        // SwiftUI would list this window in the Window menu even while the feature is hidden.
+        .commandsRemoved()
 
         // A regular window instead of the Settings scene: the Settings scene sizes
         // its window from the hosting view's preferred size and cannot be resized.
@@ -270,6 +285,7 @@ struct Chevron7App: App {
 
 private struct Chevron7Commands: Commands {
     @FocusedValue(\.chevron7CommandActions) private var actions
+    @FocusedValue(\.requestClientSignature) private var requestClientSignature
     @Environment(\.openWindow) private var openWindow
     let updater: AppUpdater
 
@@ -290,6 +306,23 @@ private struct Chevron7Commands: Commands {
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
             .disabled(actions == nil)
+
+            if ClientSigningServices.bundled != nil {
+                Button {
+                    requestClientSignature?()
+                } label: {
+                    Label("Požiadať klienta o podpis…", systemImage: "person.badge.shield.checkmark")
+                }
+                .disabled(requestClientSignature == nil)
+            }
+
+            if PhoneSync.isAvailable {
+                Button {
+                    openWindow(id: MacInkLibraryView.windowID)
+                } label: {
+                    Label("Moje podpisy…", systemImage: "signature")
+                }.accessibilityIdentifier("mac.ink.open")
+            }
 
             Menu("Otvoriť nedávne") {
                 let recents = actions?.recentDocuments ?? []
@@ -408,6 +441,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         QuickLookExtensionRegistration.ensureRegistered()
     }
 
+    /// A client may be signing right now, and only this process can receive the result.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard ClientSigningCoordinator.awaitsReturn else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Klient má dokument na podpis"
+        alert.informativeText = "Ak Chevron7 ukončíte, podpísané PDF sa na tento Mac nevráti."
+        alert.addButton(withTitle: "Čakať na podpis")
+        alert.addButton(withTitle: "Ukončiť").hasDestructiveAction = true
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+    }
+
     /// Set when Finder, the Dock or Services opened documents at launch: the person came to
     /// work on them, so the question about the default app waits for another launch.
     @MainActor static var openedDocumentsThisLaunch = false
@@ -471,7 +515,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     static func isMainWindow(_ window: NSWindow) -> Bool {
         guard let identifier = window.identifier?.rawValue, !(window is NSPanel) else { return false }
-        return ![SettingsWindow.id, DetectorTrainingWindow.id, OnboardingWindow.id].contains(identifier)
+        return ![MacInkLibraryView.windowID, SettingsWindow.id, DetectorTrainingWindow.id, OnboardingWindow.id]
+            .contains(identifier)
     }
 
     @MainActor

@@ -73,11 +73,12 @@ public struct SignatureAssetStore {
         guard fileManager.fileExists(atPath: assetsDirectory.path) else { return [] }
         return try fileManager.contentsOfDirectory(
             at: assetsDirectory,
-            includingPropertiesForKeys: [.isRegularFileKey],
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
             options: [.skipsHiddenFiles]
         )
         .compactMap { url in
-            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+            guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  info.isRegularFile == true, info.isSymbolicLink != true,
                   url.pathExtension.lowercased() == "png",
                   let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else {
                 return nil

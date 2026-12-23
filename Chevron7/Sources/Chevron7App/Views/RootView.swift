@@ -9,6 +9,7 @@ import Chevron7Kit
 struct RootView: View {
     enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
         case signing = "Podpisovanie"
+        case documents = "Dokumenty"
         case zako = "Zaručená konverzia"
         case evidence = "Register konverzií"
 
@@ -17,6 +18,7 @@ struct RootView: View {
         var symbol: String {
             switch self {
             case .signing: return "signature"
+            case .documents: return "folder.fill"
             case .zako: return "building.columns.fill"
             case .evidence: return "archivebox.fill"
             }
@@ -643,6 +645,8 @@ struct RootView: View {
             case .done:
                 return "podpísané · \(mode)"
             }
+        case .documents:
+            return "spoločné pre Mac a iPhone"
         case .zako:
             switch zakoStore.step {
             case .intake:
@@ -671,6 +675,11 @@ struct RootView: View {
         case .signing:
             SigningFlowView(store: signingStore, openFiles: openMoreFiles,
                             assistantTip: assistantReminder)
+        case .documents:
+            DocumentsView(canOpen: signingStore.canOpenDocuments) { url in
+                selection = .signing
+                Task { await signingStore.loadDocument(at: url) }
+            }
         case .zako:
             ZakoFlowView(store: zakoStore)
         case .evidence:

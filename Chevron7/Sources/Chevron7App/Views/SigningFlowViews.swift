@@ -244,6 +244,9 @@ struct SigningPINSheet: View {
 
 struct SigningPrepareView: View {
     @Bindable var store: SigningSessionStore
+    @State private var showsNearbyOptions = false
+    /// Per window. The store is shared, and a second window must not open or close this request.
+    @State private var requestsClientSignature = false
     @State private var customTSADraft = ""
     @State private var visualState: SignaturePlacementState?
     @FocusState private var signingPINFocused: Bool
@@ -299,6 +302,15 @@ struct SigningPrepareView: View {
         .sheet(isPresented: $store.isAskingForSigningPIN) {
             SigningPINSheet(store: store)
         }
+        .focusedSceneValue(\.requestClientSignature, store.canSignNearby ? { requestsClientSignature = true } : nil)
+        .sheet(isPresented: $showsNearbyOptions) {
+            NearbySigningSheet(store: store).interactiveDismissDisabled()
+        }
+        .sheet(isPresented: $requestsClientSignature) {
+            if let services = ClientSigningServices.bundled {
+                ClientSigningSheet(store: store, services: services).interactiveDismissDisabled()
+            }
+        }
         .sheet(isPresented: Bindable(store.mobileSigning).isPresented) {
             if let session = store.mobileSigning.session {
                 MobileSigningSheet(session: session) { store.mobileSigning.cancel() }
@@ -329,6 +341,15 @@ struct SigningPrepareView: View {
         .onChange(of: visualState?.placement) { _, newValue in
             if let newValue, newValue != bridgePlacement {
                 bridgePlacement = newValue
+            }
+        }
+        .onChange(of: visualState?.selectedAsset?.id) { _, selected in
+            if selected == nil {
+                bridgePlacement = nil
+                store.visualArtworkOverride = nil
+                store.includeVisibleSignature = false
+            } else if let placement = visualState?.placement {
+                syncPlacementToStore(placement)
             }
         }
         .onChange(of: visualState?.layout) { _, layout in
@@ -933,38 +954,107 @@ struct SigningPrepareView: View {
     @ViewBuilder
     private var mobileSignButton: some View {
         if store.isMobileSigningAvailable {
-            Menu {
-                Button("Autogram v mobile") {
-                    Task { await store.sign(viaMobile: true, mobileMethod: .autogramMobile) }
-                }
-                Button("eIdentita (štátna aplikácia)") {
-                    Task { await store.sign(viaMobile: true, mobileMethod: .eidentita) }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    if store.isSigning, store.isSigningViaMobile {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "iphone.gen3.radiowaves.left.and.right")
-                    }
-                    ViewThatFits(in: .horizontal) {
-                        Text("Podpísať mobilom").fixedSize()
-                        Text("Mobilom")
-                    }
-                    .font(.body.weight(.semibold))
-                }
-                .padding(.horizontal, 6)
+            MobileSignButton(store: store) { showsNearbyOptions = true } requestClient: {
+                requestsClientSignature = true
             }
-            .accessibilityLabel("Podpísať mobilom")
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .disabled(!store.canSignViaMobile)
-            .help(store.sourceSignatureKind == .asicContainer
-                  ? "Do kontajnera ASiC-E sa podpis mobilom pridať nedá."
-                  : store.preservesSourceBytes && store.includeVisibleSignature
-                  ? "Mobilom sa do podpísaného PDF pečiatka vložiť nedá. Vypnite pečiatku alebo podpíšte kartou."
-                  : "Podpis občianskym preukazom s NFC cez iPhone: Autogram v mobile alebo štátna aplikácia eIdentita")
         }
+    }
+}
+
+/// With Chevron7 for iPhone in the build, one click goes to the user's own iPhone and the
+/// arrow keeps the QR apps. Otherwise, and for documents the iPhone cannot take, it is a menu.
+struct MobileSignButton: View {
+    let store: SigningSessionStore
+    var nearbyAvailable = NearbyVerification.isAvailable
+    var clientAvailable = ClientSigningServices.bundled != nil
+    let openNearby: () -> Void
+    var requestClient: () -> Void = {}
+
+    private var prefersNearby: Bool { store.preferredMobileMethod(nearbyAvailable: nearbyAvailable) == .chevron7 }
+
+    var body: some View {
+        // The choice wraps the whole control: a split button measures its label on its own and
+        // always took the short title.
+        ViewThatFits(in: .horizontal) {
+            button(prefersNearby ? "Podpísať na iPhone" : "Podpísať mobilom").fixedSize()
+            button(prefersNearby ? "iPhone" : "Mobilom")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .disabled(!(prefersNearby ? store.canSignNearby : store.canSignViaMobile))
+        .help(help)
+    }
+
+    @ViewBuilder private func button(_ title: String) -> some View {
+        if prefersNearby {
+            Menu { choices } label: { label(title) } primaryAction: { openNearby() }
+                .accessibilityLabel("Podpísať na iPhone")
+        } else {
+            Menu { choices } label: { label(title) }
+                .accessibilityLabel("Podpísať mobilom")
+        }
+    }
+
+    /// Internal for the snapshot test, a closed menu does not draw its items.
+    @ViewBuilder var choices: some View {
+        if nearbyAvailable {
+            Section(prefersNearby ? "Odporúčané" : "Iba PDF do 32 MB") {
+                Button("Chevron7 na iPhone", systemImage: "laptopcomputer.and.iphone", action: openNearby)
+                    .disabled(!prefersNearby)
+            }
+            if clientAvailable {
+                Section("Podpis inej osoby") {
+                    Button("Požiadať klienta o podpis…", systemImage: "person.badge.shield.checkmark", action: requestClient)
+                        .disabled(!store.canSignNearby)
+                }
+            }
+            Section("Cez QR kód") { otherApps }
+        } else {
+            otherApps
+        }
+        // Announced only. The working request needs a build with CHEVRON7_CLIENT_SIGNING.
+        if Self.announcesClientSigning(clientAvailable: clientAvailable) {
+            Section("Už čoskoro") {
+                Button("Podpis klienta na diaľku", systemImage: "person.badge.clock") {}
+                    .disabled(true)
+            }
+        }
+    }
+
+    static func announcesClientSigning(clientAvailable: Bool) -> Bool { !clientAvailable }
+
+    @ViewBuilder private var otherApps: some View {
+        Group {
+            Button("Autogram v mobile") {
+                Task { await store.sign(viaMobile: true, mobileMethod: .autogramMobile) }
+            }
+            Button("eIdentita (štátna aplikácia)") {
+                Task { await store.sign(viaMobile: true, mobileMethod: .eidentita) }
+            }
+        }
+        .disabled(!store.canSignViaMobile)
+    }
+
+    private func label(_ title: String) -> some View {
+        HStack(spacing: 8) {
+            if store.isSigning, store.isSigningViaMobile {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: "iphone.gen3.radiowaves.left.and.right")
+            }
+            Text(title).font(.body.weight(.semibold))
+        }
+        .padding(.horizontal, 6)
+    }
+
+    private var help: String {
+        if store.sourceSignatureKind == .asicContainer { return "Do kontajnera ASiC-E sa podpis mobilom pridať nedá." }
+        if !prefersNearby, store.preservesSourceBytes, store.includeVisibleSignature {
+            return "Mobilom sa do podpísaného PDF pečiatka vložiť nedá. Vypnite pečiatku alebo podpíšte kartou."
+        }
+        return prefersNearby
+            ? "Podpíšete občianskym preukazom vo svojom iPhone, bez QR kódu. Iné aplikácie nájdete pod šípkou."
+            : "Vyberte aplikáciu na podpis občianskym preukazom s NFC."
     }
 }
 
@@ -1082,7 +1172,16 @@ struct SigningDoneView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Podpis je úspešne uložený")
                         .font(.headline)
-                    if let result = store.result {
+                    if let method = store.lastMobileSigningMethod, method.usesChevron7 {
+                        Text(method == .chevron7 ? "Podpis z iPhonu s časovou pečiatkou BOSA"
+                             : "Podpis klienta s časovou pečiatkou BOSA").font(.caption)
+                        if store.clientMissedReceipt {
+                            Text("Spojenie sa skončilo skôr, než klient dostal potvrdenie. Dajte mu vedieť, že podpis máte.")
+                                .foregroundStyle(.orange).font(.caption).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text("Kvalifikáciu a zrušenie certifikátu skontrolujete overením podpisu.")
+                            .foregroundStyle(.secondary).font(.caption)
+                    } else if let result = store.result {
                         Text(result.isLegallyBinding ? "Kvalifikovaný elektronický podpis (KEP)" : "DEMO podpis")
                             .font(.caption)
                             .foregroundStyle(result.isLegallyBinding ? .green : .orange)
@@ -1090,12 +1189,20 @@ struct SigningDoneView: View {
                 }
             }
 
+            if let result = store.result, result.isLegallyBinding, let output = store.signedOutputURL,
+               let bytes = result.savedBytes(as: output), (1...DocumentLibrary.maxBytes).contains(bytes.count) {
+                DocumentCopyButton(bytes: bytes, output: output)
+                    .id(result.signedAt)
+            }
+
             GroupBox("Stav súboru a PDF/A") {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label(store.pdfaPrepared ? "Pred podpisom: PDF/A pripravené" : "Pred podpisom: bez konverzie",
-                          systemImage: store.pdfaPrepared ? "checkmark.circle.fill" : "minus.circle")
-                        .font(.caption)
-                        .foregroundStyle(store.pdfaPrepared ? .green : .secondary)
+                    if store.result != nil {
+                        Label(store.pdfaPrepared ? "Pred podpisom: PDF/A pripravené" : "Pred podpisom: bez konverzie",
+                              systemImage: store.pdfaPrepared ? "checkmark.circle.fill" : "minus.circle")
+                            .font(.caption)
+                            .foregroundStyle(store.pdfaPrepared ? .green : .secondary)
+                    }
 
                     Label(store.pdfaAfterSign ? "Po podpise: PDF/A zachované"
                           : store.signedOutputURL?.pathExtension.lowercased() == "asice"
@@ -1107,7 +1214,8 @@ struct SigningDoneView: View {
                 .padding(4)
             }
 
-            if let identity = store.identities.first(where: { $0.id == store.selectedIdentityID }) {
+            if store.result != nil, store.lastMobileSigningMethod == nil,
+               let identity = store.identities.first(where: { $0.id == store.selectedIdentityID }) {
                 GroupBox("Použitý certifikát") {
                     VStack(alignment: .leading, spacing: 5) {
                         detailRow("Názov", identity.label)

@@ -89,6 +89,8 @@ while IFS= read -r -d '' file_path; do
             sign --entitlements "$config/Chevron7PKCS11Helper.entitlements" "$file_path" ;;
         "$app/Contents/Helpers/chevron7")
             sign --identifier chevron7 "$file_path" ;;
+        "$app/Contents/Helpers/chevron7-nearby-verifier")
+            sign --identifier app.slovensko.chevron7.nearby-verifier "$file_path" ;;
         "$app/Contents/Helpers/chevron7-browser-host")
             # The agent and the app admit the Chromium host by this identifier.
             sign --identifier chevron7-browser-host "$file_path" ;;

@@ -319,7 +319,8 @@ struct OnboardingView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 28, alignment: .top)],
                       alignment: .leading, spacing: 0) {
                 ForEach(FeatureCard.all) { card in
-                    FeatureEntry(card: card)
+                    FeatureEntry(card: card,
+                                 iPhoneStoreURL: card.id == FeatureCard.mobileID ? status.iPhoneStoreURL : nil)
                 }
             }
         }
@@ -787,8 +788,9 @@ struct FeatureCard: Identifiable, Equatable {
     let title: String
     let text: String
 
+    static let mobileID = "card-mobile"
     static let all: [FeatureCard] = [
-        FeatureCard(id: "card-mobile", symbol: "person.text.rectangle",
+        FeatureCard(id: mobileID, symbol: "person.text.rectangle",
                     title: "Kartou alebo mobilom",
                     text: "Kartou v čítačke, občianskym preukazom cez Autogram v mobile alebo eIDENTITOU."),
         FeatureCard(id: "form-preview", symbol: "doc.text.magnifyingglass",
@@ -812,6 +814,7 @@ struct FeatureCard: Identifiable, Equatable {
 /// A feature in the tour's typographic grid: a rule above, the glyph, the title, the text.
 private struct FeatureEntry: View {
     let card: FeatureCard
+    let iPhoneStoreURL: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -823,6 +826,11 @@ private struct FeatureEntry: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if let iPhoneStoreURL {
+                Link("Chevron7 pre iPhone v App Store", destination: iPhoneStoreURL)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.top, 12)
         .padding(.bottom, 14)
@@ -830,6 +838,6 @@ private struct FeatureEntry: View {
         // The rule sits above each entry, so the rules of one grid row line up whatever
         // the length of the text below them.
         .overlay(alignment: .top) { Rule() }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: iPhoneStoreURL == nil ? .combine : .contain)
     }
 }

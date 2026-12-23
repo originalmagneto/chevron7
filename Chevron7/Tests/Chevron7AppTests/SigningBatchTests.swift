@@ -1834,6 +1834,35 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertNil(store.stampTimestampAuthorityName(viaMobile: false, timestamped: false))
     }
 
+    /// The user's own iPhone leads whenever it can take the document; the QR apps stay for the rest.
+    func testOwnIPhoneIsPreferredOnlyForDocumentsItCanSign() async throws {
+        let store = makeStore(provider: RecordingSigningProvider())
+        XCTAssertNil(store.preferredMobileMethod(nearbyAvailable: true), "nothing is open")
+
+        let url = try makePDF(named: "zmluva.pdf")
+        await store.addDocuments(at: [url], selectLast: true)
+        XCTAssertEqual(store.sourceByteCount, try Data(contentsOf: url).count)
+        XCTAssertEqual(store.preferredMobileMethod(nearbyAvailable: true), .chevron7)
+        XCTAssertNil(store.preferredMobileMethod(nearbyAvailable: false), "the build has no iPhone part")
+
+        store.settingsStore.settings.mobileSigningEnabled = false
+        XCTAssertNil(store.preferredMobileMethod(nearbyAvailable: true), "the person switched the phone off")
+        store.settingsStore.settings.mobileSigningEnabled = true
+
+        store.reset()
+        XCTAssertEqual(store.sourceByteCount, 0)
+        XCTAssertNil(store.preferredMobileMethod(nearbyAvailable: true))
+
+        await store.addDocuments(at: [makeSignedPDF(named: "podpisane.pdf")], selectLast: true)
+        XCTAssertEqual(store.sourceSignatureKind, .signedPDF)
+        XCTAssertEqual(store.preferredMobileMethod(nearbyAvailable: true), .chevron7, "the iPhone adds a signature")
+        // The stamp belongs to the card. It blocks the QR apps on a signed PDF, never the iPhone.
+        store.includeVisibleSignature = true
+        XCTAssertFalse(store.canSignViaMobile)
+        XCTAssertTrue(store.canSignNearby)
+        XCTAssertEqual(store.preferredMobileMethod(nearbyAvailable: true), .chevron7)
+    }
+
     /// The switch is shown on and locked when only the card can sign; with the phone
     /// available it stays usable and says that the card adds the timestamp anyway.
     func testTheTimestampSwitchTellsTheTruthAboutCardSigning() {
@@ -2020,6 +2049,51 @@ final class SigningBatchTests: XCTestCase {
 
         store.selectedTSAURL = "http://tsa.disig.sk/qts"
         XCTAssertNil(store.timestampAuthorityWarning)
+    }
+
+    func testNearbyResultFormatPreservesTheNextDocumentPreference() {
+        let store = makeStore(provider: RecordingSigningProvider())
+        store.outputFormat = .attachedASIC
+
+        XCTAssertEqual(store.resultFormat(for: .chevron7), .embeddedPAdES)
+        XCTAssertEqual(store.outputFormat, .attachedASIC)
+        XCTAssertEqual(store.resultFormat(for: nil), .attachedASIC)
+        XCTAssertEqual(store.resultFormat(for: .autogramMobile), .attachedASIC)
+        XCTAssertEqual(store.resultFormat(for: .eidentita), .attachedASIC)
+    }
+
+    func testReopeningSignedItemNeverReusesDetailsOfAnotherSignature() async throws {
+        let provider = RecordingSigningProvider(addsContentTimestamp: true)
+        let store = makeStore(provider: provider)
+        await store.addDocuments(at: [makePDF(named: "first.pdf"), makePDF(named: "second.pdf")],
+                                 selectLast: false)
+        XCTAssertEqual(store.queue.count, 2)
+        for id in store.queue.map(\.id) {
+            await store.selectQueueItem(id)
+            store.identities = await provider.availableIdentities()
+            store.selectedIdentityID = "identity"
+            store.outputFormat = .embeddedPAdES
+            store.selectedTSAURL = TimestampAuthority.bosaURL
+            await store.sign()
+            XCTAssertNil(store.lastError)
+            XCTAssertNotNil(store.result)
+            XCTAssertTrue(store.lastSignatureTimestamped)
+            XCTAssertTrue(store.lastSignatureContentTimestamped)
+            XCTAssertNotNil(store.lastTimestampAuthority)
+        }
+
+        let first = try XCTUnwrap(store.queue.first)
+        let saved = try XCTUnwrap(first.signedOutputURL)
+        await store.selectQueueItem(first.id)
+        XCTAssertEqual(store.step, .done)
+        XCTAssertEqual(store.signedOutputURL, saved)
+        XCTAssertEqual(store.outputDirectory, saved.deletingLastPathComponent())
+        XCTAssertNil(store.result)
+        XCTAssertFalse(store.lastSignatureTimestamped)
+        XCTAssertFalse(store.lastSignatureContentTimestamped)
+        XCTAssertNil(store.lastTimestampAuthority)
+        XCTAssertNil(store.lastTimestampQualification)
+        XCTAssertNil(store.lastMobileSigningMethod)
     }
 
     private func makeStore(provider: RecordingSigningProvider) -> SigningSessionStore {

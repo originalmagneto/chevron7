@@ -26,6 +26,20 @@ for argument in "$@"; do
             ;;
     esac
 done
+# Signing with the person's own iPhone: a local debug build, or the packaged release that goes with the iPhone beta.
+if [[ "${CHEVRON7_NEARBY:-0}" == 1 && ( "$INSTALL" == true || ( "$MODE" == release && "$PACKAGE" != true ) ) ]]; then
+    echo "CHEVRON7_NEARBY requires a local debug build or --release package." >&2
+    exit 2
+fi
+# The working remote request belongs only to the trial app. Every other build announces it.
+if [[ "${CHEVRON7_CLIENT_SIGNING:-0}" == 1 && "${CHEVRON7_NEARBY:-0}" != 1 ]]; then
+    echo "CHEVRON7_CLIENT_SIGNING requires CHEVRON7_NEARBY=1." >&2
+    exit 2
+fi
+if [[ "${CHEVRON7_CLIENT_SIGNING:-0}" == 1 && ( "$MODE" != debug || "$PACKAGE" == true ) ]]; then
+    echo "CHEVRON7_CLIENT_SIGNING requires a local debug build." >&2
+    exit 2
+fi
 if [[ "$INSTALL" == true && "$PACKAGE" == true ]]; then
     echo "install and package are mutually exclusive" >&2
     exit 2
@@ -375,6 +389,30 @@ fi
 # launchd hands the receive right only to the process it launches for the name.
 # The agent is a rendezvous point, no document ever passes through it.
 mkdir -p "$CONTENTS/Helpers"
+if [[ "${CHEVRON7_NEARBY:-0}" == 1 ]]; then
+    NEARBY_HELPER="$CONTENTS/Helpers/chevron7-nearby-verifier"
+    bash iOS/NearbyVerifier/build.sh "$NEARBY_HELPER"
+    codesign --force --sign - --identifier app.slovensko.chevron7.nearby-verifier "$NEARBY_HELPER"
+    cp iOS/PDF/Notices.txt "$CONTENTS/Resources/Licenses/Chevron7/NearbyPDF.txt"
+    # Shows "Moje podpisy" (PhoneSync). Release builds leave it out.
+    [[ "$MODE" == release ]] || plutil -insert Chevron7PhoneSync -bool true "$CONTENTS/Info.plist"
+    # A client's signature over the relay. It needs Rust and the public certificate of the SVK eID PCA.
+    PCA_ISSUER="Experiments/PCAProbe/.build/issuer.der"
+    if [[ "${CHEVRON7_CLIENT_SIGNING:-0}" != 1 ]]; then
+        echo "Remote client signing is only announced in this build."
+    elif [[ -f "$PCA_ISSUER" ]] && REMOTE_LINK="$(bash RemoteLink/build.sh)"; then
+        echo "31309fded8fadf1e484014ac41c4af96e228cc242b2ede2e386efb29cde34e28  $PCA_ISSUER" | shasum -a 256 -c - >/dev/null
+        cp "$PCA_ISSUER" "$CONTENTS/Resources/svkeidpca.der"
+        cp "$REMOTE_LINK" "$CONTENTS/Frameworks/libchevron7_remote.dylib"
+        codesign --force --sign - --identifier app.slovensko.chevron7.remote "$CONTENTS/Frameworks/libchevron7_remote.dylib"
+        python3 -I RemoteLink/relay/embed.py "$CONTENTS/Info.plist"
+        bash RemoteLink/notices.sh "$CONTENTS/Resources/Licenses/Chevron7/RemoteLink.txt"
+    else
+        echo "Without client signing. See RemoteLink/README.md and Experiments/PCAProbe/prepare.sh." >&2
+    fi
+    plutil -insert NSBonjourServices -json '["_c7sign._tcp"]' "$CONTENTS/Info.plist"
+    plutil -insert NSLocalNetworkUsageDescription -string "Chevron7 vyhľadá váš iPhone na priamy prenos PDF a jeho podpísanej kópie." "$CONTENTS/Info.plist"
+fi
 cp "$BIN_DIR/chevron7-cli" "$CONTENTS/Helpers/chevron7"
 strip_release_binary "$BIN_DIR/chevron7-cli" "$CONTENTS/Helpers/chevron7"
 codesign --force --sign - --identifier chevron7 "$CONTENTS/Helpers/chevron7"

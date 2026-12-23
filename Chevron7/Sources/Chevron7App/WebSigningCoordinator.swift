@@ -467,6 +467,10 @@ final class WebSigningCoordinator {
     /// the local engine, so a state-portal form works there; eIDENTITA signs PDFs.
     func confirmViaMobile(method: MobileSigningMethod = .autogramMobile) async {
         guard let pending else { return }
+        guard !method.usesChevron7 else {
+            errorText = "Chevron7 na iPhone zatiaľ podporuje iba PDF otvorené priamo v aplikácii."
+            return
+        }
         let refusal = method == .eidentita
             ? Self.eidentitaRefusal(for: pending.request)
             : Self.mobileRefusal(for: pending.request)
@@ -497,6 +501,7 @@ final class WebSigningCoordinator {
             var signedBy: String
             let issuedBy: String
             switch method {
+            case .chevron7, .chevron7Client: throw SigningError.signingFailed("Priamy podpis požiadaviek z webu nie je dostupný.")
             case .autogramMobile:
                 let upload = AVMUploadRequest(
                     filename: pending.request.filename,

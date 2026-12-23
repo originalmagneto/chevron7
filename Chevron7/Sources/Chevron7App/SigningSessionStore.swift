@@ -86,6 +86,8 @@ final class SigningSessionStore {
     /// How the phone signed the last document, nil when the card did; the done screen
     /// names the phone service's timestamp instead of the Settings authority then.
     private(set) var lastMobileSigningMethod: MobileSigningMethod?
+    /// The client's verified signature is saved, but the connection ended before the receipt.
+    private(set) var clientMissedReceipt = false
     /// The engine's verdict on the last signature's timestamp, when it judged one.
     private(set) var lastTimestampQualification: TimestampQualification?
     /// The authority the last card signature asked for its timestamps, as the done screen names it.
@@ -113,6 +115,7 @@ final class SigningSessionStore {
     var resultValidationTask: Task<Void, Never>? { resultTrees.validationTask }
     /// Read from the loaded file's bytes, so it holds with every provider.
     private(set) var sourceSignatureKind: ExistingSignatureGuard.Source = .unsignedPDF
+    private(set) var sourceByteCount = 0
     /// A signed PDF or a container is signed as it is: no PDF/A and no stamp baked into it.
     var preservesSourceBytes: Bool { sourceSignatureKind != .unsignedPDF }
     /// Only the engine draws a stamp without rewriting the PDF, as part of a PAdES signature.
@@ -543,12 +546,15 @@ final class SigningSessionStore {
         // its own inspection (which issues the next token) comes after analysis and card refresh.
         existingTrees.reset()
         lastError = item.errorMessage
+        clearSignatureDetails()
         signedOutputURL = item.signedOutputURL
+        outputDirectory = item.signedOutputURL?.deletingLastPathComponent()
         signedPreviewDocument = item.signedOutputURL.flatMap { previewDocument(for: $0) }
         resultTrees.reset()
         self.document = document
         self.sourceURL = item.url
         sourceSignatureKind = ExistingSignatureGuard.classify(fileName: item.url.lastPathComponent, data: bytes)
+        sourceByteCount = bytes.count
         switch sourceSignatureKind {
         case .asicContainer: applySourceConstraint { outputFormat = .attachedASIC }
         // A further PAdES signature sits next to the existing one in the same PDF.
@@ -707,6 +713,7 @@ final class SigningSessionStore {
     static let eidentitaStampCertificateName = "Občiansky preukaz (eID) cez eIdentitu"
     func stampCertificateName(viaMobile: Bool, mobileMethod: MobileSigningMethod = .autogramMobile) -> String? {
         if viaMobile {
+            if mobileMethod.usesChevron7 { return "Občiansky preukaz (eID) cez Chevron7" }
             return mobileMethod == .eidentita ? Self.eidentitaStampCertificateName : Self.mobileStampCertificateName
         }
         return identities.first(where: { $0.id == selectedIdentityID })?.label
@@ -788,7 +795,7 @@ final class SigningSessionStore {
         if sourceSignatureKind == .asicContainer { return Self.containerAlwaysTimestampsNote }
         guard signingProvider.alwaysAddsQualifiedTimestamp else { return nil }
         if qualifiedTimestampIsLocked { return Self.cardAlwaysTimestampsNote }
-        return includeQualifiedTimestamp ? nil : "Vypnutie platí len pre podpis mobilom. \(Self.cardAlwaysTimestampsNote)"
+        return includeQualifiedTimestamp ? nil : "Vypnutie platí len pre Autogram v mobile a eIdentitu. \(Self.cardAlwaysTimestampsNote)"
     }
 
     var isMobileSigningAvailable: Bool {
@@ -800,6 +807,28 @@ final class SigningSessionStore {
             && sourceSignatureKind != .asicContainer
             // The phone path can only bake a stamp into the PDF, which a signed PDF refuses.
             && !(preservesSourceBytes && includeVisibleSignature)
+    }
+
+    /// The iPhone signs the reviewed bytes as they are, without the Mac's stamp, so a stamp
+    /// chosen for the card does not stand in the way. A container still needs the card.
+    var canSignNearby: Bool {
+        canSignCurrentDocument && nearbyTakesSource
+    }
+
+    private var nearbyTakesSource: Bool {
+        isMobileSigningAvailable && sourceSignatureKind != .asicContainer
+            && (1...NearbyVerification.maximumSourceBytes).contains(sourceByteCount)
+    }
+
+    /// The user's own iPhone comes before the QR apps whenever it can take the document: no QR
+    /// code and no upload to a server. Nil leaves the choice to the menu of the other apps.
+    func preferredMobileMethod(nearbyAvailable: Bool) -> MobileSigningMethod? {
+        nearbyAvailable && nearbyTakesSource ? .chevron7 : nil
+    }
+
+    /// The iPhone's per-request PAdES profile must not change the next document's format.
+    func resultFormat(for method: MobileSigningMethod?) -> SigningOutputFormat {
+        method?.usesChevron7 == true ? .embeddedPAdES : outputFormat
     }
 
     /// Portal client for eIdentita signing, minted from the Keychain key and the
@@ -839,9 +868,20 @@ final class SigningSessionStore {
         return selected.requiresPIN && signingPIN.isEmpty
     }
 
-    func sign(viaMobile: Bool = false, mobileMethod: MobileSigningMethod = .autogramMobile) async {
+    func sign(viaMobile: Bool = false, mobileMethod: MobileSigningMethod = .autogramMobile,
+              phone: (any PhoneSigning)? = nil) async {
         guard !externalSigningIsBusy() else { lastError = "Chevron7 už spracúva inú požiadavku na podpis."; return }
         guard canSignCurrentDocument, let document, let inputURL = sourceURL else { return }
+        guard phone.map({ $0.method == mobileMethod }) ?? !mobileMethod.usesChevron7 else { return }
+        let generation = documentGeneration
+        let expectedDigest = reviewedDigest
+        if let phone {
+            guard viaMobile, canSignNearby, expectedDigest != nil,
+                  !phone.started, !phone.cancelled, phone.isAvailable else {
+                lastError = "Na iPhone možno poslať iba jedno PDF do 32 MB bez formulárov a aktívneho obsahu."
+                return
+            }
+        }
         // Ask for the PIN instead of failing with "Certifikát nie je dostupný".
         if !viaMobile, signingNeedsPIN {
             lastError = nil
@@ -854,15 +894,17 @@ final class SigningSessionStore {
         lastError = nil
         isSigning = true
         isSigningViaMobile = viaMobile
-        let timestamped = addsQualifiedTimestamp(viaMobile: viaMobile)
+        let timestamped = phone != nil || addsQualifiedTimestamp(viaMobile: viaMobile)
         let contentTimestamped = addsContentTimestamp(viaMobile: viaMobile)
         lastSignatureTimestamped = timestamped
         lastSignatureContentTimestamped = contentTimestamped
         lastMobileSigningMethod = viaMobile ? mobileMethod : nil
+        clientMissedReceipt = false
         lastTimestampQualification = nil
         let authorityURL = signatureTSAURL
         lastTimestampAuthority = viaMobile ? nil : timestampAuthority(for: outputFormat)
-        statusText = includeVisibleSignature ? "Pripravujem vizuálny podpis…" : "Podpisujem…"
+        statusText = phone != nil ? (mobileMethod == .chevron7 ? "Čakám na iPhone…" : "Čakám na klienta…") :
+            (includeVisibleSignature ? "Pripravujem vizuálny podpis…" : "Podpisujem…")
 
         do {
             if !viaMobile, includeVisibleSignature, !signingProviderIsDemo, !hasResolvedCertificate {
@@ -883,7 +925,11 @@ final class SigningSessionStore {
             // every rewrite below goes through PDFKit and would drop that signature.
             let sourceKind = ExistingSignatureGuard.classify(
                 fileName: sourceURL?.lastPathComponent ?? "", data: pdfData)
-            let preservesSourceBytes = sourceKind != .unsignedPDF
+            if phone != nil, sourceKind == .asicContainer {
+                throw SigningError.signingFailed(Self.containerNeedsCardMessage)
+            }
+            // The iPhone sheets confirm their own per-operation profile. Never rewrite its input.
+            let preservesSourceBytes = sourceKind != .unsignedPDF || phone != nil
             if sourceKind == .asicContainer {
                 guard !viaMobile else { throw SigningError.signingFailed(Self.containerNeedsCardMessage) }
                 guard signingProvider.addsSignatureToExistingContainer else {
@@ -979,7 +1025,7 @@ final class SigningSessionStore {
             let pdfName = sourceURL?.lastPathComponent ?? "dokument.pdf"
             let artworkPNG = visualArtworkOverride ?? VisualSignatureStore.imageData(for: selectedVisualAppearanceID, in: settingsStore.signaturesDirectory)
             let visualStamp: VisualStampSpec?
-            if includeVisibleSignature, outputFormat == .embeddedPAdES {
+            if phone == nil, includeVisibleSignature, outputFormat == .embeddedPAdES {
                 visualStamp = VisualStampSpec(
                     fullName: displayName(),
                     timestamp: Date(),
@@ -1000,6 +1046,13 @@ final class SigningSessionStore {
             let signed: SignedConversionResult
             if viaMobile {
                 switch mobileMethod {
+                case .chevron7, .chevron7Client:
+                    guard let phone, pdfData == originalPdfData else { throw CancellationError() }
+                    signed = try await phone.sign(name: pdfName, pdf: originalPdfData)
+                    guard sourceURL == inputURL, generation == documentGeneration, reviewedDigest == expectedDigest,
+                          try Self.reviewedBytes(at: inputURL, matching: expectedDigest) == originalPdfData else {
+                        throw SigningError.signingFailed("Pôvodný dokument sa zmenil.")
+                    }
                 case .autogramMobile:
                     // The phone signs on the AVM server; only the final step differs from the card path.
                     let level: AVMSignatureLevel = outputFormat == .embeddedPAdES
@@ -1085,11 +1138,14 @@ final class SigningSessionStore {
                 }
             }
             statusText = "Ukladám…"
+            let format = resultFormat(for: lastMobileSigningMethod)
             let saved = try saveOutput(
-                signed, for: inputURL, format: outputFormat,
+                signed, for: inputURL, format: format,
                 stem: authorization == nil ? nil : inputURL.deletingPathExtension().lastPathComponent + "_autorizovane")
+            phone?.didSave()
+            clientMissedReceipt = phone?.missedReceipt == true
             // Demo can also return a companion container for a PDF.
-            if outputFormat == .embeddedPAdES, signed.asicData != nil {
+            if format == .embeddedPAdES, signed.asicData != nil {
                 _ = try saveOutput(signed, for: inputURL, format: .attachedASIC)
             }
             outputDirectory = saved.deletingLastPathComponent()
@@ -1098,7 +1154,7 @@ final class SigningSessionStore {
                 displayName: signedOutputURL?.lastPathComponent ?? pdfName,
                 origin: .app,
                 method: viaMobile ? .mobile : .card,
-                signatureLevel: outputFormat == .embeddedPAdES
+                signatureLevel: format == .embeddedPAdES
                     ? (timestamped ? "PAdES_BASELINE_T" : "PAdES_BASELINE_B")
                     : (timestamped ? "XAdES_BASELINE_T" : "XAdES_BASELINE_B"),
                 signedBy: signed.signatureLabel,
@@ -1121,18 +1177,26 @@ final class SigningSessionStore {
             step = .done
         } catch {
             statusText = ""
+            let userCancelled = phone.map { $0.cancelled || error is CancellationError } ?? false
+            let checkPhone = phone?.releasedDocument == true
+            phone?.cancel()
+            let reason = userCancelled ? "Prenos sa skončil." : error.localizedDescription
+            let detail = checkPhone
+                ? reason.replacingOccurrences(of: " Podpis neopakujte.", with: "") + " " + (phone?.advice ?? "")
+                : error.localizedDescription
             let wasCancelled = (error as? AVMError) == .cancelled || (error as? AGPError) == .cancelled
+                || (userCancelled && !checkPhone)
             if wasCancelled {
-                // The user closed the QR sheet; the document stays ready for another attempt.
+                // Explicit provider cancellation or a transfer to an iPhone stopped before PDF release.
                 if let index = queue.firstIndex(where: { $0.id == selectedQueueID }),
                    queue[index].status == .signing {
                     queue[index].status = .ready
                 }
             } else {
-                lastError = error.localizedDescription
+                lastError = detail
                 if let index = queue.firstIndex(where: { $0.id == selectedQueueID }) {
                     queue[index].status = .failed
-                    queue[index].errorMessage = error.localizedDescription
+                    queue[index].errorMessage = detail
                 }
             }
         }
@@ -2120,7 +2184,7 @@ final class SigningSessionStore {
         }.value ?? data
     }
 
-    private func outputDirectory(for url: URL) -> URL {
+    func outputDirectory(for url: URL) -> URL {
         let directory = url.deletingLastPathComponent()
         guard !DroppedFileURL.isStagedCopy(url), FileManager.default.isWritableFile(atPath: directory.path)
         else { return settingsStore.outputDirectory }
@@ -2182,6 +2246,20 @@ final class SigningSessionStore {
         settingsStore.settings = next
     }
 
+    /// Queue entries hold paths, not copies of certificates or original signing sessions.
+    /// A reopened output gets its evidence from its own signature tree.
+    private func clearSignatureDetails() {
+        result = nil
+        lastMobileSigningMethod = nil
+        clientMissedReceipt = false
+        lastSignatureTimestamped = false
+        lastSignatureContentTimestamped = false
+        lastTimestampAuthority = nil
+        lastTimestampQualification = nil
+        pdfaPrepared = false
+        pdfaAfterSign = false
+    }
+
     func reset(keepingIdentity: Bool = true) {
         let identity = keepingIdentity ? selectedIdentityID : nil
         selectedQueueID = nil
@@ -2190,7 +2268,7 @@ final class SigningSessionStore {
         reviewedDigest = nil
         document = nil
         analysis = .empty()
-        result = nil
+        clearSignatureDetails()
         outputDirectory = nil
         lastError = nil
         isAnalyzing = false
@@ -2199,10 +2277,9 @@ final class SigningSessionStore {
         visualPlacementPageCount = nil
         resetSignatureTrees()
         sourceSignatureKind = .unsignedPDF
+        sourceByteCount = 0
         signedOutputURL = nil
         signedPreviewDocument = nil
-        pdfaPrepared = false
-        pdfaAfterSign = false
         certificateLoadError = nil
         lastCertificateLoadPIN = nil
         selectedIdentityID = identity

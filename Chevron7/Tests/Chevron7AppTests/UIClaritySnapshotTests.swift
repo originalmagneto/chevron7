@@ -4,6 +4,7 @@
 import AppKit
 @testable import Chevron7Kit
 import Chevron7TestSupport
+import PDFKit
 import SwiftUI
 import XCTest
 @testable import Chevron7App
@@ -67,6 +68,32 @@ final class UIClaritySnapshotTests: XCTestCase {
         }
     }
 
+    func testRenderDocuments() async throws {
+        let output = try requireOutput()
+        let folder = makeTemporaryDirectory("documents")
+        let grant = try PhoneOutputFolder.bookmark(folder)
+        for name in ["Splnomocnenie", "Zmluva o diele s veľmi dlhým názvom na kontrolu skrátenia v úzkom okne"] {
+            try DocumentLibrary.add(Self.samplePDF, filename: name + ".pdf", to: grant)
+        }
+        try DocumentLibrary.add(Self.samplePDF + Data("/ByteRange".utf8), filename: "Dohoda - podpísané.pdf", to: grant)
+        // Only the parts of a ZIP file that the list looks at.
+        let entry = "META-INF/signatures001.xml"
+        try DocumentLibrary.add(Data([0x50, 0x4b, 3, 4, 0x50, 0x4b, 1, 2]) + Data(count: 24) + [UInt8(entry.utf8.count), 0]
+            + Data(count: 16) + Data(entry.utf8), filename: "Dohoda_podpisane.asice", to: grant)
+        for (name, value) in [("empty", Data()), ("list", grant), ("lost", Data([1]))] {
+            let defaults = MemoryUserDefaults()
+            defaults.set(value, forKey: "phoneOutput.folder")
+            for width in [CGFloat(480), 960] {
+                for scheme in Scheme.allCases {
+                    let view = DocumentsView(canOpen: true, open: { _ in }).defaultAppStorage(defaults)
+                        .environment(\.scenePhase, .active)
+                    await renderYielding(view, named: "documents-\(name)-\(Int(width))", scheme: scheme, to: output,
+                                         size: NSSize(width: width, height: 520), settle: .milliseconds(700))
+                }
+            }
+        }
+    }
+
     func testRenderSigningInspector() async throws {
         let output = try requireOutput()
         let settings = makeSettingsStore()
@@ -87,6 +114,65 @@ final class UIClaritySnapshotTests: XCTestCase {
                     .background(Color(nsColor: .windowBackgroundColor))
                 render(inspector, named: "inspector-\(Int(width))", scheme: scheme, to: output,
                        size: NSSize(width: width, height: 750))
+            }
+        }
+        for (name, available) in [("iphone", true), ("other", false)] {
+            for scheme in Scheme.allCases {
+                // The neighbours of the real action bar, at a roomy and at a tight width.
+                for width in [CGFloat(700), 440] {
+                    let bar = HStack {
+                        Button("Iný dokument", systemImage: "chevron.left") {}.controlSize(.large)
+                        Spacer()
+                        MobileSignButton(store: store, nearbyAvailable: available, openNearby: {})
+                        Button("Podpísať KEP") {}.buttonStyle(.borderedProminent).controlSize(.large)
+                    }.padding(16)
+                    render(bar, named: "mobile-button-\(name)-\(Int(width))", scheme: scheme, to: output,
+                           size: NSSize(width: width, height: 80))
+                }
+                let menu = VStack(alignment: .leading, spacing: 8) {
+                    MobileSignButton(store: store, nearbyAvailable: available, clientAvailable: false, openNearby: {}).choices
+                }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(nsColor: .windowBackgroundColor))
+                render(menu, named: "mobile-menu-\(name)", scheme: scheme, to: output, size: NSSize(width: 320, height: 260))
+            }
+        }
+    }
+
+    func testRenderClientSigning() async throws {
+        let output = try requireOutput()
+        let links = try RemoteSender(name: "Zmluva.pdf", pdf: Self.samplePDF) { _, _ in "" }.links
+        let stages: [(String, ClientSigningCoordinator.Stage, String)] = [
+            ("form", .form, ""), ("invitation", .invitation(links), "Jana Vzorová"), ("proving", .proving, "Jana Vzorová"),
+            ("review", .review("Jana Vzorová"), "Jana Vzorová"), ("review-other", .review("Eva Iná"), "Jana Vzorová"),
+            ("signing", .signing, "Jana Vzorová"), ("checking", .checkingReturn, "Jana Vzorová")
+        ]
+        for (name, stage, recipient) in stages {
+            for scheme in Scheme.allCases {
+                let sheet = ClientSigningContent(stage: stage, fileName: "Zmluva o poskytovaní služieb.pdf",
+                                                 document: PDFDocument(data: Self.samplePDF), folder: "Zmluvy",
+                                                 addsToExisting: name == "form", recipient: .constant(recipient))
+                render(sheet.background(Color(nsColor: .windowBackgroundColor)), named: "client-\(name)", scheme: scheme,
+                       to: output, size: NSSize(width: 520, height: 600))
+            }
+        }
+    }
+
+    func testRenderClientSigningWithAnAccessKey() async throws {
+        struct Key: RemoteAccessKeyStoring {
+            let key: String?
+            func load() throws -> String? { key }
+            func save(_ key: String) throws {}
+        }
+        let output = try requireOutput()
+        for (name, key) in [("missing", nil), ("saved", "c7_"), ("wrong", nil)] {
+            let access = RemoteAccess(service: URL(fileURLWithPath: "/"), store: Key(key: key)) { _ in throw URLError(.unknown) }
+            access.load()
+            if name == "wrong" { XCTAssertFalse(access.save("heslo")) }
+            for scheme in Scheme.allCases {
+                let sheet = ClientSigningContent(stage: .form, access: access, fileName: "Zmluva o poskytovaní služieb.pdf",
+                                                 document: PDFDocument(data: Self.samplePDF), folder: "Zmluvy",
+                                                 recipient: .constant("Jana Vzorová"))
+                render(sheet.background(Color(nsColor: .windowBackgroundColor)), named: "client-access-\(name)", scheme: scheme,
+                       to: output, size: NSSize(width: 520, height: 700))
             }
         }
     }

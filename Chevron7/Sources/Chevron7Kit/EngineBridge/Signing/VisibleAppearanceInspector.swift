@@ -141,6 +141,10 @@ public struct VisibleAppearanceInspector: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(.top, 4)
+        .onAppear { state.refreshAssets() }
+        .onReceive(NotificationCenter.default.publisher(for: SignatureAssetStore.libraryChanged)) { _ in
+            state.refreshAssets()
+        }
         .confirmationDialog("Naozaj chcete zmazať túto grafiku?",
                            isPresented: $showDeleteConfirmation,
                            titleVisibility: .visible) {
@@ -149,7 +153,7 @@ public struct VisibleAppearanceInspector: View {
             }
             Button("Zrušiť", role: .cancel) {}
         } message: {
-            Text("Grafika sa odstráni z lokálnej knižnice podpisov.")
+            Text("Grafiku presunieme do odstránených podpisov. Pri zapnutej synchronizácii sa odstráni aj z pripojenej knižnice.")
         }
     }
 

@@ -33,11 +33,16 @@ enum SigningTimestampPresentation {
             return [Row(label: "Autorita", value: validatedAuthority),
                     Row(label: "Pridala", value: appName(mobileMethod))]
         }
+        if mobileMethod.usesChevron7 {
+            return [Row(label: "Autorita", value: "BOSA"), Row(label: "Pridala", value: appName(mobileMethod))]
+        }
         return [Row(label: "Autorita", value: "Pridala aplikácia \(appName(mobileMethod))")]
     }
 
     private static func appName(_ method: MobileSigningMethod) -> String {
         switch method {
+        case .chevron7: return "Chevron7 na iPhone"
+        case .chevron7Client: return "Chevron7 na iPhone klienta"
         case .autogramMobile: return "Autogram v mobile"
         case .eidentita: return "eIDENTITA"
         }
