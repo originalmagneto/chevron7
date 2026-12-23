@@ -417,7 +417,7 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
 
         XCTAssertEqual(store.lastError, ZakoSessionStore.e2eUndeterminedQualificationMessage(try XCTUnwrap(store.electronicOriginal?.authorizations.first)))
         XCTAssertEqual(store.lastError,
-                       "Kvalifikáciu podpisu Ján Klient sa nepodarilo určiť. Záznam podľa postupu od 1. 1. 2027 musí uviesť druh autorizácie, preto tento podpis doň nemožno zapísať a dokument nemožno týmto postupom konvertovať. Do 31. 12. 2026 ho môžete konvertovať doterajším postupom: vypnite „Postup od 1. 1. 2027 vopred“ v Nastaveniach (EZZK).")
+                       "Kvalifikáciu podpisu Ján Klient sa nepodarilo určiť. Záznam podľa postupu od 1. 1. 2027 musí uviesť druh autorizácie, preto tento podpis doň nemožno zapísať a dokument nemožno týmto postupom konvertovať. Do 31. 12. 2026 ho môžete konvertovať doterajším postupom: vypnite „Postup od 1. 1. 2027 vopred“ v Nastaveniach, časť Zaručená konverzia, Podrobnosti.")
         XCTAssertNil(store.attestation.evidenceNumber, "no number is spent on a refusal")
         XCTAssertEqual(calls.value, 0, "nothing is converted")
         XCTAssertTrue(provider.requests.isEmpty)
