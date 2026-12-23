@@ -1,5 +1,6 @@
 #!/bin/bash
 # Prepare the native PDF reader for a device, an arm64 simulator or host-only tests.
+# `sources` only downloads and checks the parser sources, for NearbyVerifier/build.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -8,11 +9,12 @@ case "$platform" in
     iphoneos) target=arm64-apple-ios17.0 ;;
     iphonesimulator) target=arm64-apple-ios17.0-simulator ;;
     macosx) target=arm64-apple-macosx14.0 ;;
-    *) echo "Use iphoneos, iphonesimulator or macosx" >&2; exit 2 ;;
+    sources) target= ;;
+    *) echo "Use iphoneos, iphonesimulator, macosx or sources" >&2; exit 2 ;;
 esac
 mkdir -p ".build/$platform"
 out="$(pwd)/.build/$platform"
-sdk="$(xcrun --sdk "$platform" --show-sdk-path)"
+[[ "$platform" == sources ]] || sdk="$(xcrun --sdk "$platform" --show-sdk-path)"
 if [[ "$platform" == macosx ]]; then
     # The tests link the host's Homebrew libqpdf directly.
     include="$(brew --prefix qpdf)/include"
@@ -35,6 +37,7 @@ else
         c65364f01a47bdbbe3347288fcb47974138192b780827ef815fc677429733563
     dependency libjpeg-turbo-3.1.3 https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.3/libjpeg-turbo-3.1.3.tar.gz \
         075920b826834ac4ddf97661cc73491047855859affd671d52079c6867c1c6c0
+    [[ "$platform" != sources ]] || exit 0
     jpeg="$(pwd)/.build/libjpeg-turbo-3.1.3"
     qpdf="$(pwd)/.build/qpdf-12.4.3"
     include="$qpdf/include"

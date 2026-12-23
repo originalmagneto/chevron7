@@ -94,11 +94,12 @@ The same steps locally:
 ```bash
 cd Chevron7
 scripts/next-version.sh
-CHEVRON7_VERSION=1.5.0 ./build_app.sh --release package
+iOS/PDF/prepare.sh sources
+CHEVRON7_NEARBY=1 CHEVRON7_VERSION=1.5.0 ./build_app.sh --release package
 scripts/package-release.sh 1.5.0
 ```
 
-Every release since v0.22.2 is signed with the Developer ID of the Software s.r.o. (Q7AU96CW7H) and notarized; older releases were signed ad hoc, and releases up to v0.4.0 were published as Autogram macOS.
+Every release since v0.22.2 is signed with a Developer ID and notarized, up to v1.39.6 by the Software s.r.o. (Q7AU96CW7H), since v1.40.0 by Human in the Loop, s. r. o. (W6478B8RSC); older releases were signed ad hoc, and releases up to v0.4.0 were published as Autogram macOS.
 
 ## Architecture
 

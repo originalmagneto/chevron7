@@ -4,7 +4,8 @@ Chevron7 is distributed outside the Mac App Store, so a release must be signed w
 
 ## Team and certificate
 
-- Team: the Software s.r.o., Team ID `Q7AU96CW7H`. The signature reads `Developer ID Application: the Software s.r.o. (Q7AU96CW7H)`.
+- Team since 1.40.0: Human in the Loop, s. r. o., Team ID `W6478B8RSC`. The signature reads `Developer ID Application: Human in the Loop, s. r. o. (W6478B8RSC)`. Releases up to 1.39.6 were signed by the Software s.r.o. (`Q7AU96CW7H`); that certificate must stay valid, revoking it could block copies people have not updated.
+- Installed copies accept a new Developer ID as long as the Sparkle EdDSA key stays the same. Never change both in one release.
 - Only the team's Account Holder can create a Developer ID Application certificate; the portal disables that option for Admins. A cloud-managed certificate does not help here: it signs only through Xcode's archive and export, while this SwiftPM build signs with `codesign`.
 - The private key is generated on the signing Mac and only the certificate signing request (CSR) goes to the Account Holder. Keep an encrypted `.p12` backup of certificate and key: a lost key means revoking the certificate and creating a new one (at most five per team).
 
@@ -14,7 +15,7 @@ Chevron7 is distributed outside the Mac App Store, so a release must be signed w
 2. Save notarization credentials in the keychain. An Admin can notarize with their own Apple ID and an app-specific password (appleid.apple.com, Sign-In and Security, App-Specific Passwords):
 
    ```bash
-   xcrun notarytool store-credentials chevron7 --apple-id <apple id> --team-id Q7AU96CW7H
+   xcrun notarytool store-credentials chevron7 --apple-id <apple id> --team-id W6478B8RSC
    ```
 
 ## Release build, signature and notarization
@@ -22,13 +23,15 @@ Chevron7 is distributed outside the Mac App Store, so a release must be signed w
 ```bash
 cd Chevron7
 AUTOGRAM_JAVA_HOME=<Zulu FX 25> scripts/build-engine.sh
-CHEVRON7_VERSION=X.Y.Z ./build_app.sh --release package
+iOS/PDF/prepare.sh sources
+CHEVRON7_NEARBY=1 CHEVRON7_VERSION=X.Y.Z ./build_app.sh --release package
 app="$(swift build -c release --show-bin-path)/Chevron7.app"
 scripts/sign-release.sh "$app"
 NOTARY_KEYCHAIN_PROFILE=chevron7 scripts/notarize-release.sh "$app"
 scripts/package-release.sh X.Y.Z
-codesign --force --timestamp --sign "Developer ID Application: the Software s.r.o. (Q7AU96CW7H)" .build/release-dist/Chevron7-vX.Y.Z.dmg
+codesign --force --timestamp --sign "Developer ID Application: Human in the Loop, s. r. o. (W6478B8RSC)" .build/release-dist/Chevron7-vX.Y.Z.dmg
 NOTARY_KEYCHAIN_PROFILE=chevron7 scripts/notarize-release.sh .build/release-dist/Chevron7-vX.Y.Z.dmg
+scripts/check-release-team.sh W6478B8RSC "$app" .build/release-dist/Chevron7-vX.Y.Z.dmg
 (cd .build/release-dist && shasum -a 256 Chevron7-vX.Y.Z.dmg > SHA256SUMS.txt)
 ```
 
@@ -70,7 +73,7 @@ Store uploads:
 
 ## Releases from GitHub Actions
 
-`.github/workflows/release.yml` signs and notarizes the app and the DMG when all five Actions secrets below are set, signs ad hoc with a warning when none is set, and fails when only some are set:
+`.github/workflows/release.yml` signs and notarizes the app and the DMG with the five Actions secrets below, and publishing also needs `SPARKLE_PRIVATE_ED_KEY`. It fails before building when a secret is missing or when the certificate belongs to another team than `TEAM_ID` in the workflow. Before publishing, `scripts/check-release-team.sh` checks the team of every binary and of the DMG, and that the verifier for signing on the iPhone (`CHEVRON7_NEARBY=1`) is inside:
 
 | Secret | Content |
 |---|---|
@@ -107,7 +110,7 @@ Chevron7 checks for updates with Sparkle 2 (`AppUpdater`, menu "Skontrolovať ak
 
 - The key pair was made with Sparkle's `generate_keys --account chevron7` on the signing Mac; the private key lives in that login keychain and, exported with `-x`, in the Actions secret `SPARKLE_PRIVATE_ED_KEY`. The public key is in `build_app.sh`. Losing the private key means installed apps can no longer verify updates: keep an offline copy.
 - `scripts/sign-release.sh` signs Sparkle's Installer and Downloader XPC services (the Downloader keeps its entitlements), Autoupdate, Updater.app and the framework one by one before the rest.
-- `scripts/generate-appcast.sh` writes `appcast.xml` for the notarized DMG with the release notes embedded and the Ed25519 signature; the workflow uploads it with every release. Without the secret the release goes out without an appcast and with a warning.
+- `scripts/generate-appcast.sh` writes `appcast.xml` for the notarized DMG with the release notes embedded and the Ed25519 signature; the workflow uploads it with every release.
 - Verified locally on 2026-10-01: a signed 1.0.0 reading a local feed offered 1.0.1, installed it, relaunched, and kept its Developer ID signature and the Safari bridge agent.
 
 ## Download link and version

@@ -1,8 +1,8 @@
 # Publishes a GitHub release for every push to main that carries a feat, fix or
 # perf commit since the last native-v* tag. The version comes from those
 # commits (Chevron7/scripts/next-version.sh); nothing is committed back.
-# With the Developer ID secrets set, the app and the DMG are signed and
-# notarized (Chevron7/docs/RELEASING.md); without them the release stays ad hoc.
+# The app and the DMG are signed and notarized (Chevron7/docs/RELEASING.md).
+# Without the secrets, or with a certificate of another team, nothing is published.
 name: Release
 
 on:
@@ -26,6 +26,10 @@ on:
 
 permissions:
   contents: write
+
+env:
+  # Human in the Loop, s. r. o.
+  TEAM_ID: W6478B8RSC
 
 concurrency:
   group: release
@@ -62,38 +66,32 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Decide whether to sign
-        id: signing
+      # A published version reaches installed copies as an update, so it is never
+      # signed ad hoc and never goes out without the update feed.
+      - name: Require the signing secrets
         if: steps.version.outputs.version != ''
         env:
-          P12: ${{ secrets.DEVELOPER_ID_APPLICATION_P12 }}
-          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_APPLICATION_P12_PASSWORD }}
-          API_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
-          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          API_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
-          REQUIRE_SIGNING: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
+          DEVELOPER_ID_APPLICATION_P12: ${{ secrets.DEVELOPER_ID_APPLICATION_P12 }}
+          DEVELOPER_ID_APPLICATION_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_APPLICATION_P12_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          SPARKLE_PRIVATE_ED_KEY: ${{ secrets.SPARKLE_PRIVATE_ED_KEY }}
+          PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
         run: |
-          set_names=()
+          names=(DEVELOPER_ID_APPLICATION_P12 DEVELOPER_ID_APPLICATION_P12_PASSWORD APPLE_API_KEY_P8 APPLE_API_KEY_ID APPLE_API_ISSUER_ID)
+          [[ "$PUBLISH" != true ]] || names+=(SPARKLE_PRIVATE_ED_KEY)
           missing=()
-          for name in P12 P12_PASSWORD API_KEY API_KEY_ID API_ISSUER; do
-            if [[ -n "${!name}" ]]; then set_names+=("$name"); else missing+=("$name"); fi
+          for name in "${names[@]}"; do
+            [[ -n "${!name}" ]] || missing+=("$name")
           done
-          if [[ ${#set_names[@]} -eq 0 ]]; then
-            if [[ "$REQUIRE_SIGNING" == true ]]; then
-              echo "::error::A test build requires Developer ID signing and notarization secrets."
-              exit 1
-            fi
-            echo "::warning::No Developer ID secrets: this release is signed ad hoc and not notarized."
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          elif [[ ${#missing[@]} -gt 0 ]]; then
-            echo "::error::Incomplete Developer ID secrets, missing: ${missing[*]}"
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::error::Missing signing secrets: ${missing[*]}"
             exit 1
-          else
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Import the Developer ID identity and the notary key
-        if: steps.signing.outputs.enabled == 'true'
+        if: steps.version.outputs.version != ''
         env:
           P12: ${{ secrets.DEVELOPER_ID_APPLICATION_P12 }}
           P12_PASSWORD: ${{ secrets.DEVELOPER_ID_APPLICATION_P12_PASSWORD }}
@@ -117,8 +115,8 @@ jobs:
 
           # The SHA-1 hash, so another Developer ID identity in the owner's
           # keychains can never be picked or make the name ambiguous.
-          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/ { print $2; exit }')"
-          [[ -n "$identity" ]] || { echo "Developer ID Application identity not found in the .p12" >&2; exit 1; }
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk -v team="($TEAM_ID)\"" '/"Developer ID Application:/ && index($0, team) { print $2; exit }')"
+          [[ -n "$identity" ]] || { echo "::error::The .p12 has no valid Developer ID Application identity of team $TEAM_ID"; exit 1; }
 
           printf '%s' "$API_KEY" | /usr/bin/base64 -D > "$RUNNER_TEMP/AuthKey.p8"
           chmod 600 "$RUNNER_TEMP/AuthKey.p8"
@@ -151,11 +149,18 @@ jobs:
         if: steps.version.outputs.version != ''
         run: AUTOGRAM_JAVA_HOME="$JAVA_HOME" Chevron7/scripts/build-engine.sh
 
+      # The verifier for signing on the owner's iPhone builds its PDF parser from
+      # pinned sources, which the checkout does not contain.
+      - name: Fetch the PDF parser sources
+        if: steps.version.outputs.version != ''
+        run: Chevron7/iOS/PDF/prepare.sh sources
+
       - name: Build Chevron7.app
         if: steps.version.outputs.version != ''
         working-directory: Chevron7
         env:
           CHEVRON7_VERSION: ${{ steps.version.outputs.version }}
+          CHEVRON7_NEARBY: "1"
         run: |
           export DEVELOPER_DIR="$(xcode-select -p)"
           xcodebuild -version
@@ -175,7 +180,7 @@ jobs:
           retention-days: 90
 
       - name: Sign and notarize Chevron7.app
-        if: steps.signing.outputs.enabled == 'true'
+        if: steps.version.outputs.version != ''
         working-directory: Chevron7
         run: |
           app="$(swift build -c release --show-bin-path)/Chevron7.app"
@@ -187,7 +192,7 @@ jobs:
         run: Chevron7/scripts/package-release.sh "${{ steps.version.outputs.version }}" "$RUNNER_TEMP/dist"
 
       - name: Sign and notarize the DMG
-        if: steps.signing.outputs.enabled == 'true'
+        if: steps.version.outputs.version != ''
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -195,17 +200,21 @@ jobs:
           codesign --force --timestamp --sign "$CODE_SIGN_IDENTITY" "$dmg"
           Chevron7/scripts/notarize-release.sh "$dmg"
 
+      - name: Check the team and the iPhone verifier
+        if: steps.version.outputs.version != ''
+        working-directory: Chevron7
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          app="$(swift build -c release --show-bin-path)/Chevron7.app"
+          scripts/check-release-team.sh "$TEAM_ID" "$app" "$RUNNER_TEMP/dist/Chevron7-v$VERSION.dmg"
+
       - name: Generate the Sparkle appcast
-        if: steps.signing.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish)
+        if: steps.version.outputs.version != '' && (github.event_name != 'workflow_dispatch' || inputs.publish)
         env:
           VERSION: ${{ steps.version.outputs.version }}
           SPARKLE_PRIVATE_ED_KEY: ${{ secrets.SPARKLE_PRIVATE_ED_KEY }}
-        run: |
-          if [[ -z "$SPARKLE_PRIVATE_ED_KEY" ]]; then
-            echo "::warning::No SPARKLE_PRIVATE_ED_KEY: this release has no appcast, installed apps will not be offered it."
-            exit 0
-          fi
-          Chevron7/scripts/generate-appcast.sh "$VERSION" "$RUNNER_TEMP/dist"
+        run: Chevron7/scripts/generate-appcast.sh "$VERSION" "$RUNNER_TEMP/dist"
 
       # One DMG under a fixed name, so that
       # https://github.com/originalmagneto/chevron7/releases/latest/download/Chevron7.dmg
@@ -227,17 +236,15 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           Chevron7/scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
-          appcast=()
-          [[ -f "$RUNNER_TEMP/dist/appcast.xml" ]] && appcast=("$RUNNER_TEMP/dist/appcast.xml")
           gh release create "native-v$VERSION" \
             --target "$GITHUB_SHA" \
             --title "Chevron7 v$VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             "$RUNNER_TEMP/dist/Chevron7.dmg" \
-            "${appcast[@]}"
+            "$RUNNER_TEMP/dist/appcast.xml"
 
       - name: Upload the signed test build
-        if: github.event_name == 'workflow_dispatch' && !inputs.publish && steps.signing.outputs.enabled == 'true'
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish && steps.version.outputs.version != ''
         uses: actions/upload-artifact@v4
         with:
           name: Chevron7-v${{ steps.version.outputs.version }}-test-${{ github.run_id }}
