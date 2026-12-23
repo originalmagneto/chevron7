@@ -81,7 +81,7 @@ This replaces the decision above. The owner: Sectigo Qualified by default for ev
 
 - `TimestampAuthority.defaultURL` is Sectigo. A stored BOSA moves to it once (`AppSettings.timestampDefaultRevision`); a BOSA chosen later stays.
 - A batch of more than one PDF signed as PAdES swaps Sectigo for BOSA (`authorityURL(forSelected:signsXAdES:inBatch:)`). An ASiC-E batch stays on Sectigo, because slovensko.sk does not show BOSA in XAdES. The app does not space the requests out; it recommends one shared container instead.
-- ZaKo asks `TimestampAuthority.zakoURL` (Sectigo) for the record and the client output, also when it resumes a conversion stored by an earlier version. There is no fallback, so an outage stops the signature. The authorization screen says so.
+- ZaKo asks `TimestampAuthority.zakoURL` (Sectigo) for the record and the client output, also when it resumes a conversion stored by an earlier version. There is no fallback, also in the Keychain and Demo signers (`SigningRequest.timestampFallbacks`), so an outage stops the signature. The authorization screen says so.
 - Not verified: a PAdES with a Sectigo timestamp on slovensko.sk, and how Sectigo treats requests closer than 15 seconds apart. A conversion asks for two or more timestamps itself.
 
 ## Method

@@ -756,7 +756,7 @@ final class SigningSessionStore {
     /// authority, so the Settings choice would be a false claim on that path.
     func stampTimestampAuthorityName(viaMobile: Bool, timestamped: Bool) -> String? {
         guard timestamped else { return nil }
-        return viaMobile ? Self.mobileTimestampAuthorityLabel : settings.activeTSA.name
+        return viaMobile ? Self.mobileTimestampAuthorityLabel : timestampAuthority(for: outputFormat).name
     }
 
     /// The switch shows on and locked when the card must timestamp and nothing else can sign.
@@ -992,7 +992,7 @@ final class SigningSessionStore {
                     qualification: identities.first(where: { $0.id == selectedIdentityID })?.isQualified == true
                         ? "Kvalifikovaný elektronický podpis" : nil,
                     certificateName: identities.first(where: { $0.id == selectedIdentityID })?.label,
-                    timestampAuthorityName: timestamped ? settings.activeTSA.name : nil,
+                    timestampAuthorityName: timestamped ? timestampAuthority(for: outputFormat).name : nil,
                     layout: visualSignatureLayout)
             } else {
                 visualStamp = nil

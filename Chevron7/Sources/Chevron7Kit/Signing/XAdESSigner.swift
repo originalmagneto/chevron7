@@ -52,7 +52,8 @@ public struct XAdESSigner: Sendable {
                      certificate: SecCertificate,
                      signer: RawSigner,
                      includeTimestamp: Bool,
-                     tsaURL: URL?) async throws -> XAdESResult {
+                     tsaURL: URL?,
+                     timestampFallbacks: [URL] = TimestampAuthority.xadesQualifiedURLs) async throws -> XAdESResult {
         let signatureMethod = signer.signatureMethodURI
 
         let certificateDER = Data(SecCertificateCopyData(certificate) as Data)
@@ -117,7 +118,7 @@ public struct XAdESSigner: Sendable {
                 for: Data(signatureValueC14N.utf8),
                 tsaURL: URL(string: TimestampAuthority.authorityURL(forSelected: tsaURL.absoluteString,
                                                                      signsXAdES: true)) ?? tsaURL,
-                fallbacks: TimestampAuthority.xadesQualifiedURLs)
+                fallbacks: timestampFallbacks)
             timestampGenTime = reply.genTime
             let tsID = "TS-" + UUID().uuidString.lowercased()
             unsignedBlock =

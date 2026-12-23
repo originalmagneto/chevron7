@@ -265,6 +265,23 @@ final class TimestampClientTests: XCTestCase {
         XCTAssertEqual(custom.timestampAuthority(signsXAdES: true).url, "https://tsa.kancelaria.test/tsp")
     }
 
+    /// The Keychain and Demo signers ask nobody beyond an explicit list, so ZaKo has no fallback there either.
+    func testAnExplicitListLeavesLocalSignersNoOtherAuthority() async throws {
+        var zako = SigningRequest(pdfData: Data("d".utf8), identityID: "id", includeTimestamp: true,
+                                  tsaURL: TimestampAuthority.zakoURL)
+        XCTAssertEqual(zako.timestampFallbacks(signsXAdES: true), TimestampAuthority.xadesQualifiedURLs)
+        XCTAssertEqual(zako.timestampFallbacks(signsXAdES: false), TimestampAuthority.qualifiedURLs)
+        zako.timestampServers = [TimestampAuthority.zakoURL]
+        for signsXAdES in [true, false] {
+            let transport = URLRecordingTransport(response: Data())
+            _ = try? await RFC3161TimestampClient(transport: transport).requestToken(
+                for: zako.pdfData, tsaURL: try XCTUnwrap(URL(string: TimestampAuthority.zakoURL)),
+                fallbacks: zako.timestampFallbacks(signsXAdES: signsXAdES))
+            let asked = await transport.asked().map(\.absoluteString)
+            XCTAssertEqual(asked, [TimestampAuthority.sectigoQualifiedURL])
+        }
+    }
+
     /// The local XAdES signer (Keychain, Demo) asks Sectigo for BOSA and never falls back to BOSA.
     func testTheTimestampClientUsesTheGivenFallbacks() async throws {
         let transport = URLRecordingTransport(response: Data())

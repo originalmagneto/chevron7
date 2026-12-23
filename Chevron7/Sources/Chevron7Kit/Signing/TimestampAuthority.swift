@@ -103,7 +103,7 @@ public struct TimestampAuthority: Codable, Hashable, Identifiable, Sendable {
 
     /// Shown before a conversion is authorized.
     public static let zakoLimitNote =
-        "Zaručená konverzia pri podpise kartou používa časovú pečiatku len od Sectigo. Ak služba neodpovie, autorizáciu treba zopakovať neskôr. Sectigo žiada pri automatizovanom pečiatkovaní odstup aspoň 15 sekúnd, preto nespúšťajte konverzie tesne po sebe."
+        "Zaručená konverzia pri podpise kartou používa časovú pečiatku len od Sectigo. Ak služba neodpovie, konverzia sa nedokončí a treba ju zopakovať neskôr. Sectigo žiada pri automatizovanom pečiatkovaní odstup aspoň 15 sekúnd, preto nespúšťajte konverzie tesne po sebe."
 
     /// Shown under the pickers while BOSA is chosen for (or could reach) an ASiC-E signature.
     public static let xadesSubstitutionNote =
@@ -131,5 +131,16 @@ public struct TimestampAuthority: Codable, Hashable, Identifiable, Sendable {
             }
         }
         return all
+    }
+}
+
+extension SigningRequest {
+    /// What a local signer asks after `tsaURL`: an explicit list (ZaKo) allows nothing beyond
+    /// itself, otherwise the built-in qualified authorities for the format.
+    func timestampFallbacks(signsXAdES: Bool) -> [URL] {
+        if let timestampServers, !timestampServers.isEmpty {
+            return timestampServers.compactMap(URL.init(string:))
+        }
+        return signsXAdES ? TimestampAuthority.xadesQualifiedURLs : TimestampAuthority.qualifiedURLs
     }
 }

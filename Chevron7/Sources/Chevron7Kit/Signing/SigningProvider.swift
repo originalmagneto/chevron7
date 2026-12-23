@@ -583,7 +583,9 @@ public final class DemoSigningProvider: QualifiedSigningProviding, @unchecked Se
                 throw SigningError.timestampFailed
             }
             let reply = try await RFC3161TimestampClient().requestToken(for: request.pdfData,
-                                                                        tsaURL: tsaURL)
+                                                                        tsaURL: tsaURL,
+                                                                        fallbacks: request.timestampFallbacks(
+                                                                            signsXAdES: request.outputFormat == .attachedASIC))
             timestampGenTime = reply.genTime
             timestampTokenData = reply.token
         }

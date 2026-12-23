@@ -381,7 +381,7 @@ struct SigningPrepareView: View {
                 visualState.setContent(
                     signerName: store.displayName(),
                     qualification: SigningSessionStore.qualifiedSignatureLabel,
-                    timestampAuthorityName: store.includeQualifiedTimestamp ? store.settings.activeTSA.name : nil)
+                    timestampAuthorityName: store.includeQualifiedTimestamp ? store.timestampAuthority(for: store.outputFormat).name : nil)
             } else {
                 visualState.setContent(
                     signerName: "Podpisový certifikát",
@@ -396,7 +396,7 @@ struct SigningPrepareView: View {
             qualification: identity.isQualified
                 ? "Kvalifikovaný elektronický podpis"
                 : "Nekvalifikovaný certifikát",
-            timestampAuthorityName: store.addsQualifiedTimestamp(viaMobile: false) ? store.settings.activeTSA.name : nil
+            timestampAuthorityName: store.addsQualifiedTimestamp(viaMobile: false) ? store.timestampAuthority(for: store.outputFormat).name : nil
         )
     }
 

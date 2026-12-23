@@ -31,6 +31,7 @@ public struct PAdESSigner: Sendable {
                      reason: String = "Autorizácia dokumentu - Chevron7",
                      includeTimestamp: Bool,
                      tsaURL: URL?,
+                     timestampFallbacks: [URL] = TimestampAuthority.qualifiedURLs,
                      stamp: VisualStampSpec? = nil) async throws -> Data {
         var base = pdf
         if base.last != UInt8(ascii: "\n") { base.append(Data("\n".utf8)) }
@@ -258,7 +259,8 @@ public struct PAdESSigner: Sendable {
                                           certificateDER: certificateDER,
                                           signer: signer,
                                           includeTimestamp: includeTimestamp,
-                                          tsaURL: tsaURL)
+                                          tsaURL: tsaURL,
+                                          timestampFallbacks: timestampFallbacks)
         let hex = cms.map { String(format: "%02X", $0) }.joined()
         guard hex.count <= Self.contentsHexCapacity else {
             throw PAdESError.contentsTooLarge(required: cms.count)
@@ -272,7 +274,8 @@ public struct PAdESSigner: Sendable {
                          certificateDER: Data,
                          signer: RawSigner,
                          includeTimestamp: Bool,
-                         tsaURL: URL?) async throws -> Data {
+                         tsaURL: URL?,
+                         timestampFallbacks: [URL]) async throws -> Data {
         let contentTypeAttr = DER.tlv(0x30, DER.oid("1.2.840.113549.1.9.3") +
             DER.tlv(0x31, DER.oid("1.2.840.113549.1.7.1")))
         let messageDigestAttr = DER.tlv(0x30, DER.oid("1.2.840.113549.1.9.4") +
@@ -302,7 +305,8 @@ public struct PAdESSigner: Sendable {
         var unsignedAttrs = Data()
         if includeTimestamp {
             guard let tsaURL, tsaURL.scheme != nil else { throw SigningError.timestampFailed }
-            let reply = try await RFC3161TimestampClient().requestToken(for: signature, tsaURL: tsaURL)
+            let reply = try await RFC3161TimestampClient().requestToken(for: signature, tsaURL: tsaURL,
+                                                                        fallbacks: timestampFallbacks)
             let tsrAttr = DER.tlv(0x30, DER.oid("1.2.840.113549.1.9.16.2.14") +
                 DER.tlv(0x31, DER.octetString(reply.token)))
             unsignedAttrs = DER.tlv(0xA1, tsrAttr)
