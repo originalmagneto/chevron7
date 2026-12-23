@@ -235,12 +235,15 @@ public struct AppSettings: Codable, Sendable {
         }
         return url
     }
+    /// 1: the default timestamp authority changed from BOSA to Sectigo.
+    private static let timestampDefaultRevision = 1
+
     private enum CodingKeys: String, CodingKey {
         case aiMode, aiPrompt
         case omlxURL, omlxModel
         case ollamaURL, ollamaModel
         case openAICompatibleBaseURL, openAICompatibleModel
-        case customTSAServers, selectedTSAURL, legacyTSAURL = "tsaURL"
+        case customTSAServers, selectedTSAURL, timestampDefaultRevision, legacyTSAURL = "tsaURL"
         case pdfaMode, profiles, activeProfileID
         case ezzkICO, ezzkUsername, ezzkNotificationEmail, ezzkEdeskAddress, ezzkMode, ezzkPersonName
         case retainRecentDocuments
@@ -264,7 +267,7 @@ public struct AppSettings: Codable, Sendable {
                 openAICompatibleBaseURL: String = "https://api.openai.com/v1",
                 openAICompatibleModel: String = "gpt-4o-mini",
                 customTSAServers: [String] = [],
-                selectedTSAURL: String = TimestampAuthority.legacyDefaultURL,
+                selectedTSAURL: String = TimestampAuthority.defaultURL,
                 pdfaMode: PDFAConversionMode = .vectorPreserving,
                 profiles: [AdvocateProfile] = [],
                 activeProfileID: UUID? = nil,
@@ -354,7 +357,13 @@ public struct AppSettings: Codable, Sendable {
         } else if let legacy, !legacy.isEmpty, !TimestampAuthority.isRetiredUnqualified(legacy) {
             self.selectedTSAURL = legacy
         } else {
-            self.selectedTSAURL = TimestampAuthority.legacyDefaultURL
+            self.selectedTSAURL = TimestampAuthority.defaultURL
+        }
+        // Every save wrote the old default BOSA, so a stored BOSA cannot be told apart from a
+        // deliberate pick. It moves to the new default once; a BOSA chosen later stays.
+        let revision = (try? container.decodeIfPresent(Int.self, forKey: .timestampDefaultRevision)) ?? 0
+        if revision < Self.timestampDefaultRevision, TimestampAuthority.isUnseenInXAdES(self.selectedTSAURL) {
+            self.selectedTSAURL = TimestampAuthority.defaultURL
         }
 
         self.pdfaMode = try container.decodeIfPresent(PDFAConversionMode.self, forKey: .pdfaMode) ?? .vectorPreserving
@@ -399,6 +408,7 @@ public struct AppSettings: Codable, Sendable {
         try container.encode(openAICompatibleModel, forKey: .openAICompatibleModel)
         try container.encode(customTSAServers, forKey: .customTSAServers)
         try container.encode(selectedTSAURL, forKey: .selectedTSAURL)
+        try container.encode(Self.timestampDefaultRevision, forKey: .timestampDefaultRevision)
         try container.encode(pdfaMode, forKey: .pdfaMode)
         try container.encode(profiles, forKey: .profiles)
         try container.encodeIfPresent(activeProfileID, forKey: .activeProfileID)
@@ -440,11 +450,11 @@ public struct AppSettings: Codable, Sendable {
     }
 
     /// The authority a signature of this format uses: `activeTSA`, except that an XAdES
-    /// (ASiC-E) signature never gets one slovensko.sk cannot see
-    /// (`TimestampAuthority.authorityURL(forSelected:signsXAdES:)`).
-    public func timestampAuthority(signsXAdES: Bool) -> TimestampAuthority {
+    /// (ASiC-E) signature never gets one slovensko.sk cannot see and a batch of PDFs does not
+    /// ask Sectigo (`TimestampAuthority.authorityURL(forSelected:signsXAdES:)`).
+    public func timestampAuthority(signsXAdES: Bool, inBatch: Bool = false) -> TimestampAuthority {
         let active = activeTSA
-        let url = TimestampAuthority.authorityURL(forSelected: active.url, signsXAdES: signsXAdES)
+        let url = TimestampAuthority.authorityURL(forSelected: active.url, signsXAdES: signsXAdES, inBatch: inBatch)
         guard url != active.url else { return active }
         return availableTSAServers.first { $0.url == url }
             ?? TimestampAuthority.builtIn.first { $0.url == url }

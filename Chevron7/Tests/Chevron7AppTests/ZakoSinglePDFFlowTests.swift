@@ -32,8 +32,8 @@ final class ZakoSinglePDFFlowTests: XCTestCase {
         XCTAssertTrue(request.includeTimestamp, "outside Demo the one PDF is always Baseline T")
         XCTAssertTrue(request.extraFiles.isEmpty)
         XCTAssertFalse(request.signsExtraFilesAsDataObjects)
-        XCTAssertEqual(request.timestampServers, TimestampAuthority.zakoPAdESQualifiedURLs.map(\.absoluteString))
-        XCTAssertEqual(request.tsaURL, TimestampAuthority.zakoPAdESQualifiedURLs.first?.absoluteString)
+        XCTAssertEqual(request.timestampServers, [TimestampAuthority.zakoURL])
+        XCTAssertEqual(request.tsaURL, TimestampAuthority.zakoURL)
         let clause = try XCTUnwrap(request.appendedClause)
         let renderedXML = try XCTUnwrap(renderer.renderedXML.first)
         XCTAssertEqual(renderer.renderedForms, [.clause_1_3])
@@ -43,9 +43,9 @@ final class ZakoSinglePDFFlowTests: XCTestCase {
         XCTAssertEqual(clause.attachmentName, ConversionOutputNaming.containerClauseName(evidenceNumber: number))
         XCTAssertEqual(clause.attachmentMimeType, AppendedClause.xdcMimeType)
         XCTAssertTrue(renderedXML.contains("PDF/A-3"), "the clause names the delivered PDF/A-3")
-        // The record keeps the XAdES order of its own authorities.
+        // The record asks the same authority.
         let recordRequest = try XCTUnwrap(provider.recordRequests.first)
-        XCTAssertEqual(recordRequest.timestampServers, TimestampAuthority.zakoQualifiedURLs.map(\.absoluteString))
+        XCTAssertEqual(recordRequest.timestampServers, [TimestampAuthority.zakoURL])
         XCTAssertNil(recordRequest.appendedClause)
     }
 
@@ -268,8 +268,8 @@ final class ZakoSinglePDFFlowTests: XCTestCase {
         XCTAssertNil(request.appendedClause)
         XCTAssertTrue(request.signsExtraFilesAsDataObjects)
         XCTAssertEqual(request.filename, "Zmluva o dielo.pdf")
-        XCTAssertEqual(request.timestampServers, TimestampAuthority.zakoQualifiedURLs.map(\.absoluteString))
-        XCTAssertEqual(request.tsaURL, TimestampAuthority.zakoQualifiedURLs.first?.absoluteString)
+        XCTAssertEqual(request.timestampServers, [TimestampAuthority.zakoURL])
+        XCTAssertEqual(request.tsaURL, TimestampAuthority.zakoURL)
         XCTAssertEqual(request.extraFiles.map(\.path),
                        ["mimetype", "Zmluva o dielo.pdf",
                         ConversionOutputNaming.containerClauseName(evidenceNumber: number), "META-INF/manifest.xml"])

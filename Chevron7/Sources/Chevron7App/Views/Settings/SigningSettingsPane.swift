@@ -65,6 +65,7 @@ struct SigningSettingsPane: View {
                 }
                 if TimestampAuthority.isUnseenInXAdES(settings.activeTSA.url) {
                     Label(TimestampAuthority.xadesSubstitutionNote, systemImage: "info.circle")
+                    Label(TimestampAuthority.bosaTermsNote, systemImage: "info.circle")
                 }
             }
 
@@ -137,7 +138,7 @@ struct SigningSettingsPane: View {
         guard let server = tsaToDelete else { return }
         settingsStore.settings.customTSAServers.removeAll { $0 == server }
         if settingsStore.settings.selectedTSAURL == server {
-            settingsStore.settings.selectedTSAURL = TimestampAuthority.legacyDefaultURL
+            settingsStore.settings.selectedTSAURL = TimestampAuthority.defaultURL
         }
         tsaToDelete = nil
     }

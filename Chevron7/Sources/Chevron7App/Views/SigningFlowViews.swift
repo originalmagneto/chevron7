@@ -1417,7 +1417,7 @@ struct SigningBatchView: View {
                                     .foregroundStyle(.orange)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            if let note = store.timestampAuthoritySubstitutionNote {
+                            if let note = store.batchTimestampAuthorityNote {
                                 Label(note, systemImage: "info.circle")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)

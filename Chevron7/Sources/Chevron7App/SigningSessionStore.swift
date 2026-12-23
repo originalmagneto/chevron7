@@ -305,8 +305,9 @@ final class SigningSessionStore {
 
     /// The authority a signature in `format` uses for the current choice: an ASiC-E never gets
     /// BOSA, whose timestamp slovensko.sk does not see in XAdES, and takes Sectigo instead.
-    func timestampAuthority(for format: SigningOutputFormat) -> TimestampAuthority {
-        settings.timestampAuthority(signsXAdES: format == .attachedASIC)
+    /// A PDF signed together with others takes BOSA instead of Sectigo (`documentCount`).
+    func timestampAuthority(for format: SigningOutputFormat, documentCount: Int = 1) -> TimestampAuthority {
+        settings.timestampAuthority(signsXAdES: format == .attachedASIC, inBatch: documentCount > 1)
     }
 
     /// The authority URL the next signature in the current format sends to the engine.
@@ -316,6 +317,20 @@ final class SigningSessionStore {
     var timestampAuthoritySubstitutionNote: String? {
         outputFormat == .attachedASIC && TimestampAuthority.isUnseenInXAdES(selectedTSAURL)
             ? TimestampAuthority.xadesSubstitutionNote : nil
+    }
+
+    /// Shown under the picker of a batch: which authority it really asks, and Sectigo's limit.
+    var batchTimestampAuthorityNote: String? {
+        guard batchItems.count > 1 else { return timestampAuthoritySubstitutionNote }
+        let authority = timestampAuthority(for: outputFormat, documentCount: batchItems.count)
+        if outputFormat == .embeddedPAdES {
+            return authority.url == selectedTSAURL ? nil : TimestampAuthority.batchSubstitutionNote
+        }
+        guard TimestampAuthority.isSectigoQualified(authority.url), batchASiCPackaging == .perDocument else {
+            return timestampAuthoritySubstitutionNote
+        }
+        return [timestampAuthoritySubstitutionNote, TimestampAuthority.batchContainersNote]
+            .compactMap { $0 }.joined(separator: " ")
     }
 
     var batchASiCPackaging: AppSettings.BatchASiCPackaging {
@@ -1303,7 +1318,8 @@ final class SigningSessionStore {
             asicPackaging: batchASiCPackaging,
             containerStem: nil,
             includeQualifiedTimestamp: addsQualifiedTimestamp(viaMobile: false),
-            tsaURL: addsQualifiedTimestamp(viaMobile: false) ? signatureTSAURL : nil,
+            tsaURL: addsQualifiedTimestamp(viaMobile: false)
+                ? timestampAuthority(for: outputFormat, documentCount: batchItems.count).url : nil,
             convertToPDFA: convertToPDFA,
             pdfaMode: pdfaMode,
             selectedIdentityID: identityID,
@@ -1399,7 +1415,7 @@ final class SigningSessionStore {
         snapshot.includeQualifiedTimestamp = addsQualifiedTimestamp(viaMobile: false)
         snapshot.includeContentTimestamp = addsContentTimestamp(viaMobile: false)
         snapshot.tsaURL = snapshot.includeQualifiedTimestamp || snapshot.includeContentTimestamp
-            ? timestampAuthority(for: snapshot.outputFormat).url : nil
+            ? timestampAuthority(for: snapshot.outputFormat, documentCount: batchItems.count).url : nil
         snapshot.convertToPDFA = convertToPDFA
         snapshot.pdfaMode = pdfaMode
     }
