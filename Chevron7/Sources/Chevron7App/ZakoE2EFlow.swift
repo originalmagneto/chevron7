@@ -618,7 +618,7 @@ extension ZakoSessionStore {
     }
 
     private static func hex(_ data: Data) -> String {
-        data.map { String(format: "%02x", $0) }.joined()
+        data.hexEncoded()
     }
 
     /// The `.signed` register row of an E→E conversion, with the verification evidence stored

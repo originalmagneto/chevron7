@@ -259,7 +259,7 @@ public struct PAdESSigner: Sendable {
                                           signer: signer,
                                           includeTimestamp: includeTimestamp,
                                           tsaURL: tsaURL)
-        let hex = cms.map { String(format: "%02X", $0) }.joined()
+        let hex = cms.hexEncoded(uppercase: true)
         guard hex.count <= Self.contentsHexCapacity else {
             throw PAdESError.contentsTooLarge(required: cms.count)
         }
