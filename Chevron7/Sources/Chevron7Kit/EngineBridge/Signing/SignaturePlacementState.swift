@@ -71,7 +71,7 @@ public final class SignaturePlacementState {
         if sourceURL.pathExtension.lowercased() == "pdf" {
             asset = try assetStore.importPDF(sourceURL, pageIndex: pdfPageIndex)
         } else {
-            asset = try assetStore.importPNG(sourceURL)
+            asset = try assetStore.importImage(sourceURL)
         }
         refreshAssets()
         select(asset)

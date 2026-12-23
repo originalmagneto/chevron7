@@ -51,6 +51,29 @@ public struct SignatureAssetStore {
         return SignatureAsset(id: id, kind: .png, managedFilename: managedFilename)
     }
 
+    /// PNG or JPEG. A JPEG (often a phone photo) is turned upright and stored as PNG,
+    /// the only format the library keeps.
+    public func importImage(_ sourceURL: URL) throws -> SignatureAsset {
+        guard let source = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
+              let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }) else {
+            throw SignatureAssetStoreError.unreadableArtwork
+        }
+        guard type.conforms(to: .jpeg) else { return try importPNG(sourceURL) }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2400,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            throw SignatureAssetStoreError.unreadableArtwork
+        }
+        let id = UUID()
+        let managedFilename = managedFilename(for: id)
+        let destination = try prepareManagedURL(filename: managedFilename)
+        try pngData(for: image).write(to: destination, options: .withoutOverwriting)
+        return SignatureAsset(id: id, kind: .png, managedFilename: managedFilename)
+    }
+
     public func importPDF(_ sourceURL: URL, pageIndex: Int) throws -> SignatureAsset {
         guard let document = PDFDocument(url: sourceURL),
               let page = document.page(at: pageIndex) else {

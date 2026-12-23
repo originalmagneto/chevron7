@@ -24,7 +24,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .profile: "Údaje advokáta do doložky a záznamu o konverzii"
         case .ezzk: "Evidencia zaručených konverzií"
-        case .signing: "Časová pečiatka a formát PDF/A"
+        case .signing: "Grafické podpisy, časová pečiatka a formát PDF/A"
         case .mobile: "Podpis občianskym preukazom cez iPhone a eIdentitu"
         case .browserFinder: "Podpisovanie z prehliadačov a kontextovej ponuky Findera"
         case .assistants: "Overte podpisy v PDF alebo ASiC-E z chatu. Každý podpis potvrdíte osobne v Chevron7."

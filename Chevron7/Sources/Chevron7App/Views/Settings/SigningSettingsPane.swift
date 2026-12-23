@@ -6,7 +6,7 @@ import SwiftUI
 
 struct SigningSettingsPane: View {
     @Bindable var settingsStore: AppSettingsStore
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.settingsReadDeviceStatus) private var readDeviceStatus
     let showAdvanced: Bool
     @State private var newTSAURL = ""
     @State private var tsaTestStatus: String?
@@ -20,13 +20,7 @@ struct SigningSettingsPane: View {
         let settings = settingsStore.settings
         let customActive = SettingsAdvancedState.customTSAIsActive(settings)
         SettingsPaneForm(pane: .signing, pills: SettingsStatus.signing(settings)) {
-            if PhoneSync.isAvailable {
-                Section {
-                    Button("Moje podpisy…", systemImage: "signature") { openWindow(id: MacInkLibraryView.windowID) }
-                } footer: {
-                    Text("Spravujte grafické podpisy a ich synchronizáciu s iPhonom aj bez otvoreného PDF.")
-                }
-            }
+            SignatureLibrarySection(store: readDeviceStatus ? SignatureAssetStore() : nil)
 
             Section {
                 Picker("Aktívna TSA", selection: $settingsStore.settings.selectedTSAURL) {

@@ -62,6 +62,15 @@ final class SettingsHarmonySnapshotTests: XCTestCase {
                     try captureAppScreen(screen, named: "\(pane.rawValue)-\(Int(size.width))", dark: dark, size: size, in: output)
                 }
             }
+            let libraryRoot = output.appendingPathComponent("library-\(UUID().uuidString)")
+            let library = SignatureAssetStore(applicationSupportRoot: libraryRoot)
+            defer { try? FileManager.default.removeItem(at: libraryRoot) }
+            for text in ["J. Testovací", "Ján T.", "JT"] { _ = try library.importImage(try inkPNG(text, in: output)) }
+            for width in [540, 680] {
+                try captureAppScreen(Form { SignatureLibrarySection(store: library) }.settingsForm(),
+                                     named: "signature-library-\(width)", dark: dark,
+                                     size: NSSize(width: CGFloat(width), height: 420), in: output)
+            }
             let populated = makeSettingsStore()
             let profile = AdvocateProfile(fullName: "Mgr. Ján Testovací", officeName: "Skúšobná kancelária")
             populated.settings.profiles = [profile]
@@ -77,5 +86,18 @@ final class SettingsHarmonySnapshotTests: XCTestCase {
             try captureAppScreen(QualifiedValidationServiceSheet(onAdd: { _ in }), named: "validation-service", dark: dark,
                         size: NSSize(width: 460, height: 332), in: output)
         }
+    }
+
+    private func inkPNG(_ text: String, in folder: URL) throws -> URL {
+        let image = NSImage(size: NSSize(width: 260, height: 90), flipped: false) { rect in
+            (text as NSString).draw(in: rect.insetBy(dx: 12, dy: 14), withAttributes: [
+                .font: NSFont(name: "Snell Roundhand", size: 44) ?? .systemFont(ofSize: 44),
+                .foregroundColor: NSColor(red: 0.1, green: 0.15, blue: 0.5, alpha: 1)])
+            return true
+        }
+        let bitmap = try XCTUnwrap(image.tiffRepresentation.flatMap(NSBitmapImageRep.init))
+        let url = folder.appendingPathComponent("ink-input.png")
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
+        return url
     }
 }

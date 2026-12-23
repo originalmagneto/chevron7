@@ -84,6 +84,8 @@ Pri občianskom preukaze sa BOK zadáva v okne eID klienta; pri ostatných kart�
 
 ### Časová pečiatka
 
+Obrázky vlastnoručného podpisu spravujete v **Nastavenia ▸ Podpisovanie ▸ Grafické podpisy**, aj bez otvoreného dokumentu. Pridáte tam PNG, JPEG alebo prvú stranu PDF. Odstránený obrázok sa presunie do priečinka, ktorý otvoríte cez **Odstránené vo Finderi**. Pri podpisovaní PDF potom vyberiete, ktorý obrázok sa na stranu umiestni. Obrázok nenahrádza elektronický podpis.
+
 Kvalifikovanú časovú pečiatku zapnete prepínačom pri podpise, v dávke aj v Nastaveniach (Podpisovanie). Ponuka obsahuje iba kvalifikované služby (predvolené Sectigo Qualified, BOSA, ktorá vo svojich podmienkach uvádza nekomerčné použitie, a CA Disig, ktorá vyžaduje zmluvu s Disigom) a vlastné adresy; pri vlastnej adrese aplikácia upozorní, že jej kvalifikáciu nevie overiť. Bez pečiatky sa podpisuje úrovňou B, rovnako ako v aplikácii Autogram. Pri podpise mobilom pridáva pečiatku služba v telefóne a obrazovka po podpise ukáže autoritu, ktorú overenie v pečiatke našlo.
 
 ### Dávkové podpisovanie
