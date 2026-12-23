@@ -117,10 +117,10 @@ struct DetectorTrainingOverview: Equatable {
     private static func heldReason(learnOn: Bool, offersEnabled: Bool, snoozedUntil: Date?,
                                    now: Date) -> String {
         if !learnOn {
-            return "Učenie z kontrol je vypnuté. Zapnite ho v Nastaveniach, AI a učenie."
+            return "Učenie z kontrol je vypnuté. Zapnite ho v Nastaveniach, časť Zaručená konverzia."
         }
         if !offersEnabled {
-            return "Pripomínanie trénovania je vypnuté. Zapnite ho v Nastaveniach, AI a učenie (Rozšírené nastavenia)."
+            return "Pripomínanie trénovania je vypnuté. Zapnite ho v Nastaveniach, časť Zaručená konverzia, Učenie a vlastný detektor."
         }
         if let snoozedUntil, snoozedUntil > now {
             let date = snoozedUntil.formatted(.dateTime.day().month(.defaultDigits).year()

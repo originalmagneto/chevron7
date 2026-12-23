@@ -133,8 +133,8 @@ struct AuthorizeView: View {
         if let signedOut = store.ezzkSignInRefusal {
             VStack(alignment: .leading, spacing: 8) {
                 ZakoNotice(title: "Nie ste prihlásený do EZZK", message: signedOut, tone: .warning)
-                OpenSettingsButton(pane: .ezzk) {
-                    Label("Otvoriť nastavenia EZZK", systemImage: "gearshape")
+                OpenSettingsButton(section: .ezzkAccount) {
+                    Label("Otvoriť účet EZZK v Nastaveniach", systemImage: "gearshape")
                 }
             }
         }

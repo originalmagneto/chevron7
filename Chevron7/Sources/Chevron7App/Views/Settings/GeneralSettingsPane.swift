@@ -6,19 +6,21 @@ import SwiftUI
 struct GeneralSettingsPane: View {
     @Bindable var settingsStore: AppSettingsStore
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.checkForUpdates) private var checkForUpdates
+
+    private var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    }
 
     var body: some View {
         SettingsPaneForm(pane: .general, pills: []) {
-            Section {
+            SettingsGroup(section: .recents) {
                 Toggle("Pamätať naposledy otvorené dokumenty", isOn: $settingsStore.settings.retainRecentDocuments)
-            } header: {
-                Label("Naposledy otvorené dokumenty", systemImage: "clock.arrow.circlepath")
-                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
                 Text("Po reštarte môžete znova otvoriť posledných osem dokumentov. V zozname sa ukladajú iba odkazy na súbory.")
             }
 
-            Section {
+            SettingsGroup(section: .guide) {
                 LabeledContent {
                     Button("Spustiť sprievodcu znova") {
                         NotificationCenter.default.post(name: Onboarding.restartNotification, object: nil)
@@ -28,13 +30,20 @@ struct GeneralSettingsPane: View {
                     Text("Sprievodca Chevron7")
                     Text("Rozšírenia pre Safari a Chrome, Finder a prehľad funkcií")
                 }
-            } header: {
-                Label("Sprievodca", systemImage: "sparkles")
-                    .labelStyle(ChevronSectionLabelStyle())
             } footer: {
                 Text("Po novej inštalácii sa sprievodca otvorí automaticky. Každé rozšírenie zapnete sami.")
             }
-            DocumentFolderSettings()
+
+            SettingsGroup(section: .updates) {
+                LabeledContent {
+                    Button("Skontrolovať…") { checkForUpdates?() }
+                        .disabled(checkForUpdates == nil)
+                        .accessibilityLabel("Skontrolovať aktualizácie")
+                } label: {
+                    Text("Chevron7 \(version)")
+                    if checkForUpdates == nil { Text("Táto zostava sa neaktualizuje sama.") }
+                }
+            }
         }
     }
 }

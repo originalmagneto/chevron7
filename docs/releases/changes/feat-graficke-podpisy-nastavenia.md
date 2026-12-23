@@ -1,0 +1,1 @@
+- **Grafické podpisy v Nastaveniach.** V časti Podpisovanie si pozriete, pridáte a odstránite obrázky svojho podpisu aj bez otvoreného dokumentu. Pri podpisovaní PDF ich nájdete ako doteraz. Pridať sa dá PNG, prvá strana PDF a už aj JPEG, ktorý aplikácia predtým ponúkala, ale odmietla.

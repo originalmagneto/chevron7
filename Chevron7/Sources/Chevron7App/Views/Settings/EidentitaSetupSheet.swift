@@ -24,6 +24,7 @@ struct EidentitaSetupSheet: View {
     @State private var error: String?
     @State private var busy = false
     @State private var verified = false
+    @State private var showDeleteKey = false
 
     /// The portal-side setup, as the Autogram Portal's organization settings show it
     /// since its tenants (2026-09-30).
@@ -54,6 +55,9 @@ struct EidentitaSetupSheet: View {
                     Button("Overiť") { verify() }
                         .disabled(!keyStored)
                     Spacer()
+                    if keyStored {
+                        Button("Odstrániť kľúč…", role: .destructive) { showDeleteKey = true }
+                    }
                     if busy { ProgressView().controlSize(.small) }
                     if verified {
                         Label("Overené", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
@@ -82,6 +86,12 @@ struct EidentitaSetupSheet: View {
         }
         .frame(width: 560, height: 620)
         .onAppear { if readDeviceStatus { loadKey() } }
+        .confirmationDialog("Odstrániť kľúč eIdentity?", isPresented: $showDeleteKey, titleVisibility: .visible) {
+            Button("Odstrániť kľúč", role: .destructive) { deleteKey() }
+            Button("Zrušiť", role: .cancel) {}
+        } message: {
+            Text("Podpis cez eIdentitu prestane fungovať, kým nevygenerujete nový kľúč a nevložíte ho na portáli.")
+        }
     }
 
     private func loadKey() {
@@ -93,6 +103,13 @@ struct EidentitaSetupSheet: View {
             keyStored = false
             publicPEM = ""
         }
+    }
+
+    private func deleteKey() {
+        error = nil
+        verified = false
+        do { try AGPKeyStore().delete() } catch { self.error = error.localizedDescription }
+        loadKey()
     }
 
     private func generateKey() {

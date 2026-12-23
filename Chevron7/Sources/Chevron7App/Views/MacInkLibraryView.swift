@@ -235,7 +235,7 @@ struct MacInkLibraryView: View {
                     .disabled(connecting || progress.running)
                     .accessibilityIdentifier("mac.ink.iCloud")
                     if folder == nil {
-                        OpenSettingsButton(pane: .general) { Text("Vybrať iný priečinok…") }
+                        OpenSettingsButton(section: .sharedDocuments) { Text("Vybrať iný priečinok…") }
                     }
                 }
             }

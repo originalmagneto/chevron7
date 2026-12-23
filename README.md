@@ -92,15 +92,15 @@ Stiahnutý súbor si môžete overiť: GitHub pri súbore vo vydaní uvádza jeh
 2. Na portáli kliknite na podpis ako obvykle. Chevron7 sa spustí sám (netreba ho mať otvorený) a ukáže okno s dokumentom a adresou stránky.
 3. Potvrďte podpis kartou alebo mobilom. Podpísaný dokument sa vráti stránke a vy sa vrátite do Safari.
 
-Ak podpis zo stránky nejde, otvorte v Chevron7 **Nastavenia ▸ Prehliadač a Finder**: ukážu stav prepojenia so Safari a ponúknu, čo treba urobiť. Potom ukončite Safari (⌘Q) a otvorte ho znova. Podrobnosti v [príručke](docs/PRIRUCKA.md#podpisovanie-na-štátnych-weboch).
+Ak podpis zo stránky nejde, otvorte v Chevron7 **Nastavenia ▸ Safari, Chrome a Finder**: ukážu stav prepojenia so Safari a ponúknu, čo treba urobiť. Potom ukončite Safari (⌘Q) a otvorte ho znova. Podrobnosti v [príručke](docs/PRIRUCKA.md#podpisovanie-na-štátnych-weboch).
 
 ## Prvé nastavenie
 
-Nastavenia (⌘,) majú bočný panel ako Systémové nastavenia: Profil advokáta, EZZK, Podpisovanie, Mobil a eIdentita, Prehliadač a Finder, AI a učenie a Všeobecné. Bežne stačia základné voľby, prepínač **Rozšírené nastavenia** dole v paneli ukáže ostatné.
+Nastavenia (⌘,) majú šesť častí: Podpisovanie, Zaručená konverzia, iPhone a mobil, Safari, Chrome a Finder, Asistenti AI a Všeobecné. Konkrétnu voľbu nájdete cez vyhľadávacie pole hore v bočnom paneli. Technické voľby sú na konci každej časti v riadku **Podrobnosti**.
 
-- **Podpisovanie:** zvoľte službu kvalifikovanej časovej pečiatky.
-- **Mobil a eIdentita:** Autogram v mobile funguje hneď. eIDENTITA potrebuje jednorazové nastavenie na portáli Autogram, ktorým vás prevedie **Nastaviť eIdentitu…**.
-- **Profil advokáta** a **EZZK** pre zaručenú konverziu: vyplňte svoje údaje do doložky, zadajte prihlasovacie údaje do EZZK a kliknite na **Pripojiť k EZZK**. Chevron7 sa pripojí k ostrej evidencii jedným krokom.
+- **Podpisovanie:** pridajte svoj grafický podpis a skontrolujte službu kvalifikovanej časovej pečiatky.
+- **iPhone a mobil:** Autogram v mobile funguje hneď. eIDENTITA potrebuje jednorazové nastavenie na portáli Autogram, ktorým vás prevedie **Nastaviť eIdentitu…**.
+- **Zaručená konverzia:** vyplňte svoje údaje do doložky, zadajte prihlasovacie údaje do EZZK a kliknite na **Pripojiť k EZZK**. Chevron7 sa pripojí k ostrej evidencii jedným krokom.
 
 ## Súkromie
 

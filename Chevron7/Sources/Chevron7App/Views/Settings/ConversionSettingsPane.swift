@@ -4,15 +4,17 @@
 import Chevron7Kit
 import SwiftUI
 
-struct EZZKSettingsPane: View {
+/// Everything a guaranteed conversion needs: who performs it, the EZZK account, the
+/// validation service and the search for security elements in a scan.
+struct ConversionSettingsPane: View {
     @Bindable var settingsStore: AppSettingsStore
-    let showAdvanced: Bool
+    var waitForLearningWrites: @MainActor () async -> Void = {}
     @State private var loginField = ""
     @State private var passwordField = ""
     @State private var connectError: String?
     @State private var isConnecting = false
     @State private var showConnectConfirmation = false
-    /// The Advanced picker asked for the live register; applied only on "Pripojiť".
+    /// The environment picker asked for the live register; applied only on "Pripojiť".
     @State private var pendingProductionFromPicker = false
     @State private var lookupNumber = ""
     @State private var lookupResult: EZZKRecordLookup?
@@ -30,31 +32,22 @@ struct EZZKSettingsPane: View {
     private var productionAllowed: Bool { controller.productionPolicy.allowsConsequentialCalls }
 
     var body: some View {
-        let modeActive = SettingsAdvancedState.ezzkModeIsActive(settingsStore.settings)
-        SettingsPaneForm(pane: .ezzk, pills: SettingsStatus.ezzk(
+        let pills = SettingsStatus.profile(settingsStore.settings) + SettingsStatus.ezzk(
             mode: controller.mode, state: controller.state,
-            hasStoredCredentials: controller.hasStoredCredentials, productionAllowed: productionAllowed)) {
-            if showAdvanced || modeActive {
-                modeSection(showsBadge: !showAdvanced)
-            }
+            hasStoredCredentials: controller.hasStoredCredentials, productionAllowed: productionAllowed)
+        SettingsPaneForm(pane: .conversion, pills: pills) {
+            AdvocateProfileSection(settingsStore: settingsStore)
             accountSection
-            if controller.mode == .test || isConnected {
-                submissionSection
-            }
-            let previewActive = SettingsAdvancedState.zakoRecordFirstPreviewIsActive(settingsStore.settings)
-            if showAdvanced || previewActive {
-                recordFirstPreviewSection(showsBadge: !showAdvanced)
-            }
-            let validationActive = SettingsAdvancedState.qualifiedValidationIsActive(settingsStore.settings)
-            if showAdvanced || validationActive {
-                QualifiedValidationSection(settingsStore: settingsStore, showsBadge: !showAdvanced)
-            }
-            if showAdvanced {
-                if !controller.isDemoMode {
-                    lookupSection
-                    numbersSection
+            QualifiedValidationSection(settingsStore: settingsStore)
+            DetectionSection(settingsStore: settingsStore, waitForLearningWrites: waitForLearningWrites)
+            SettingsDetails(pane: .conversion,
+                            isChanged: SettingsAdvancedState.conversionIsActive(settingsStore.settings)) {
+                environmentSection
+                if Date() < ZakoRegime.recordFirstFrom {
+                    recordFirstPreviewSection
                 }
-                migrationSection
+                lookupSection
+                DetectionModelSection(settingsStore: settingsStore)
             }
         }
         .onAppear { loginField = controller.storedLogin }
@@ -90,39 +83,45 @@ struct EZZKSettingsPane: View {
         }
     }
 
-    // MARK: - Basic
+    // MARK: - Account
 
     @ViewBuilder
     private var accountSection: some View {
-        Section {
+        SettingsGroup(section: .ezzkAccount) {
             if isConnected {
                 LabeledContent("Prihlasovacie meno", value: controller.storedLogin)
                 LabeledContent("Heslo") {
-                    Label("v Keychaine", systemImage: "lock.fill").foregroundStyle(.secondary)
+                    Label("v Kľúčenke", systemImage: "lock.fill").foregroundStyle(.secondary)
                 }
             } else {
                 TextField("Prihlasovacie meno", text: $loginField, prompt: Text("z registračného e-mailu EZZK"))
                     .textContentType(.username)
                     .disabled(isConnecting)
                 SecureField("Heslo", text: $passwordField,
-                            prompt: Text(controller.hasStoredCredentials ? "uložené v Keychaine" : "heslo do EZZK"))
+                            prompt: Text(controller.hasStoredCredentials ? "uložené v Kľúčenke" : "heslo do EZZK"))
                     .textContentType(.password)
                     .disabled(isConnecting)
             }
             TextField("Názov osoby", text: $settingsStore.settings.ezzkPersonName, prompt: Text("presne ako v doložke"))
             TextField("IČO", text: $settingsStore.settings.ezzkICO, prompt: Text("IČO osoby"))
             stateRow
+            if controller.mode == .test || isConnected {
+                let status = submissionStatus
+                LabeledContent {
+                    Label(status.title, systemImage: status.symbol)
+                } label: {
+                    Text("Odosielanie záznamov")
+                    Text(status.detail)
+                }
+            }
             accountButtons
             if let connectError {
                 InlineError(message: connectError)
             } else if case .failed(let message) = controller.state {
                 InlineError(message: message)
             }
-        } header: {
-            Label("Účet EZZK", systemImage: "person.badge.key")
-                .labelStyle(ChevronSectionLabelStyle())
         } footer: {
-            Text("Heslo sa uloží iba do Keychainu tohto Macu, a to až po úspešnom overení v EZZK.")
+            Text("Heslo sa uloží iba do Kľúčenky tohto Macu, a to až po úspešnom overení v EZZK.")
         }
     }
 
@@ -143,6 +142,10 @@ struct EZZKSettingsPane: View {
     @ViewBuilder
     private var accountButtons: some View {
         HStack {
+            if let filled = EZZKConnection.fillingAccount(settingsStore.settings) {
+                Button("Prevziať z profilu") { settingsStore.settings = filled }
+                    .help("Doplní prázdny názov osoby a IČO z aktívneho profilu.")
+            }
             Spacer()
             if controller.mode == .test {
                 if controller.hasStoredCredentials {
@@ -175,18 +178,6 @@ struct EZZKSettingsPane: View {
         }
     }
 
-    private var submissionSection: some View {
-        let status = submissionStatus
-        return Section {
-            Label(status.title, systemImage: status.symbol)
-        } header: {
-            Label("Odosielanie záznamov", systemImage: "arrow.up.doc")
-                .labelStyle(ChevronSectionLabelStyle())
-        } footer: {
-            Text(status.detail)
-        }
-    }
-
     private var submissionStatus: (title: String, symbol: String, detail: String) {
         switch controller.mode {
         case .demo:
@@ -204,10 +195,10 @@ struct EZZKSettingsPane: View {
         }
     }
 
-    // MARK: - Advanced
+    // MARK: - Podrobnosti
 
-    private func modeSection(showsBadge: Bool) -> some View {
-        Section {
+    private var environmentSection: some View {
+        SettingsGroup(section: .ezzkEnvironment) {
             Picker("Prostredie", selection: Binding(
                 get: { controller.mode },
                 set: { newMode in
@@ -229,25 +220,18 @@ struct EZZKSettingsPane: View {
                 LabeledContent("Prihlásenie") { endpoint(environment.soapLoginURL.absoluteString) }
                 LabeledContent("Služba") { endpoint(environment.soapServiceURL.absoluteString) }
             }
-        } header: {
-            HStack {
-                AdvancedSectionHeader(title: "Prostredie EZZK")
-                if showsBadge { AdvancedBadge() }
-            }
+            // Only in Testovacia evidencia, whatever the production policy: a production number
+            // no record uses lapses at midnight and breaks the 24-hour reporting duty.
+            if controller.mode == .test { testNumbersRows }
         } footer: {
             Text(modeExplanation)
         }
     }
 
     /// The 1. 1. 2027 order before that date, for trying it on test EZZK (`ZakoRegime.resolve`).
-    private func recordFirstPreviewSection(showsBadge: Bool) -> some View {
-        Section {
-            Toggle("Postup od 1. 1. 2027 vopred", isOn: $settingsStore.settings.zakoRecordFirstPreview)
-        } header: {
-            HStack {
-                AdvancedSectionHeader(title: "Zaručená konverzia od 1. 1. 2027")
-                if showsBadge { AdvancedBadge() }
-            }
+    private var recordFirstPreviewSection: some View {
+        SettingsGroup(section: .recordFirst) {
+            Toggle("Skúsiť nový postup už teraz", isOn: $settingsStore.settings.zakoRecordFirstPreview)
         } footer: {
             Text("Od 1. 1. 2027 Chevron7 najprv podpíše a odošle záznam o konverzii (formulár 1.2), počká, kým ho EZZK spracuje, a až potom podpíše doložku s dokumentom. Tento prepínač tento postup zapne už teraz, iba v skúšobnom režime a v testovacej evidencii; v ostrej evidencii sa neuplatní.")
         }
@@ -273,13 +257,14 @@ struct EZZKSettingsPane: View {
     }
 
     private var lookupSection: some View {
-        Section {
+        SettingsGroup(section: .ezzkLookup) {
             HStack {
                 TextField("Evidenčné číslo", text: $lookupNumber)
                     .onSubmit { lookUpRecord() }
                 Button("Vyhľadať") { lookUpRecord() }
                     .disabled(lookupInProgress || lookupNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .disabled(controller.isDemoMode)
             if lookupInProgress {
                 ProgressView().controlSize(.small)
             } else if let lookupError {
@@ -300,10 +285,10 @@ struct EZZKSettingsPane: View {
                                                     info.newDocumentSheets))
                 }
             }
-        } header: {
-            AdvancedSectionHeader(title: "Overenie záznamu")
         } footer: {
-            Text("Overenie nepotrebuje prihlásenie a v EZZK nič nemení.")
+            Text(controller.isDemoMode
+                 ? "Skúšobný režim sa do EZZK nepripája. Záznam vyhľadáte v ostrej alebo testovacej evidencii."
+                 : "Vyhľadanie nepotrebuje prihlásenie a v EZZK nič nemení.")
         }
     }
 
@@ -318,49 +303,24 @@ struct EZZKSettingsPane: View {
         [name, format, sheets.map { "listov: \($0)" }].compactMap { $0 }.joined(separator: ", ")
     }
 
-    private var numbersSection: some View {
-        Section {
-            if controller.mode == .production {
-                // "Vyžiadať čísla" stays test only whatever the production policy: a production
-                // number no record uses lapses at midnight and breaks the 24-hour reporting duty.
-                Label(productionAllowed
-                      ? "V ostrej evidencii sa evidenčné číslo získava iba v zaručenej konverzii."
-                      : "V ostrej evidencii je pridelenie evidenčného čísla zatiaľ zamknuté, aj v zaručenej konverzii.",
-                      systemImage: "lock")
-                    .foregroundStyle(.secondary)
-            } else {
-                HStack {
-                    Button("Vyžiadať čísla") { showNumbersConfirmation = true }
-                        .disabled(numbersInProgress || !controller.hasStoredCredentials)
-                    if numbersInProgress { ProgressView().controlSize(.small) }
-                }
-                if let numbersError {
-                    InlineError(message: numbersError)
-                } else if !testNumbers.isEmpty {
-                    Text(testNumbers.joined(separator: "\n"))
-                        .font(.callout.monospaced())
-                        .textSelection(.enabled)
-                }
+    @ViewBuilder
+    private var testNumbersRows: some View {
+        LabeledContent {
+            HStack {
+                if numbersInProgress { ProgressView().controlSize(.small) }
+                Button("Vyžiadať čísla") { showNumbersConfirmation = true }
+                    .disabled(numbersInProgress || !controller.hasStoredCredentials)
             }
-        } header: {
-            AdvancedSectionHeader(title: "Evidenčné čísla")
-        } footer: {
-            if controller.mode != .production {
-                Text("Vyžaduje uložené prihlásenie, názov osoby a IČO.")
-            }
+        } label: {
+            Text("Testovacie evidenčné čísla")
+            Text("Treba uložené prihlásenie, názov osoby a IČO.")
         }
-    }
-
-    private var migrationSection: some View {
-        Section {
-            TextField("Notifikačný e-mail", text: $settingsStore.settings.ezzkNotificationEmail,
-                      prompt: Text("advokat@kancelaria.sk"))
-            TextField("Adresa eDesk", text: $settingsStore.settings.ezzkEdeskAddress,
-                      prompt: Text("elektronická schránka"))
-        } header: {
-            AdvancedSectionHeader(title: "Kontaktné údaje pre migráciu")
-        } footer: {
-            Text("Slúžia iba na migráciu historických záznamov. Na prihlásenie sa nepoužívajú.")
+        if let numbersError {
+            InlineError(message: numbersError)
+        } else if !testNumbers.isEmpty {
+            Text(testNumbers.joined(separator: "\n"))
+                .font(.callout.monospaced())
+                .textSelection(.enabled)
         }
     }
 

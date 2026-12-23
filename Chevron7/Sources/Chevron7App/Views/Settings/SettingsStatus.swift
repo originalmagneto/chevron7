@@ -26,9 +26,9 @@ struct StatusPillModel: Equatable {
 enum SettingsStatus {
     static func profile(_ settings: AppSettings) -> [StatusPillModel] {
         guard let active = settings.profiles.first(where: { $0.id == settings.activeProfileID }) else {
-            return [StatusPillModel(tone: .attention, text: "Žiadny profil")]
+            return [StatusPillModel(tone: .attention, text: "Chýba, kto konvertuje")]
         }
-        let name = active.displayName.isEmpty ? "Nový profil" : active.displayName
+        let name = active.displayName.isEmpty ? "Nová osoba" : active.displayName
         return [StatusPillModel(tone: .info, text: name)]
     }
 
@@ -75,13 +75,35 @@ enum SettingsStatus {
         let phone = mobileSigningEnabled
             ? StatusPillModel(tone: .ok, text: "Podpis mobilom zapnutý")
             : StatusPillModel(tone: .off, text: "Podpis mobilom vypnutý")
-        let hasUserID = !eidentitaUserID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let eidentita: StatusPillModel = switch (eidentitaKeyStored, hasUserID) {
-        case (true, true): StatusPillModel(tone: .ok, text: "eIdentita pripravená")
-        case (false, false): StatusPillModel(tone: .off, text: "eIdentita nenastavená")
-        default: StatusPillModel(tone: .attention, text: "eIdentita nedokončená")
+        let text = eidentita(keyStored: eidentitaKeyStored, userID: eidentitaUserID)
+        let tone: StatusPillModel.Tone = switch text {
+        case eidentitaReady: .ok
+        case eidentitaMissing: .off
+        default: .attention
         }
+        let eidentita = StatusPillModel(tone: tone, text: "eIdentita \(text.lowercased())")
         return [phone, eidentita]
+    }
+
+    private static let eidentitaReady = "Pripravená"
+    private static let eidentitaMissing = "Nenastavená"
+
+    static func eidentita(keyStored: Bool, userID: String) -> String {
+        let hasUserID = !userID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return switch (keyStored, hasUserID) {
+        case (true, true): eidentitaReady
+        case (false, false): eidentitaMissing
+        default: "Nedokončená"
+        }
+    }
+
+    /// Which Autogram portal eIdentita documents go to.
+    static func eidentitaPortal(_ settings: AppSettings) -> String {
+        switch settings.agpBaseURLValue.host() {
+        case AGPClient.stagingBaseURL.host(): "testovací portál"
+        case AGPClient.productionBaseURL.host(): "ostrý portál"
+        case let host: "portál \(host ?? "bez adresy")"
+        }
     }
 
     static func browserFinder(agent: WebBridgeAgentService.Status,
@@ -95,9 +117,9 @@ enum SettingsStatus {
         default: StatusPillModel(tone: .attention, text: "Safari nie je prepojené")
         }
         let finder: StatusPillModel = switch quickAction {
-        case .visible: StatusPillModel(tone: .ok, text: "Quick Action vo Findere")
-        case .hiddenInFinder: StatusPillModel(tone: .attention, text: "Quick Action skrytá vo Findere")
-        case .notInstalled: StatusPillModel(tone: .attention, text: "Quick Action nenainštalovaná")
+        case .visible: StatusPillModel(tone: .ok, text: "Rýchla akcia vo Finderi")
+        case .hiddenInFinder: StatusPillModel(tone: .attention, text: "Rýchla akcia je vo Finderi vypnutá")
+        case .notInstalled: StatusPillModel(tone: .attention, text: "Rýchla akcia chýba")
         }
         var pills = [safari, finder]
         // Chrome is opt-in: shown once set up, never as a gap to fill.
@@ -115,19 +137,5 @@ enum SettingsStatus {
                          at: 0)
         }
         return pills
-    }
-
-    static func ai(mode: AppSettings.AIMode, reviewedPages: Int?) -> [StatusPillModel] {
-        let provider: StatusPillModel = switch mode {
-        case .builtInOnDevice: StatusPillModel(tone: .ok, text: "Interný režim")
-        case .disabled: StatusPillModel(tone: .off, text: "AI vypnutá")
-        case .omlxLocal: StatusPillModel(tone: .info, text: "oMLX")
-        case .ollamaLocal: StatusPillModel(tone: .info, text: "Ollama")
-        case .customAPIKey: StatusPillModel(tone: .info, text: "Vlastné API")
-        }
-        guard let reviewedPages else { return [provider] }
-        return [provider, StatusPillModel(
-            tone: .info,
-            text: "Skontrolované strany: \(reviewedPages) z \(DetectorTrainingReadiness.firstRunPages)")]
     }
 }

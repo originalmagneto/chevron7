@@ -63,7 +63,7 @@ struct AssistantSettingsPane: View {
 
     var body: some View {
         SettingsPaneForm(pane: .assistants, pills: []) {
-            Section {
+            SettingsGroup(section: .assistant) {
                 Picker("Asistent", selection: $client) {
                     ForEach(AssistantClient.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -75,9 +75,6 @@ struct AssistantSettingsPane: View {
                 } else {
                     plugin
                 }
-            } header: {
-                Label("Pripojiť asistenta", systemImage: "link")
-                    .labelStyle(ChevronSectionLabelStyle())
             }
             Section {
                 HStack(spacing: 12) {
@@ -93,7 +90,7 @@ struct AssistantSettingsPane: View {
             } footer: {
                 Text("Vyberte skúšobné PDF v okne Macu. BOK ani PIN nikdy nepíšte do chatu.")
             }
-            Section {
+            SettingsGroup(section: .assistantAccess) {
                 Text("Nástroje Chevron7 používajú spoločný priečinok ~/Chevron7-MCP. Kópie a výsledky tam zostanú, kým ich neodstránite.")
                 Text("Poskytovateľ AI môže dostať cesty k súborom, mená podpisujúcich a výsledky kontroly. Ostatné nástroje asistenta môžu mať vlastné oprávnenia.")
                 HStack {
@@ -101,9 +98,6 @@ struct AssistantSettingsPane: View {
                     Spacer()
                     Link("Zdroj pluginu na GitHube", destination: AssistantClient.source)
                 }
-            } header: {
-                Label("Prístup k dokumentom", systemImage: "lock.shield")
-                    .labelStyle(ChevronSectionLabelStyle())
             }
         }
         .task {

@@ -4,40 +4,21 @@
 import Chevron7Kit
 import Foundation
 
-/// Whether an Advanced setting holds a value other than its default. Such a setting
-/// stays visible even with Advanced off, so no hidden value changes signing or EZZK.
+/// Whether a pane's "Podrobnosti" hold a value other than the default. They then open by
+/// themselves, so no hidden value changes signing or EZZK.
 enum SettingsAdvancedState {
-    static func ezzkModeIsActive(_ settings: AppSettings) -> Bool {
-        settings.ezzkMode == .test
-    }
-
-    static func zakoRecordFirstPreviewIsActive(_ settings: AppSettings) -> Bool {
-        settings.zakoRecordFirstPreview
-    }
-
-    /// A qualified validation service the advocate added for E→E in Ostrá evidencia.
-    static func qualifiedValidationIsActive(_ settings: AppSettings) -> Bool {
-        !settings.qualifiedValidationServices.isEmpty
-    }
-
-    static func customTSAIsActive(_ settings: AppSettings) -> Bool {
+    static func signingIsActive(_ settings: AppSettings) -> Bool {
         settings.customTSAServers.contains(settings.selectedTSAURL)
+    }
+
+    static func conversionIsActive(_ settings: AppSettings, now: Date = Date()) -> Bool {
+        settings.ezzkMode == .test || aiProviderIsActive(settings)
+            // From that date the preview changes nothing and its section is gone.
+            || (settings.zakoRecordFirstPreview && now < ZakoRegime.recordFirstFrom)
     }
 
     static func avmServerIsActive(_ settings: AppSettings) -> Bool {
         trimmed(settings.avmBaseURL) != AVMClient.publicBaseURL.absoluteString
-    }
-
-    static func agpPortalIsActive(_ settings: AppSettings) -> Bool {
-        trimmed(settings.agpBaseURL) != AGPClient.defaultBaseURL.absoluteString
-    }
-
-    static func webSigningFolderIsActive(_ settings: AppSettings) -> Bool {
-        !trimmed(settings.webSigningOutputPath).isEmpty
-    }
-
-    static func webSigningRetentionIsActive(_ settings: AppSettings) -> Bool {
-        settings.webSigningRetentionDays != 0
     }
 
     static func aiProviderIsActive(_ settings: AppSettings) -> Bool {

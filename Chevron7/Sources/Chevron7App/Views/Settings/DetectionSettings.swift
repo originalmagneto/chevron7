@@ -115,210 +115,163 @@ struct LearningBankCountsGrid: View {
     }
 }
 
-struct AISettingsPane: View {
+extension AppSettings.AIMode {
+    /// What a person can choose. The stored "Vypnuté" adds no model either, so it reads as
+    /// "Žiadny" and stays stored until the person picks something else.
+    static let choices: [AppSettings.AIMode] = [.builtInOnDevice, .omlxLocal, .ollamaLocal, .customAPIKey]
+
+    var choice: AppSettings.AIMode { self == .disabled ? .builtInOnDevice : self }
+
+    /// Raw values are stored, so only this label may change.
+    var modelName: String {
+        switch self {
+        case .builtInOnDevice, .disabled: "Žiadny, len tento Mac"
+        case .omlxLocal: "oMLX"
+        case .ollamaLocal: "Ollama"
+        case .customAPIKey: "Vlastné API"
+        }
+    }
+}
+
+/// How Chevron7 looks for stamps and signatures in a scan, on this Mac.
+struct DetectionSection: View {
     @Bindable var settingsStore: AppSettingsStore
-    let showAdvanced: Bool
     var waitForLearningWrites: @MainActor () async -> Void = {}
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.settingsReadDeviceStatus) private var readDeviceStatus
-    @State private var selectedPromptPreset: AIPromptPreset = .legalDocuments
-    @State private var counts: [BankLabel: Int] = [:]
-    @State private var reviewedPages: Int?
-    @State private var message: String?
-    @State private var showDeleteConfirmation = false
-    @State private var modelAvailable = false
-    @State private var readinessText: String?
-    @State private var activeModelText: String?
-    @State private var hasPreviousModel = false
-    @State private var hasActiveModel = false
-
-    private var bank: ExampleBank { settingsStore.exampleBank }
-
-    private static let basicModes: [AppSettings.AIMode] = [.builtInOnDevice, .disabled]
-    private static let allModes: [AppSettings.AIMode] = [.builtInOnDevice, .omlxLocal, .ollamaLocal, .customAPIKey, .disabled]
+    @State private var modelAvailable = SystemLanguageModel.default.isAvailable
+    @State private var showLearning = false
 
     var body: some View {
-        let settings = settingsStore.settings
-        let providerActive = SettingsAdvancedState.aiProviderIsActive(settings)
-        let modes = (showAdvanced || providerActive) ? Self.allModes : Self.basicModes
-        SettingsPaneForm(pane: .ai, pills: SettingsStatus.ai(mode: settings.aiMode, reviewedPages: reviewedPages)) {
-            Section {
-                Picker("Poskytovateľ", selection: $settingsStore.settings.aiMode) {
-                    ForEach(modes) { mode in
-                        Text(title(for: mode)).tag(mode)
-                    }
-                }
-                .pickerStyle(.radioGroup)
-            } header: {
-                Label("Detekcia", systemImage: "viewfinder")
-                    .labelStyle(ChevronSectionLabelStyle())
-            } footer: {
-                Text("Vstavané pravidlá na tomto Macu bežia vždy. Zvolený režim dopĺňa detekciu bezpečnostných prvkov podľa § 37.")
+        SettingsGroup(section: .detection) {
+            LabeledContent {
+                Text(settingsStore.settings.aiMode.choice == .builtInOnDevice
+                     ? "Tento Mac" : "Tento Mac a \(settingsStore.settings.aiMode.modelName)")
+            } label: {
+                Text("Prehľadávanie skenu")
+                Text("Vstavané pravidlá bežia vždy. Nálezy vždy kontrolujete vy.")
             }
-
-            if settings.aiMode.supportsPromptOverride {
-                providerSection(showsBadge: !showAdvanced)
-                if showAdvanced { promptSection }
+            Toggle(isOn: $settingsStore.settings.useFoundationModelClassifier) {
+                Text("Neisté nálezy posúdiť cez Apple Intelligence")
+                Text(modelAvailable ? "Priamo na tomto Macu"
+                     : "Nie je dostupné. Zapnite Apple Intelligence v Systémových nastaveniach.")
             }
-
-            Section {
-                Toggle("Klasifikovať neisté nálezy modelom na tomto Macu (Apple Intelligence)",
-                       isOn: $settingsStore.settings.useFoundationModelClassifier)
-                    .disabled(!modelAvailable)
-                Toggle("Učiť sa z potvrdených a odmietnutých prvkov", isOn: $settingsStore.settings.learnFromReviews)
-                LearningBankCountsGrid(counts: counts)
-                HStack {
-                    if showAdvanced {
-                        Button("Exportovať dataset pre Create ML…") { exportDataset() }
-                    }
-                    Spacer()
-                    Button("Vymazať lokálny dataset…", role: .destructive) { showDeleteConfirmation = true }
-                }
-            } header: {
-                Label("Učenie", systemImage: "graduationcap")
-                    .labelStyle(ChevronSectionLabelStyle())
-            } footer: {
-                Text(learningFooter)
+            .disabled(!modelAvailable)
+            Toggle("Učiť sa z potvrdených a odmietnutých prvkov", isOn: $settingsStore.settings.learnFromReviews)
+            HStack {
+                Spacer()
+                Button("Učenie a vlastný detektor…") { showLearning = true }
             }
-
-            Section {
-                if let readinessText {
-                    Text(readinessText).monospacedDigit()
-                }
-                if let activeModelText {
-                    Text(activeModelText).foregroundStyle(.secondary)
-                }
-                HStack {
-                    Button("Otvoriť trénovanie…") { openWindow(id: DetectorTrainingWindow.id) }
-                    if showAdvanced, hasActiveModel {
-                        Button("Exportovať detektor…") { exportModel() }
-                    }
-                    if hasPreviousModel {
-                        Button("Vrátiť predchádzajúci detektor") { rollbackModel() }
-                    }
-                }
-                if showAdvanced {
-                    Toggle("Pripomínať trénovanie detektora", isOn: $settingsStore.settings.detectorTrainingOffersEnabled)
-                }
-                if let message {
-                    Text(message).foregroundStyle(.secondary)
-                }
-            } header: {
-                Label("Vlastný detektor", systemImage: "scope")
-                    .labelStyle(ChevronSectionLabelStyle())
-            } footer: {
-                Text("Dosť skontrolovaných strán natrénuje detektor aj pre nové dokumenty, iba na tomto Macu. Prenos detektora nesie iba model, nikdy vaše skeny.")
+        } footer: {
+            Text(DetectorLearningSheet.datasetNote)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            modelAvailable = SystemLanguageModel.default.isAvailable
+        }
+        .sheet(isPresented: $showLearning) {
+            DetectorLearningSheet(settingsStore: settingsStore, waitForLearningWrites: waitForLearningWrites) {
+                showLearning = false
             }
         }
-        .task { await refresh() }
+    }
+}
+
+/// An additional model beside the built-in rules: a local server or the person's own API.
+struct DetectionModelSection: View {
+    @Bindable var settingsStore: AppSettingsStore
+    @Environment(\.settingsReadDeviceStatus) private var readDeviceStatus
+    @State private var selectedPromptPreset: AIPromptPreset = .legalDocuments
+
+    var body: some View {
+        let mode = settingsStore.settings.aiMode
+        SettingsGroup(section: .detectionModel) {
+            Picker("Model navyše", selection: Binding(get: { settingsStore.settings.aiMode.choice },
+                                                       set: { settingsStore.settings.aiMode = $0 })) {
+                ForEach(AppSettings.AIMode.choices) { Text($0.modelName).tag($0) }
+            }
+            if mode.supportsPromptOverride {
+                providerRows
+                promptRows
+            }
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                if mode == .customAPIKey {
+                    Text("Obrázky strán dokumentov sa pri detekcii posielajú na tento server (cloud). Zaručená konverzia sa na to pri každom dokumente opýta. Kľúč sa ukladá výhradne do Kľúčenky tohto Macu.")
+                }
+                Text(mode.supportsPromptOverride
+                     ? "Prázdne pokyny znamenajú schválené predvolené znenie."
+                     : "oMLX a Ollama sú modely na vlastnom serveri. Pri vlastnom API sa obrázky strán posielajú na zvolený server a zaručená konverzia sa na to pri každom dokumente opýta.")
+            }
+        }
         .onAppear {
             let current = settingsStore.settings.aiPrompt
             selectedPromptPreset = AIPromptPreset.allCases.first { $0.promptText == current }
                 ?? (current == nil ? .legalDocuments : .customPrompt)
         }
-        .confirmationDialog("Vymazať všetky uložené príklady?", isPresented: $showDeleteConfirmation) {
-            Button("Vymazať", role: .destructive) { deleteDataset() }
-            Button("Zrušiť", role: .cancel) {}
-        }
     }
 
-    /// The privacy sentence always shows; the Apple Intelligence notice is added to it.
-    private var learningFooter: String {
-        let dataset = "Dataset obsahuje náhľady strán dokumentov, na ktorých ste potvrdili alebo odmietli prvky. Zostáva iba na tomto Macu a nikdy sa neodosiela."
-        return modelAvailable
-            ? dataset
-            : dataset + " On-device model nie je dostupný. Zapnite Apple Intelligence v Systémových nastaveniach."
-    }
-
-    private func title(for mode: AppSettings.AIMode) -> String {
-        switch mode {
-        case .builtInOnDevice: "Interný režim (na tomto Macu)"
-        case .omlxLocal: "oMLX (Apple Silicon MLX)"
-        case .ollamaLocal: "Ollama (lokálny server)"
-        case .customAPIKey: "Vlastný API kľúč (OpenAI-compatible)"
-        case .disabled: "Vypnuté"
-        }
-    }
-
-    // MARK: - Advanced provider
-
-    private func providerSection(showsBadge: Bool) -> some View {
-        Section {
-            switch settingsStore.settings.aiMode {
-            case .omlxLocal:
-                TextField("API endpoint", text: $settingsStore.settings.omlxURL, prompt: Text("http://localhost:8000/v1"))
-                TextField("Model", text: $settingsStore.settings.omlxModel,
-                          prompt: Text("mlx-community/Qwen2.5-VL-7B-Instruct-4bit"))
-                readinessRow("Endpoint", ready: validEndpoint(settingsStore.settings.omlxURL))
-                readinessRow("Model", ready: !trimmed(settingsStore.settings.omlxModel).isEmpty)
-            case .ollamaLocal:
-                TextField("Server", text: $settingsStore.settings.ollamaURL, prompt: Text("http://localhost:11434"))
-                TextField("Model", text: $settingsStore.settings.ollamaModel, prompt: Text("llava / llama3.2-vision"))
-                readinessRow("Server", ready: validEndpoint(settingsStore.settings.ollamaURL))
-                readinessRow("Model", ready: !trimmed(settingsStore.settings.ollamaModel).isEmpty)
-            case .customAPIKey:
-                TextField("Base URL", text: $settingsStore.settings.openAICompatibleBaseURL,
-                          prompt: Text("https://api.openai.com/v1"))
-                TextField("Model", text: $settingsStore.settings.openAICompatibleModel, prompt: Text("gpt-4o-mini"))
-                SecureField("API kľúč", text: Binding(
-                    get: { readDeviceStatus ? KeychainStore.load(account: "ai.apikey") ?? "" : "" },
-                    set: { newValue in
-                        guard readDeviceStatus else { return }
-                        if newValue.isEmpty {
-                            KeychainStore.delete(account: "ai.apikey")
-                        } else {
-                            _ = KeychainStore.save(secret: newValue, account: "ai.apikey")
-                        }
-                    }), prompt: Text("sk-…"))
-                readinessRow("Base URL", ready: validEndpoint(settingsStore.settings.openAICompatibleBaseURL))
-                readinessRow("API kľúč v Keychaine", ready: readDeviceStatus && !trimmed(KeychainStore.load(account: "ai.apikey") ?? "").isEmpty)
-            case .builtInOnDevice, .disabled:
-                EmptyView()
-            }
-        } header: {
-            HStack {
-                AdvancedSectionHeader(title: "Konfigurácia poskytovateľa")
-                if showsBadge { AdvancedBadge() }
-            }
-        } footer: {
-            Text(settingsStore.settings.aiMode == .customAPIKey
-                 ? "Obrázky strán dokumentov sa pri detekcii posielajú na tento server (cloud). Zaručená konverzia sa na to pri každom dokumente opýta. Kľúč sa ukladá výhradne do Keychainu tohto Macu."
-                 : "Kľúč sa ukladá výhradne do Keychainu tohto Macu.")
-        }
-    }
-
-    private var promptSection: some View {
-        Section {
-            Picker("Predvoľba promptu", selection: $selectedPromptPreset) {
-                ForEach(AIPromptPreset.allCases) { preset in
-                    Text(preset.rawValue).tag(preset)
-                }
-            }
-            .onChange(of: selectedPromptPreset) { _, preset in
-                if let promptText = preset.promptText {
-                    settingsStore.settings.aiPrompt = promptText
-                }
-            }
-            TextEditor(text: Binding(
-                get: { settingsStore.settings.aiPrompt ?? "" },
+    @ViewBuilder
+    private var providerRows: some View {
+        switch settingsStore.settings.aiMode {
+        case .omlxLocal:
+            TextField("Adresa", text: $settingsStore.settings.omlxURL, prompt: Text("http://localhost:8000/v1"))
+            TextField("Model", text: $settingsStore.settings.omlxModel,
+                      prompt: Text("mlx-community/Qwen2.5-VL-7B-Instruct-4bit"))
+            readinessRow("Adresa je platná", ready: validEndpoint(settingsStore.settings.omlxURL))
+            readinessRow("Model je vyplnený", ready: !trimmed(settingsStore.settings.omlxModel).isEmpty)
+        case .ollamaLocal:
+            TextField("Adresa", text: $settingsStore.settings.ollamaURL, prompt: Text("http://localhost:11434"))
+            TextField("Model", text: $settingsStore.settings.ollamaModel, prompt: Text("llava / llama3.2-vision"))
+            readinessRow("Adresa je platná", ready: validEndpoint(settingsStore.settings.ollamaURL))
+            readinessRow("Model je vyplnený", ready: !trimmed(settingsStore.settings.ollamaModel).isEmpty)
+        case .customAPIKey:
+            TextField("Adresa", text: $settingsStore.settings.openAICompatibleBaseURL,
+                      prompt: Text("https://api.openai.com/v1"))
+            TextField("Model", text: $settingsStore.settings.openAICompatibleModel, prompt: Text("gpt-4o-mini"))
+            SecureField("API kľúč", text: Binding(
+                get: { readDeviceStatus ? KeychainStore.load(account: "ai.apikey") ?? "" : "" },
                 set: { newValue in
-                    selectedPromptPreset = .customPrompt
-                    settingsStore.settings.aiPrompt =
-                        newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : newValue
-                }))
-                .font(.system(size: 11, design: .monospaced))
-                .frame(height: 80)
-            HStack {
-                Spacer()
-                Button("Obnoviť predvolený") {
-                    settingsStore.settings.aiPrompt = nil
-                    selectedPromptPreset = .legalDocuments
-                }
+                    guard readDeviceStatus else { return }
+                    if newValue.isEmpty {
+                        KeychainStore.delete(account: "ai.apikey")
+                    } else {
+                        _ = KeychainStore.save(secret: newValue, account: "ai.apikey")
+                    }
+                }), prompt: Text("sk-…"))
+            readinessRow("Adresa je platná", ready: validEndpoint(settingsStore.settings.openAICompatibleBaseURL))
+            readinessRow("API kľúč je v Kľúčenke", ready: readDeviceStatus && !trimmed(KeychainStore.load(account: "ai.apikey") ?? "").isEmpty)
+        case .builtInOnDevice, .disabled:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var promptRows: some View {
+        Picker("Pokyny pre model", selection: $selectedPromptPreset) {
+            ForEach(AIPromptPreset.allCases) { preset in
+                Text(preset.rawValue).tag(preset)
             }
-        } header: {
-            AdvancedSectionHeader(title: "Klasifikačný prompt")
-        } footer: {
-            Text("Prázdne pole znamená schválený predvolený prompt. Prompt sa použije iba pre oMLX, Ollama a vlastné API.")
+        }
+        .onChange(of: selectedPromptPreset) { _, preset in
+            if let promptText = preset.promptText {
+                settingsStore.settings.aiPrompt = promptText
+            }
+        }
+        TextEditor(text: Binding(
+            get: { settingsStore.settings.aiPrompt ?? "" },
+            set: { newValue in
+                // The editor also reports the text it was given.
+                guard newValue != settingsStore.settings.aiPrompt ?? "" else { return }
+                selectedPromptPreset = .customPrompt
+                settingsStore.settings.aiPrompt =
+                    newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : newValue
+            }))
+            .font(.system(size: 11, design: .monospaced))
+            .frame(height: 80)
+        HStack {
+            Spacer()
+            Button("Obnoviť predvolený") {
+                settingsStore.settings.aiPrompt = nil
+                selectedPromptPreset = .legalDocuments
+            }
         }
     }
 
@@ -339,11 +292,83 @@ struct AISettingsPane: View {
     private func trimmed(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+}
 
-    // MARK: - Learning (moved from LearningDatasetCard)
+/// What Chevron7 learned from reviews and the detector trained from it.
+struct DetectorLearningSheet: View {
+    @Bindable var settingsStore: AppSettingsStore
+    var waitForLearningWrites: @MainActor () async -> Void = {}
+    let onClose: () -> Void
+    @Environment(\.openWindow) private var openWindow
+    @State private var counts: [BankLabel: Int] = [:]
+    @State private var message: String?
+    @State private var showDeleteConfirmation = false
+    @State private var readinessText: String?
+    @State private var activeModelText: String?
+    @State private var hasPreviousModel = false
+    @State private var hasActiveModel = false
+
+    static let datasetNote = "Dataset obsahuje náhľady strán dokumentov, na ktorých ste potvrdili alebo odmietli prvky. Zostáva iba na tomto Macu a nikdy sa neodosiela."
+
+    private var bank: ExampleBank { settingsStore.exampleBank }
+
+    var body: some View {
+        SettingsGuide(title: "Učenie a vlastný detektor",
+                      subtitle: "Príklady z vašich kontrol a detektor, ktorý sa z nich naučí.",
+                      symbol: "graduationcap.fill", steps: [], onClose: onClose) {
+            Section {
+                LearningBankCountsGrid(counts: counts)
+                HStack {
+                    Button("Exportovať pre Create ML…") { exportDataset() }
+                    Spacer()
+                    Button("Vymazať príklady…", role: .destructive) { showDeleteConfirmation = true }
+                }
+            } header: {
+                Label("Uložené príklady", systemImage: "square.stack")
+                    .labelStyle(ChevronSectionLabelStyle())
+            } footer: {
+                Text(Self.datasetNote)
+            }
+
+            Section {
+                if let readinessText {
+                    Text(readinessText).monospacedDigit()
+                }
+                if let activeModelText {
+                    Text(activeModelText).foregroundStyle(.secondary)
+                }
+                Toggle("Pripomínať trénovanie detektora", isOn: $settingsStore.settings.detectorTrainingOffersEnabled)
+                HStack {
+                    Button("Otvoriť trénovanie…") {
+                        onClose()
+                        openWindow(id: DetectorTrainingWindow.id)
+                    }
+                    if hasActiveModel {
+                        Button("Exportovať detektor…") { exportModel() }
+                    }
+                    if hasPreviousModel {
+                        Button("Vrátiť predchádzajúci detektor") { rollbackModel() }
+                    }
+                }
+                if let message {
+                    Text(message).foregroundStyle(.secondary)
+                }
+            } header: {
+                Label("Vlastný detektor", systemImage: "scope")
+                    .labelStyle(ChevronSectionLabelStyle())
+            } footer: {
+                Text("Dosť skontrolovaných strán natrénuje detektor aj pre nové dokumenty, iba na tomto Macu. Prenos detektora nesie iba model, nikdy vaše skeny.")
+            }
+        }
+        .frame(width: 560, height: 560)
+        .task { await refresh() }
+        .confirmationDialog("Vymazať všetky uložené príklady?", isPresented: $showDeleteConfirmation) {
+            Button("Vymazať", role: .destructive) { deleteDataset() }
+            Button("Zrušiť", role: .cancel) {}
+        }
+    }
 
     private func refresh() async {
-        modelAvailable = SystemLanguageModel.default.isAvailable
         let entries = await bank.entries()
         counts = Dictionary(grouping: entries, by: \.label).mapValues(\.count)
         let bankDir = await bank.directory
@@ -356,7 +381,6 @@ struct AISettingsPane: View {
             learnOn: settings.learnFromReviews,
             offersEnabled: settings.detectorTrainingOffersEnabled,
             snoozedUntil: state.snoozedUntil)
-        reviewedPages = state.lastRunAt == nil ? report.reviewedPages : nil
         if state.lastRunAt == nil {
             readinessText = "Skontrolované strany: \(report.reviewedPages) z \(DetectorTrainingReadiness.firstRunPages) pre prvé trénovanie"
         } else {
@@ -367,7 +391,7 @@ struct AISettingsPane: View {
             ModelMetadata.self,
             from: Data(contentsOf: root.appendingPathComponent("active/metadata.json"))) {
             let date = meta.trainedAt.formatted(date: .numeric, time: .omitted)
-            activeModelText = "Aktívny vlastný detektor z \(date): recall +\(Int((meta.recallGain * 100).rounded())) %."
+            activeModelText = "Aktívny vlastný detektor z \(date), záchyt prvkov +\(Int((meta.recallGain * 100).rounded())) percentuálnych bodov."
             hasActiveModel = true
         } else {
             activeModelText = nil
@@ -381,7 +405,7 @@ struct AISettingsPane: View {
             do {
                 await waitForLearningWrites()
                 try await bank.removeAll()
-                message = "Lokálny dataset bol vymazaný."
+                message = "Uložené príklady sú vymazané."
             } catch {
                 message = "Vymazanie zlyhalo: \(error.localizedDescription)"
             }

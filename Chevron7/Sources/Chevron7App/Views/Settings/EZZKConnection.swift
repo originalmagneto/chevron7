@@ -16,11 +16,23 @@ enum EZZKConnection {
         mode == .production && hasStoredCredentials
     }
 
-    /// The Advanced environment picker reaches the live register only through the same
+    /// The environment picker reaches the live register only through the same
     /// confirmation as "Pripojiť k EZZK": stored production credentials would otherwise
     /// make the switch a silent connection with legal effect.
     static func pickerNeedsConfirmation(from current: AppSettings.EZZKMode, to newMode: AppSettings.EZZKMode) -> Bool {
         newMode == .production && current != .production
+    }
+
+    /// The settings with an empty account name or IČO taken from the active profile, or nil
+    /// when there is nothing to take. A value the person typed is never replaced.
+    nonisolated static func fillingAccount(_ settings: AppSettings) -> AppSettings? {
+        guard let profile = settings.profiles.first(where: { $0.id == settings.activeProfileID }) else { return nil }
+        func isEmpty(_ value: String) -> Bool { value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        var filled = settings
+        // The name the clause uses, which is what EZZK compares with the account.
+        if isEmpty(settings.ezzkPersonName) { filled.ezzkPersonName = EZZKEvidenceNumberPolicy.personName(for: profile) }
+        if isEmpty(settings.ezzkICO) { filled.ezzkICO = profile.ico.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return filled.ezzkPersonName == settings.ezzkPersonName && filled.ezzkICO == settings.ezzkICO ? nil : filled
     }
 
     /// Switches to the live register and signs in. A refused login restores the mode the

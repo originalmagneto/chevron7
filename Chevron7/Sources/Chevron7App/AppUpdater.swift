@@ -121,6 +121,12 @@ final class AppUpdater {
         }
     }
 
+    /// What a "Skontrolovať…" button runs, or nil in a build without a release feed.
+    var manualCheck: (@MainActor () -> Void)? {
+        guard isConfigured else { return nil }
+        return { [weak self] in self?.checkForUpdates() }
+    }
+
     func checkForUpdates() {
         startIfNeeded()
         guard hasStarted else { return }

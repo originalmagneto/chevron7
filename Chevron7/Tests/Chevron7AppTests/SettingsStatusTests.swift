@@ -11,7 +11,7 @@ final class SettingsStatusTests: XCTestCase {
     }
 
     func testProfile() {
-        XCTAssertEqual(SettingsStatus.profile(AppSettings()), [pill(.attention, "Žiadny profil")])
+        XCTAssertEqual(SettingsStatus.profile(AppSettings()), [pill(.attention, "Chýba, kto konvertuje")])
         var profile = AdvocateProfile()
         profile.fullName = "JUDr. Ján Novák"
         let settings = AppSettings(profiles: [profile], activeProfileID: profile.id)
@@ -71,29 +71,28 @@ final class SettingsStatusTests: XCTestCase {
 
     func testBrowserFinder() {
         XCTAssertEqual(SettingsStatus.browserFinder(agent: .enabled, quickAction: .visible),
-                       [pill(.ok, "Safari prepojené"), pill(.ok, "Quick Action vo Findere")])
+                       [pill(.ok, "Safari prepojené"), pill(.ok, "Rýchla akcia vo Finderi")])
         XCTAssertEqual(SettingsStatus.browserFinder(agent: .requiresApproval, quickAction: .hiddenInFinder),
-                       [pill(.attention, "Safari nie je prepojené"), pill(.attention, "Quick Action skrytá vo Findere")])
+                       [pill(.attention, "Safari nie je prepojené"), pill(.attention, "Rýchla akcia je vo Finderi vypnutá")])
         XCTAssertEqual(SettingsStatus.browserFinder(agent: .unsignedBuild, quickAction: .notInstalled),
-                       [pill(.off, "Safari: vývojárska zostava"), pill(.attention, "Quick Action nenainštalovaná")])
+                       [pill(.off, "Safari: vývojárska zostava"), pill(.attention, "Rýchla akcia chýba")])
         XCTAssertEqual(SettingsStatus.browserFinder(agent: .enabled, quickAction: .visible, otherCopies: 1),
                        [pill(.attention, "Ďalšia kópia Chevron7"), pill(.ok, "Safari prepojené"),
-                        pill(.ok, "Quick Action vo Findere")])
+                        pill(.ok, "Rýchla akcia vo Finderi")])
         XCTAssertEqual(SettingsStatus.browserFinder(agent: .enabled, quickAction: .visible, otherCopies: 2).first,
                        pill(.attention, "Ďalšie kópie Chevron7: 2"))
         XCTAssertEqual(SettingsStatus.browserFinder(agent: .enabled, quickAction: .visible, safariExtension: .disabled),
                        [pill(.attention, "Rozšírenie v Safari vypnuté"), pill(.ok, "Safari prepojené"),
-                        pill(.ok, "Quick Action vo Findere")])
+                        pill(.ok, "Rýchla akcia vo Finderi")])
         XCTAssertEqual(SettingsStatus.browserFinder(agent: .enabled, quickAction: .visible, otherCopies: 1,
                                                     safariExtension: .disabled).map(\.text),
-                       ["Ďalšia kópia Chevron7", "Rozšírenie v Safari vypnuté", "Safari prepojené", "Quick Action vo Findere"])
+                       ["Ďalšia kópia Chevron7", "Rozšírenie v Safari vypnuté", "Safari prepojené", "Rýchla akcia vo Finderi"])
         XCTAssertEqual(SettingsStatus.browserFinder(agent: .enabled, quickAction: .visible, safariExtension: .enabled).count, 2)
     }
 
-    func testAI() {
-        XCTAssertEqual(SettingsStatus.ai(mode: .builtInOnDevice, reviewedPages: 10),
-                       [pill(.ok, "Interný režim"), pill(.info, "Skontrolované strany: 10 z 40")])
-        XCTAssertEqual(SettingsStatus.ai(mode: .disabled, reviewedPages: nil), [pill(.off, "AI vypnutá")])
-        XCTAssertEqual(SettingsStatus.ai(mode: .ollamaLocal, reviewedPages: nil), [pill(.info, "Ollama")])
+    func testEidentitaPortalNamesWhereDocumentsGo() {
+        XCTAssertEqual(SettingsStatus.eidentitaPortal(AppSettings()), "testovací portál")
+        XCTAssertEqual(SettingsStatus.eidentitaPortal(AppSettings(agpBaseURL: "https://agp.slovensko.digital/")), "ostrý portál")
+        XCTAssertEqual(SettingsStatus.eidentitaPortal(AppSettings(agpBaseURL: "https://agp.example.sk")), "portál agp.example.sk")
     }
 }

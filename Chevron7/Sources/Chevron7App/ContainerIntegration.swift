@@ -124,7 +124,7 @@ enum QuickLookExtensionRegistration {
 /// macOS keeps the person's choice, and another signing app may have claimed `.asice`
 /// first, so Chevron7 never takes it over silently. The installed copy asks once after it
 /// is installed and once after each update while another app opens containers, unless
-/// the person said not to ask again. Settings ▸ Prehliadač a Finder can change it any time.
+/// the person said not to ask again. Settings ▸ Safari, Chrome a Finder can change it any time.
 enum ContainerDefaultApp {
     static let fileExtension = "asice"
     static let ownTypeIdentifier = "org.autogram.asice"
@@ -188,7 +188,7 @@ enum ContainerDefaultApp {
         let current = currentHandler.map { "Súbory .asice teraz otvára \($0). " } ?? ""
         return ("Otvárať kontajnery ASiC-E v Chevron7?",
                 current + "Chevron7 ich otvorí dvojklikom a v náhľade medzerníkom ponúkne „Otvoriť v Chevron7“. "
-                    + "Zmeniť to môžete v Nastaveniach, časť Prehliadač a Finder.")
+                    + "Zmeniť to môžete v Nastaveniach, časť Safari, Chrome a Finder.")
     }
 
     /// Asks after the first launch of an installed copy and after each update, as a sheet
@@ -230,7 +230,7 @@ enum ContainerDefaultApp {
             let failure = NSAlert()
             failure.messageText = "Predvolenú aplikáciu sa nepodarilo zmeniť."
             failure.informativeText = error.localizedDescription
-                + " Skúste to v Nastaveniach, časť Prehliadač a Finder, alebo vo Finderi cez Informácie ▸ Otvoriť v aplikácii."
+                + " Skúste to v Nastaveniach, časť Safari, Chrome a Finder, alebo vo Finderi cez Informácie ▸ Otvoriť v aplikácii."
             _ = await failure.beginSheetModal(for: window)
         } catch {}
     }

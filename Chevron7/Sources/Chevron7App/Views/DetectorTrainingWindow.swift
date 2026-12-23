@@ -245,7 +245,7 @@ final class DetectorTrainingFlow {
                 _ = try registry.promote(candidate: candidate,
                                          recallGain: gain.recall, precisionDelta: gain.precision)
                 pendingCandidate = nil
-                resultText = "Nový detektor je aktívny. Predchádzajúci ostáva na jedno vrátenie v Nastaveniach."
+                resultText = "Nový detektor je aktívny. Predchádzajúci ostáva na jedno vrátenie v Nastaveniach, časť Zaručená konverzia, Učenie a vlastný detektor."
                 resultPromotable = false
             } catch {
                 errorText = "Nový detektor sa nepodarilo aktivovať: \(error.localizedDescription)"

@@ -109,9 +109,9 @@ final class AssistantPluginTests: XCTestCase {
     @MainActor
     func testDirectLinkIsConsumedOnceAndDoesNotMaskTheNextDuplicateWarning() {
         let link = SettingsRoute()
-        link.requested = .assistants
+        link.requested = SettingsTarget(pane: .assistants)
         func open() -> SettingsPane {
-            link.takeRequest() ?? SettingsPane.initial(stored: "profile", ezzkConnected: false, hasOtherAppCopies: true)
+            link.takeRequest()?.pane ?? SettingsPane.initial(stored: "profile", hasOtherAppCopies: true)
         }
         XCTAssertEqual(open(), .assistants)
         XCTAssertEqual(open(), .browserFinder)
