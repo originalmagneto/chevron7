@@ -18,7 +18,7 @@ Hosting: Cloudflare, deployed from the private repository `originalmagneto/chevr
 
 ## Users
 
-Primary: anyone who signs with a qualified electronic signature (KEP) on a Mac. In practice that means people in Slovakia today, with an eID card, an I.CA or other PKCS#11 card, or an iPhone with Autogram v mobile, who sign PDFs and submit forms on state portals (slovensko.sk, nove.slovensko.sk, ORSR, Financna sprava).
+Primary: anyone who signs with a qualified electronic signature (KEP) on a Mac. In practice that means people in Slovakia today, with an eID card, an I.CA or other PKCS#11 card, or an iPhone with Chevron7 (beta) or Autogram v mobile, who sign PDFs and submit forms on state portals (slovensko.sk, nove.slovensko.sk, ORSR, Financna sprava).
 
 Secondary: Slovak advocates doing guaranteed conversion (zarucena konverzia, ZaKo) under Act No. 305/2013 Z. z. with a mandate certificate and EZZK. For the site this is a module and a section, not the headline.
 
@@ -30,10 +30,10 @@ The site succeeds when a Mac user who needs to sign understands in seconds that 
 
 ## Positioning
 
-- Native to the Mac: SwiftUI throughout, Finder Quick Action, Keychain, Quick Look, a Safari extension. Not a Java desktop UI and not a web app.
+- Native to the Mac: SwiftUI throughout, Finder Quick Action, Keychain, Quick Look, extensions for Safari and Chromium browsers. Not a Java desktop UI and not a web app.
 - Local first: documents stay on the Mac; the signing engine runs as a local process.
-- Signs on state portals from Safari over native messaging with no open HTTP port, with every request confirmed in a floating panel.
-- Signs without a card reader: a QR code, an iPhone with Autogram v mobile and an NFC eID card.
+- Signs on state portals from Safari, Chrome, Edge, Brave, Arc and Vivaldi over native messaging with no open HTTP port, with every request confirmed in a floating panel.
+- Signs without a card reader: the Mac sends a PDF of up to 32 MB straight to Chevron7 on a paired iPhone over the local network and gets it back signed with an NFC eID card. Autogram v mobile and eIDENTITA remain available.
 - For advocates: guaranteed conversion with layered on-device AI detection of security elements and mandatory human review.
 - Free and open source under EUPL-1.2.
 - Part of the LAWOSS family (https://lawoss.app): open tools for advocates, built together. Signing from LAWOSS goes through Chevron7, already in the LAWOSS alpha and kept in its stable release (owner's confirmation of 2026-12-09); drop the word "alfa" from the site once LAWOSS ships its stable version. The family band names LAWOSS and links to it, with no team grid, no company names, no mention of MCP and no promise of an integration LAWOSS has not shipped.
@@ -41,19 +41,21 @@ The site succeeds when a Mac user who needs to sign understands in seconds that 
 ## Operating Context
 
 - Documents: PDFs mostly; outputs PAdES PDF, ASiC-E containers, XDCF on state portals, PDF/A-2b plus XML clause for ZaKo.
-- Entry points: open or drop a file in the app, `Cmd+O`, Finder Quick Action on a PDF, batch signing, a signing request raised from a state portal in Safari.
-- Signing devices: Slovak eID (BOK entered in the eID client's virtual keyboard), I.CA SecureStore, SAK advocate cards, Disig and other PKCS#11 tokens, Keychain identities, iPhone with Autogram v mobile over NFC.
+- Entry points: open or drop a file in the app, `Cmd+O`, Finder Quick Action on a PDF, batch signing, a signing request raised from a state portal in the browser.
+- Signing devices: Slovak eID (BOK entered in the eID client's virtual keyboard), I.CA SecureStore, SAK advocate cards, Disig and other PKCS#11 tokens, Keychain identities, iPhone with Chevron7 (beta) or Autogram v mobile over NFC.
 - ZaKo workflow: import and origin confirmation, page analysis, AI-suggested security elements with mandatory review, attestation clause, authorization with a mandate certificate (which allocates the evidence number from EZZK and sends the signed conversion record to CEZZK), local register.
 
 ## Capabilities and Constraints
 
-Shipped (release v1.24.0 of 2026-12-08):
+Shipped (iPhone and browser entries checked against release v1.42.0 of 2026-12-23, the rest against v1.24.0 of 2026-12-08):
 
 - Signing: KEP, PAdES, ASiC-E, qualified timestamp, visible signature, batch signing with one full DSS validation, safe cancel.
+- One-click signing on a paired iPhone: the Mac sends a PDF of up to 32 MB directly to Chevron7 for iPhone over the local network, with no server in between, and checks the signature on the returned copy. Pairing compares six digits once.
+- Chevron7 for iPhone (public TestFlight beta, iOS 17 or later): reviews and signs a PDF or .asice with a Slovak eID over NFC, scans paper to PDF, places a drawn signature, and shares the Dokumenty folder with the Mac through the person's own iCloud when turned on. The timestamp of a PDF signed on the iPhone comes from BOSA and is for personal, non-commercial use. An iPad layout, widgets, portal signing on the iPhone and remote client signing are in development and must be labelled so.
 - Mobile signing through the Autogram v mobile app and the relay run by Slovensko.Digital; the server decrypts the document only in memory at signing and deletes it within 24 hours. A second mobile method, eIDENTITA through the Autogram Portal, needs a one-time setup on the portal (organization with API access enabled, public key, organization id); the document then stays in the person's portal history.
 - Opening signed documents: a PDF or .asice opened from Finder (double click, Open With, drag to the Dock) shows its signature tree with informative validation against the EU trusted lists; Chevron7 appears in Open With for .asice even where another app owns the type.
 - Missing card driver hint: a card in the reader without its vendor driver is named and linked to the vendor's download page.
-- Safari extension for state portals: the portal decides the format; confirmation required for every request, with a card or with a phone (Autogram v mobile, or eIDENTITA for PDFs when set up). A finished portal form and several documents in one signature (one .asice) sign with a card. Signing from Safari keeps working after an automatic update.
+- Extensions for Safari and for Chromium browsers (Chrome Web Store; Chrome, Edge, Brave, Arc and Vivaldi) for state portals: the portal decides the format; confirmation required for every request, with a card or with a phone (Autogram v mobile, or eIDENTITA for PDFs when set up). A finished portal form and several documents in one signature (one .asice) sign with a card. Signing from Safari keeps working after an automatic update.
 - Guaranteed conversion (ZaKo): 16 kinds of security elements, three-layer on-device detection (candidates, feature-print kNN plus on-device Foundation Model, human review), learning from confirmed and rejected findings, Create ML export, PDF/A-2b, clause, mandate certificate, EZZK evidence numbers.
 - Learning security element detection: each confirmed, rejected or hand-drawn finding goes to a local example bank that decides later candidates, and complete page reviews can train the advocate's own detector in the app, promoted only when it beats the current one on held-out pages. Detection and training run on the Mac's Apple silicon (Vision and Core ML with default compute units, which include the Neural Engine). Human review of every element stays mandatory.
 - EZZK: production and test environments work with the advocate's own EZZK account: the evidence number is allocated at authorization, the signed conversion record is sent to CEZZK and its processing state shows in the register. A guaranteed conversion needs a card with a mandate certificate.
