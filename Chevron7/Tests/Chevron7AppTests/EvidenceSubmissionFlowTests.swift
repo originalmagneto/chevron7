@@ -456,6 +456,62 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         XCTAssertEqual(store.record(id: legacy.id)?.updatedAt, legacy.updatedAt)
     }
 
+    func testAlreadyCancelledPassLeavesTheQueueUntouched() async throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let submitter = ScriptedSubmitter([])
+        let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: ScriptedLookup([]), clock: clock)
+        let queued = try addRow(.queuedForSubmission, number: "1563-260924-1", to: store, clock: clock)
+        let revision = store.snapshot().revision
+
+        // This test holds the main actor until the await, so the pass starts cancelled.
+        let pass = Task { @MainActor in await checker.runOnce() }
+        pass.cancel()
+        await pass.value
+
+        XCTAssertEqual(submitter.calls, 0)
+        XCTAssertEqual(store.snapshot().revision, revision)
+        XCTAssertEqual(store.record(id: queued.id)?.status, .queuedForSubmission)
+        XCTAssertFalse(checker.hasWorkInFlight)
+    }
+
+    func testCancelledPassPersistsInFlightReceiptOrUnknownOutcomeWithoutReplaying() async throws {
+        for honorsCancellation in [false, true] {
+            let clock = TestClock("2026-09-24T10:00:00Z")
+            let receipt = EZZKSOAPSubmissionReceipt(messageID: "m-first", submittedAt: clock.now)
+            let submitter = SuspendingSubmitter(receipt, honorsCancellation: honorsCancellation)
+            let lookup = ScriptedLookup([.success(EZZKRecordLookup(isProcessed: true, info: nil))])
+            let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: lookup, clock: clock)
+            let second = try addRow(.queuedForSubmission, number: "1563-260924-2", to: store, clock: clock)
+            let first = try addRow(.queuedForSubmission, number: "1563-260924-1", to: store, clock: clock)
+            let revision = store.snapshot().revision
+
+            let pass = Task { await checker.runOnce() }
+            try await submitter.waitUntilSending()
+            XCTAssertTrue(checker.isBusy(first.id))
+            pass.cancel()
+            submitter.release()
+            await pass.value
+
+            XCTAssertEqual(submitter.calls, 1)
+            XCTAssertFalse(checker.hasWorkInFlight)
+            XCTAssertEqual(store.snapshot().revision, revision + 1)
+            let reloaded = LocalEvidenceStore(directory: storeRoot)
+            let saved = try XCTUnwrap(reloaded.record(id: first.id))
+            XCTAssertEqual(saved.status, honorsCancellation ? .outcomeUnknown : .acceptedForProcessing)
+            XCTAssertEqual(saved.submissionMessageID, honorsCancellation ? nil : "m-first")
+            XCTAssertEqual(reloaded.record(id: second.id)?.status, .queuedForSubmission)
+
+            // Isolate the first row's recovery. Either outcome requires a lookup, never a replay.
+            XCTAssertTrue(checker.hold(second.id))
+            defer { checker.release(second.id) }
+            clock.advance(by: 5 * 60)
+            await checker.runOnce()
+            XCTAssertEqual(lookup.numbers, ["1563-260924-1"])
+            XCTAssertEqual(store.record(id: first.id)?.status, .processed)
+            XCTAssertEqual(submitter.calls, 1)
+        }
+    }
+
     func testCancellingAPeriodicPassPersistsItsLookupButStartsNoFurtherSubmissions() async throws {
         let clock = TestClock("2026-09-24T10:00:00Z")
         let lookup = SuspendingLookup(EZZKRecordLookup(isProcessed: true, info: nil))
@@ -757,26 +813,32 @@ private final class ScriptedSubmitter: EZZKSubmissionTransport, @unchecked Senda
     }
 }
 
-/// Holds a submission until the test releases it, so a test can act while a row is in flight.
+/// Only the first send waits, so an accidental replay fails the call count instead of hanging.
 private final class SuspendingSubmitter: EZZKSubmissionTransport, @unchecked Sendable {
     private let lock = NSLock()
     private let receipt: EZZKSOAPSubmissionReceipt
+    private let honorsCancellation: Bool
     private var waiting: CheckedContinuation<Void, Never>?
     private var count = 0
 
-    init(_ receipt: EZZKSOAPSubmissionReceipt) {
+    init(_ receipt: EZZKSOAPSubmissionReceipt, honorsCancellation: Bool = false) {
         self.receipt = receipt
+        self.honorsCancellation = honorsCancellation
     }
 
     var calls: Int { lock.withLock { count } }
 
     func submit(_ envelope: ConversionRecordEnvelope) async throws -> EZZKSOAPSubmissionReceipt {
-        await withCheckedContinuation { continuation in
-            lock.withLock {
-                count += 1
-                waiting = continuation
+        let first = lock.withLock {
+            count += 1
+            return count == 1
+        }
+        if first {
+            await withCheckedContinuation { continuation in
+                lock.withLock { waiting = continuation }
             }
         }
+        if honorsCancellation { try Task.checkCancellation() }
         return receipt
     }
 
