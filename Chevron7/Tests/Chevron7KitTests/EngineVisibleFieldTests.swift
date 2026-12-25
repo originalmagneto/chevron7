@@ -52,6 +52,14 @@ final class EngineVisibleFieldTests: XCTestCase {
         XCTAssertEqual(EngineBridgeSigningProvider.visibleSignatureFieldCount(in: hidden), 0)
     }
 
+    func testReplacingAVisibleFieldInALaterRevisionDoesNotIncreaseTheCount() {
+        let prefix = String(repeating: "% scan data\n", count: 512)
+        let original = field(16, rect: visible)
+        let earlier = pdf(prefix, original)
+        let replaced = pdf(prefix, original, field(16, rect: zero), field(20, rect: visible))
+        XCTAssertFalse(EngineBridgeSigningProvider.addsVisibleSignatureField(signed: replaced, source: earlier))
+    }
+
     func testFieldsAfterABinaryScanKeepRevisionAndGenerationIdentity() {
         var data = Data(repeating: 0xFE, count: 16_384)
         data.append(Data(field(16, rect: visible, rectFirst: true).utf8))
