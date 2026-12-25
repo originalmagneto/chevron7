@@ -1,0 +1,1 @@
+- **Chevron7 zvládne výpadok miestneho podpisového nástroja aj pri veľkej dávke.** Ak sa nástroj počas kontroly alebo podpisovania dokumentov nečakane ukončí, aplikácia zostane otvorená a požiadavku sama nezopakuje.

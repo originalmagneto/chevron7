@@ -6,6 +6,7 @@ import Darwin
 
 enum CLIProcessFailure: Error, Sendable, Equatable, LocalizedError {
     case launchFailed
+    case inputClosed
     case malformedOutput
     case helperExited(status: Int32, diagnostic: String?)
     case timedOut
@@ -14,6 +15,7 @@ enum CLIProcessFailure: Error, Sendable, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .launchFailed: return "The signing helper could not be started."
+        case .inputClosed: return "Počas odosielania požiadavky sa prerušilo spojenie s miestnym podpisovým nástrojom."
         case .malformedOutput: return "The signing helper returned invalid machine output."
         case .helperExited(let status, let diagnostic):
             let reason = "The signing helper exited unexpectedly. [HELPER_EXIT_\(status)]"
@@ -30,8 +32,7 @@ actor CLIProcessRunner {
     private struct ActiveRun {
         let id: UUID
         let process: Process
-        let stdout: FileHandle
-        let stderr: FileHandle
+        let finishReaders: @Sendable () -> Void
         let continuation: AsyncThrowingStream<MachineEvent, Error>.Continuation
         var stdoutBuffer: JSONLineBuffer
         let maxStderrBytes: Int
@@ -122,6 +123,12 @@ actor CLIProcessRunner {
 
         let process = Process()
         let stdin = Pipe()
+        // The helper may exit while a large request is still being written.
+        guard fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
+            request.discardSecrets()
+            continuation.finish(throwing: CLIProcessFailure.launchFailed)
+            return
+        }
         let stdout = Pipe()
         let stderr = Pipe()
         process.executableURL = configuration.executableURL
@@ -147,35 +154,38 @@ actor CLIProcessRunner {
         activeRun = ActiveRun(
             id: id,
             process: process,
-            stdout: stdout.fileHandleForReading,
-            stderr: stderr.fileHandleForReading,
+            finishReaders: startReaders(for: id, stdout: stdout.fileHandleForReading, stderr: stderr.fileHandleForReading),
             continuation: continuation,
             stdoutBuffer: JSONLineBuffer(maxLineBytes: configuration.maxStdoutLineBytes),
             maxStderrBytes: configuration.maxStderrBytes
         )
-        startReaders(for: id, stdout: stdout.fileHandleForReading, stderr: stderr.fileHandleForReading)
 
-        var encodedRequest = Data()
         defer {
-            encodedRequest.resetBytes(in: encodedRequest.startIndex..<encodedRequest.endIndex)
+            try? stdin.fileHandleForWriting.close()
             request.discardSecrets()
         }
-
         do {
             try process.run()
-            encodedRequest = MachineRequestEncoder.encode(request)
-            stdin.fileHandleForWriting.write(encodedRequest)
-            stdin.fileHandleForWriting.write(Data([10]))
-            try stdin.fileHandleForWriting.close()
+        } catch {
+            finish(runID: id, throwing: .launchFailed)
+            return
+        }
+
+        var encodedRequest = MachineRequestEncoder.encode(request)
+        defer { encodedRequest.resetBytes(in: encodedRequest.startIndex..<encodedRequest.endIndex) }
+        do {
+            try stdin.fileHandleForWriting.write(contentsOf: encodedRequest)
+            try stdin.fileHandleForWriting.write(contentsOf: Data([10]))
             scheduleTimeout(for: id, duration: configuration.timeout)
         } catch {
-            try? stdin.fileHandleForWriting.close()
-            finish(runID: id, throwing: .launchFailed)
+            // The helper may have read part of a signing request. Never replay it.
+            stop(runID: id, failure: .inputClosed)
         }
     }
 
-    private func startReaders(for runID: UUID, stdout: FileHandle, stderr: FileHandle) {
-        let stdoutChunks = Self.chunks(from: stdout)
+    private func startReaders(for runID: UUID, stdout: FileHandle, stderr: FileHandle) -> @Sendable () -> Void {
+        let (stdoutChunks, stdoutEvents) = AsyncStream<Data>.makeStream()
+        Self.readChunks(from: stdout, into: stdoutEvents)
         Task { [weak self] in
             for await chunk in stdoutChunks {
                 await self?.consumeStdout(chunk, runID: runID)
@@ -183,7 +193,8 @@ actor CLIProcessRunner {
             await self?.stdoutDidFinish(runID: runID)
         }
 
-        let stderrChunks = Self.chunks(from: stderr)
+        let (stderrChunks, stderrEvents) = AsyncStream<Data>.makeStream()
+        Self.readChunks(from: stderr, into: stderrEvents)
         let errorLog = HelperErrorLog()
         Task { [weak self] in
             for await chunk in stderrChunks {
@@ -193,10 +204,10 @@ actor CLIProcessRunner {
             errorLog.flush()
             await self?.stderrDidFinish(runID: runID)
         }
-    }
-
-    private static func chunks(from handle: FileHandle) -> AsyncStream<Data> {
-        AsyncStream { readChunks(from: handle, into: $0) }
+        return {
+            stdoutEvents.finish()
+            stderrEvents.finish()
+        }
     }
 
     static func readChunks(from handle: FileHandle, into continuation: AsyncStream<Data>.Continuation) {
@@ -264,6 +275,14 @@ actor CLIProcessRunner {
     private func processTerminated(runID: UUID, status: Int32) {
         guard var activeRun, activeRun.id == runID else { return }
         activeRun.terminationStatus = status
+        if !activeRun.stdoutFinished || !activeRun.stderrFinished {
+            // A descendant can inherit either pipe. As in v2, bound the wait for new
+            // bytes after exit, then let both readers drain every chunk already queued.
+            Task { [finishReaders = activeRun.finishReaders] in
+                try await Task.sleep(for: .milliseconds(250))
+                finishReaders()
+            }
+        }
         self.activeRun = activeRun
         finishIfReady(runID: runID)
     }
@@ -282,6 +301,7 @@ actor CLIProcessRunner {
         guard var activeRun, activeRun.id == runID, activeRun.requestedFailure == nil else { return }
         activeRun.requestedFailure = failure
         self.activeRun = activeRun
+        guard activeRun.process.isRunning else { return }
         activeRun.process.terminate()
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
@@ -323,8 +343,7 @@ actor CLIProcessRunner {
     private func finish(runID: UUID, throwing failure: CLIProcessFailure?) {
         guard let activeRun, activeRun.id == runID else { return }
         activeRun.timeoutTask?.cancel()
-        activeRun.stdout.readabilityHandler = nil
-        activeRun.stderr.readabilityHandler = nil
+        activeRun.finishReaders()
         self.activeRun = nil
         if let failure {
             activeRun.continuation.finish(throwing: failure)
