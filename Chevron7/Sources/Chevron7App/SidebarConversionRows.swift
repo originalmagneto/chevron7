@@ -48,17 +48,39 @@ enum SidebarConversionRows {
     /// The newest conversions first (by conversion time, then by when the row was written).
     static func section(from records: [EvidenceRecord], limit: Int = previewCount, now: Date,
                         pendingStages: [UUID: RecordFirstPending.Stage] = [:]) -> Section {
-        let newest = records.sorted {
-            $0.conversionTime != $1.conversionTime
-                ? $0.conversionTime > $1.conversionTime
-                : $0.createdAt > $1.createdAt
+        func newer(_ lhs: Int, _ rhs: Int) -> Bool {
+            records[lhs].conversionTime != records[rhs].conversionTime
+                ? records[lhs].conversionTime > records[rhs].conversionTime
+                : records[lhs].createdAt > records[rhs].createdAt
         }
+
+        // A sidebar refresh needs only five indices. Insert after ties to preserve input order.
+        let count = min(max(limit, 0), records.count)
+        var shown: [Int] = []
+        if count > previewCount {
+            // Avoid quadratic insertion for callers requesting a larger section.
+            shown = Array(records.indices.sorted(by: newer).prefix(count))
+        } else if count > 0 {
+            shown = records.indices.prefix(count).sorted(by: newer)
+            for index in records.indices.dropFirst(count) where newer(index, shown[count - 1]) {
+                shown.removeLast()
+                let position = shown.firstIndex { newer(index, $0) } ?? shown.endIndex
+                shown.insert(index, at: position)
+            }
+        }
+
         // A conversion waiting in the background stays in view even past the newest five.
-        let shown = Array(newest.prefix(max(limit, 0)))
-        let shownIDs = Set(shown.map(\.id))
-        let waiting = newest.filter { pendingStages[$0.id] != nil && !shownIDs.contains($0.id) }
-        return Section(rows: (shown + waiting).map { row(for: $0, now: now, pendingStage: pendingStages[$0.id]) },
-                       total: records.count)
+        if !pendingStages.isEmpty {
+            let shownIDs = Set(shown.map { records[$0].id })
+            shown += records.indices.filter {
+                let id = records[$0].id
+                return pendingStages[id] != nil && !shownIDs.contains(id)
+            }.sorted(by: newer)
+        }
+        let rows = shown.map { index in
+            row(for: records[index], now: now, pendingStage: pendingStages[records[index].id])
+        }
+        return Section(rows: rows, total: records.count)
     }
 
     static func row(for record: EvidenceRecord, now: Date, pendingStage: RecordFirstPending.Stage? = nil) -> Row {

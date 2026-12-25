@@ -495,13 +495,24 @@ final class SigningSessionStore {
     @discardableResult
     func addDocuments(at urls: [URL], selectLast: Bool = true) async -> [UUID] {
         lastError = nil
-        var seen = Set<URL>()
-        let ids: [UUID] = urls.compactMap { url in
+        // Keep the first URL as supplied, including any security scope. Standardize only for matching.
+        var unmatched: [URL: Int] = [:]
+        var selection: [(url: URL, id: UUID?)] = []
+        for url in urls {
             let key = url.standardizedFileURL
-            guard seen.insert(key).inserted else { return nil }
-            if let existing = queue.first(where: { $0.url.standardizedFileURL == key }) {
-                return existing.id
+            guard unmatched[key] == nil else { continue }
+            unmatched[key] = selection.count
+            selection.append((url, nil))
+        }
+        // Scan the existing queue once. Removing each match keeps the first ID and lets us stop early.
+        for item in queue {
+            if unmatched.isEmpty { break }
+            if let index = unmatched.removeValue(forKey: item.url.standardizedFileURL) {
+                selection[index].id = item.id
             }
+        }
+        let ids = selection.map { url, id -> UUID in
+            if let id { return id }
             let item = SigningQueueItem(url: url)
             queue.append(item)
             recentDocumentStore.record(url: url)
@@ -1569,7 +1580,6 @@ final class SigningSessionStore {
     /// Plans the output of every pending item: one shared container for a combined
     /// ASiC-E, else a `_podpisane` sibling each. Returns an error that blocks the batch.
     private func planBatchOutputs(for snapshot: BatchSettingsSnapshot) -> String? {
-        var plannedURLs = Set<URL>()
         let pendingIndices = batchItems.indices.filter { batchItems[$0].state == .pending }
         if let containerStem = snapshot.containerStem {
             guard let firstIndex = pendingIndices.first else { return nil }
@@ -1590,6 +1600,7 @@ final class SigningSessionStore {
             }
         }
         let outputExtension = snapshot.outputFormat == .embeddedPAdES ? "pdf" : "asice"
+        var preview = OutputService.PreviewBatch()
         for index in pendingIndices {
             let url = batchItems[index].url
             do {
@@ -1598,9 +1609,8 @@ final class SigningSessionStore {
                     in: outputDirectory(for: url),
                     stemSuffix: "_podpisane",
                     outputExtension: outputExtension,
-                    occupiedURLs: plannedURLs)
+                    batch: &preview)
                 batchItems[index].plannedOutputURL = planned
-                plannedURLs.insert(planned.standardizedFileURL)
             } catch {
                 batchItems[index].plannedOutputURL = nil
                 batchItems[index].state = .failed

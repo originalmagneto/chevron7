@@ -226,6 +226,8 @@ final class EZZKStatusChecker {
             return made
         }
         for snapshot in evidenceStore.records {
+            // Skip the register history before trimming numbers. Accepted rows still need lookups.
+            guard snapshot.status.isSubmissionPendingState || snapshot.status == .acceptedForProcessing else { continue }
             guard Self.hasEvidenceNumber(snapshot), let rowMode = snapshot.ezzkMode,
                   refusalReason(forMode: rowMode) == nil,
                   !inFlight.contains(snapshot.id) else { continue }

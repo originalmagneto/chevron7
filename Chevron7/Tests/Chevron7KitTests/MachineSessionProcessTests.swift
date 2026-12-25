@@ -55,6 +55,153 @@ final class MachineSessionProcessTests: XCTestCase {
         XCTAssertEqual(events.map(\.requestID), ["req-B"])
     }
 
+    /// Also a reproducible pipe benchmark. Set CHEVRON7_BENCH_FORM=1 for five 4 MiB replies.
+    /// The helper only replays a synthetic event. Time includes the pipe and protocol decoding.
+    func testFragmentedFormVisualizationPreservesContentAndEventOrder() async throws {
+        let benchmark = ProcessInfo.processInfo.environment["CHEVRON7_BENCH_FORM"] == "1"
+        let size = benchmark ? 4 * 1024 * 1024 : 256 * 1024
+        let text = String(decoding: (0..<size).map { UInt8(65 + $0 % 23) }, as: UTF8.self)
+        let reply = directory.appending(path: "form.jsonl")
+        let fixture = """
+            {"protocolVersion":2,"requestId":"form","type":"request.started","emittedAt":"2026-10-01T10:00:00Z","payload":{}}
+            {"protocolVersion":2,"requestId":"form","type":"visualization.completed","emittedAt":"2026-10-01T10:00:00Z","payload":{"kind":"TXT","bytes":\(size),"content":"\(text)"}}
+            {"protocolVersion":2,"requestId":"form","type":"request.completed","emittedAt":"2026-10-01T10:00:00Z","payload":{}}
+
+            """
+        try Data(fixture.utf8).write(to: reply)
+        let configuration = try makeHelper(script: """
+            while IFS= read -r line; do
+              /bin/dd if='\(reply.path)' bs=16384 2>/dev/null
+            done
+            """)
+        let session = makeSession()
+        let request = MachineV2Request(protocolVersion: 2, requestID: "form", operation: .visualize,
+                                       payload: ["source": .string("form.xml"), "eform": .object([:])])
+        for _ in 0..<(benchmark ? 5 : 1) {
+            let start = ContinuousClock.now
+            let events = try await session.send(request, configuration: configuration)
+            XCTAssertEqual(events.map(\.type), [.requestStarted, .visualizationCompleted, .requestCompleted])
+            let preview = try FormVisualization.decode(payload: XCTUnwrap(events.first { $0.type == .visualizationCompleted }).payload)
+            if benchmark { print("Visualization \(size) bytes in \(ContinuousClock.now - start)") }
+            XCTAssertTrue(preview == .text(text), "The pipe must preserve every byte in order")
+        }
+    }
+
+    func testTruncatedLineFailsAndDoesNotContaminateTheNextHelper() async throws {
+        let marker = directory.appending(path: "started")
+        let configuration = try makeHelper(script: """
+            IFS= read -r request
+            if [ ! -f '\(marker.path)' ]; then
+              : > '\(marker.path)'
+              printf '{"protocolVersion":2,"requestId":"req-A"'
+              exit 7
+            fi
+            printf '{"protocolVersion":2,"requestId":"req-B","type":"request.completed","emittedAt":"2026-10-01T10:00:00Z","payload":{}}\\n'
+            exit 0
+            """)
+        let session = makeSession()
+        do {
+            _ = try await session.send(Self.validate("req-A"), configuration: configuration)
+            XCTFail("An incomplete event must fail on exit")
+        } catch let failure as MachineSessionProcessFailure {
+            XCTAssertEqual(failure, .helperExited(status: 7))
+        }
+
+        // The helper exits immediately after writing. Its complete terminal event still counts.
+        let events = try await session.send(Self.validate("req-B"), configuration: configuration)
+        XCTAssertEqual(events.map(\.type), [.requestCompleted])
+        XCTAssertEqual(events.map(\.requestID), ["req-B"])
+    }
+
+    func testExitWithInheritedStdoutDoesNotWaitForTheDescendant() async throws {
+        for status in [0, 7] {
+            let configuration = try makeHelper(script: """
+                IFS= read -r request
+                /bin/sleep 4 &
+                printf '{"protocolVersion":2,'
+                exit \(status)
+                """)
+            let session = makeSession()
+            let start = ContinuousClock.now
+            do {
+                _ = try await session.send(Self.validate("partial"), configuration: configuration)
+                XCTFail("An incomplete reply must fail even when the helper exits cleanly")
+            } catch let failure as MachineSessionProcessFailure {
+                XCTAssertEqual(failure, .helperExited(status: Int32(status)))
+            }
+            XCTAssertLessThan(ContinuousClock.now - start, .seconds(2))
+        }
+    }
+
+    func testClosedInputFailsTheNextRequestWithoutReplayingIt() async throws {
+        let configuration = try makeHelper(script: """
+            IFS= read -r first
+            exec 0<&-
+            printf '{"protocolVersion":2,"requestId":"req-A","type":"request.completed","emittedAt":"2026-10-01T10:00:00Z","payload":{}}\\n'
+            exec /bin/sleep 4
+            """)
+        let session = makeSession()
+        let events = try await session.send(Self.validate("req-A"), configuration: configuration)
+        XCTAssertEqual(events.map(\.type), [.requestCompleted])
+        do {
+            _ = try await session.send(Self.validate("req-B"), configuration: configuration)
+            XCTFail("The helper closed its input before this request")
+        } catch let failure as MachineSessionProcessFailure {
+            XCTAssertEqual(failure, .requestFailed(code: "HELPER_INPUT_CLOSED"))
+        }
+    }
+
+    func testStopDuringAnIncompleteEventCancelsThePendingRequest() async throws {
+        let marker = directory.appending(path: "partial")
+        let configuration = try makeHelper(script: """
+            IFS= read -r request
+            printf '{"protocolVersion":2,'
+            : > '\(marker.path)'
+            IFS= read -r next
+            """)
+        let session = makeSession()
+        let pending = Task { try await session.send(Self.validate("partial"), configuration: configuration) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !FileManager.default.fileExists(atPath: marker.path) {
+            guard ContinuousClock.now < deadline else {
+                pending.cancel()
+                return XCTFail("The helper never started its reply")
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        await session.stop()
+        do {
+            _ = try await pending.value
+            XCTFail("Stopping a partial reply must not finish the request")
+        } catch let failure as MachineSessionProcessFailure {
+            XCTAssertEqual(failure, .cancelled)
+        }
+    }
+
+    func testMissingHelperThenEmptyLineReportDistinctFailures() async throws {
+        let session = makeSession()
+        let missing = ProcessConfiguration(executableURL: directory.appending(path: "missing-helper"))
+        do {
+            _ = try await session.send(Self.validate("missing"), configuration: missing)
+            XCTFail("A missing helper must fail to launch")
+        } catch let failure as MachineSessionProcessFailure {
+            XCTAssertEqual(failure, .launchFailed)
+        }
+
+        let empty = try makeHelper(script: """
+            IFS= read -r request
+            printf '\\n'
+            IFS= read -r next
+            """)
+        do {
+            _ = try await session.send(Self.validate("empty"), configuration: empty)
+            XCTFail("An empty line must fail the session")
+        } catch let failure as MachineSessionProcessFailure {
+            XCTAssertEqual(failure, .malformedOutput)
+        }
+    }
+
     /// An event for a request the app never sent is still a protocol violation.
     func testEventForARequestNeverSentFailsTheSession() async throws {
         let configuration = try makeHelper(script: """

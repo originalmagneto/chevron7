@@ -111,6 +111,54 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(retries, 0)
     }
 
+    func testQueueKeepsFirstMatchingIDAndOriginalURLsInSelectionOrder() async throws {
+        let store = makeStore(provider: RecordingSigningProvider())
+        let folder = makeTemporaryDirectory("batch-selection")
+        let first = SigningSessionStore.SigningQueueItem(url: folder.appendingPathComponent("A.pdf"), status: .failed)
+        let duplicate = SigningSessionStore.SigningQueueItem(url: first.url)
+        let other = SigningSessionStore.SigningQueueItem(url: folder.appendingPathComponent("B.pdf"))
+        store.queue = [first, duplicate, other]
+        let newURL = folder.appendingPathComponent("folder/../C.pdf", isDirectory: false)
+        let alias = folder.appendingPathComponent("./A.pdf", isDirectory: false)
+        XCTAssertNotEqual(newURL, newURL.standardizedFileURL)
+
+        let ids = await store.addDocuments(
+            at: [other.url, newURL, alias, newURL.standardizedFileURL, first.url], selectLast: false)
+
+        let added = try XCTUnwrap(store.queue.last)
+        XCTAssertEqual(store.queue, [first, duplicate, other, added])
+        XCTAssertEqual(added.url, newURL)
+        XCTAssertEqual(ids, [other.id, added.id, first.id])
+        XCTAssertNil(store.selectedQueueID)
+        store.removeQueueItem(first.id)
+        let remaining = await store.addDocuments(at: [alias], selectLast: false)
+        XCTAssertEqual(remaining, [duplicate.id])
+    }
+
+    /// CHEVRON7_BENCHMARK_QUEUE=1 swift test -c release --filter testBenchmarkSigningQueue
+    func testBenchmarkSigningQueue() async throws {
+        guard ProcessInfo.processInfo.environment["CHEVRON7_BENCHMARK_QUEUE"] == "1" else {
+            throw XCTSkip("Set CHEVRON7_BENCHMARK_QUEUE=1 to time large selections")
+        }
+        let folder = makeTemporaryDirectory("batch-benchmark")
+        for size in [1, 10, 100, 500, 1_000] {
+            let urls = (0..<size).map { folder.appendingPathComponent("Príloha číslo \($0).pdf", isDirectory: false) }
+            let reversed = Array(urls.reversed())
+            for _ in 0..<5 {
+                let store = makeStore(provider: RecordingSigningProvider())
+                let start = ContinuousClock.now
+                let ids = await store.addDocuments(at: urls, selectLast: false)
+                let added = ContinuousClock.now
+                let repeated = await store.addDocuments(at: reversed, selectLast: false)
+                let end = ContinuousClock.now
+                XCTAssertEqual(store.queue.map(\.url), urls)
+                XCTAssertEqual(store.queue.map(\.id), ids)
+                XCTAssertEqual(repeated, Array(ids.reversed()))
+                print("Queue: \(size) new in \(added - start), reselected in \(end - added)")
+            }
+        }
+    }
+
     func testDropReviewsOnlyThisSelectionInItsOwnOrder() async throws {
         let provider = RecordingSigningProvider()
         let store = makeStore(provider: provider)

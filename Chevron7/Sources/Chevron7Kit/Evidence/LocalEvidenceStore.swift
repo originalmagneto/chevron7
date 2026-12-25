@@ -209,7 +209,15 @@ public final class LocalEvidenceStore: @unchecked Sendable {
     private let folderURL: URL
     private let fileURL: URL
     private let queue = DispatchQueue(label: "\(ProductIdentity.bundleIdentifier).evidence")
-    public private(set) var records: [EvidenceRecord] = []
+    private var revision: UInt64 = 0
+    public private(set) var records: [EvidenceRecord] = [] {
+        didSet { revision &+= 1 }
+    }
+
+    /// The revision identifies this exact ordering and content within this store instance.
+    public func snapshot() -> (records: [EvidenceRecord], revision: UInt64) {
+        queue.sync { (records, revision) }
+    }
 
     /// Set when `register.json` exists but could not be read or decoded (for example a
     /// status string written by a newer, not-yet-released build). While this is set the store
@@ -350,11 +358,12 @@ public final class LocalEvidenceStore: @unchecked Sendable {
 
     public func exportCSV() -> String {
         queue.sync {
+            let formatter = Self.makeCSVDateFormatter()
             var rows = ["Evidenčné číslo;Dátum konverzie;Pôvodný dokument;Nový dokument;Strany;Listy;Prvky;SHA-256;Stav;Osoba"]
             for record in records {
                 let fields = [
                     record.evidenceNumber ?? "",
-                    Self.csvDate(record.conversionTime),
+                    formatter.string(from: record.conversionTime),
                     Self.escapeCSV(record.originalName),
                     Self.escapeCSV(record.newDocumentName),
                     "\(record.totalPages)",
@@ -397,9 +406,13 @@ public final class LocalEvidenceStore: @unchecked Sendable {
     }
 
     public static func csvDate(_ date: Date) -> String {
+        makeCSVDateFormatter().string(from: date)
+    }
+
+    private static func makeCSVDateFormatter() -> DateFormatter {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.string(from: date)
+        return formatter
     }
 
     static func escapeCSV(_ value: String) -> String {

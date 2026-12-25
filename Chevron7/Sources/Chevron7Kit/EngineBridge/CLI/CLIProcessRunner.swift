@@ -196,19 +196,21 @@ actor CLIProcessRunner {
     }
 
     private static func chunks(from handle: FileHandle) -> AsyncStream<Data> {
-        AsyncStream { continuation in
-            handle.readabilityHandler = { readableHandle in
-                let data = readableHandle.availableData
-                guard !data.isEmpty else {
-                    readableHandle.readabilityHandler = nil
-                    continuation.finish()
-                    return
-                }
-                continuation.yield(data)
+        AsyncStream { readChunks(from: handle, into: $0) }
+    }
+
+    static func readChunks(from handle: FileHandle, into continuation: AsyncStream<Data>.Continuation) {
+        handle.readabilityHandler = { readableHandle in
+            let data = readableHandle.availableData
+            guard !data.isEmpty else {
+                readableHandle.readabilityHandler = nil
+                continuation.finish()
+                return
             }
-            continuation.onTermination = { _ in
-                handle.readabilityHandler = nil
-            }
+            continuation.yield(data)
+        }
+        continuation.onTermination = { _ in
+            handle.readabilityHandler = nil
         }
     }
 

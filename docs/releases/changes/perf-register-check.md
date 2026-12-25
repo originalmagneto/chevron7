@@ -1,0 +1,1 @@
+- **Pravidelná kontrola registra konverzií je rýchlejšia.** Pri práci s veľkým registrom sa Chevron7 pri kontrole na pozadí sústredí na záznamy, ktoré ešte treba odoslať alebo overiť v EZZK.

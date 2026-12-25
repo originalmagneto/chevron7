@@ -219,6 +219,46 @@ final class DocumentArrivalsTests: XCTestCase {
         XCTAssertFalse(arrivals.isNew(item("a.pdf")))
     }
 
+    func testBackgroundRefreshKeepsVisibleMarksAlongsideWaitingDocuments() {
+        let known = item("known.pdf")
+        let visible = item("visible.pdf", 20)
+        let waiting = item("waiting.pdf", 40)
+        take([known], at: 0)
+        take([known, visible], at: 30, visiting: true)
+        take([known, visible, waiting], at: 60)
+
+        XCTAssertEqual(arrivals.count, 1)
+        XCTAssertTrue(arrivals.isNew(visible))
+        XCTAssertTrue(arrivals.isNew(waiting))
+        XCTAssertFalse(arrivals.isNew(known))
+        XCTAssertFalse(arrivals.isNew(item("visible.pdf", 20, signed: true)))
+        arrivals.opened()
+        XCTAssertFalse(arrivals.isNew(visible))
+        XCTAssertTrue(arrivals.isNew(waiting))
+    }
+
+    /// CHEVRON7_BENCHMARK_ARRIVALS=1 swift test -c release --filter testBenchmarkArrivalMarks
+    func testBenchmarkArrivalMarks() throws {
+        guard ProcessInfo.processInfo.environment["CHEVRON7_BENCHMARK_ARRIVALS"] == "1" else {
+            throw XCTSkip("Set CHEVRON7_BENCHMARK_ARRIVALS=1 to time document row checks")
+        }
+        let known = (0..<50).map { item("known-\($0).pdf", size: $0 + 1) }
+        for count in [100, 1_000, 10_000, 50_000] {
+            arrivals = DocumentArrivals()
+            let incoming = (0..<count).map { item("new-\($0).pdf", 20, size: $0 + 1) }
+            take(known, at: 0)
+            take(known + incoming, at: 30, visiting: true)
+            let rows = known + incoming.prefix(50)
+            for _ in 0..<5 {
+                let start = ContinuousClock.now
+                let hits = rows.count(where: arrivals.isNew)
+                let elapsed = start.duration(to: .now)
+                XCTAssertEqual(hits, 50)
+                print("Arrival marks: \(count) new documents, 100 row checks in \(elapsed)")
+            }
+        }
+    }
+
     func testADocumentThatDownloadsInTheOpenListGetsTheMark() {
         take([], at: 0)
         take([cloud("a.pdf", 20)], at: 30, visiting: true)

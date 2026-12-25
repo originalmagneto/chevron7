@@ -21,6 +21,39 @@ final class SignedDocumentStoreTests: XCTestCase {
         URL(fileURLWithPath: "/tmp/\(name)")
     }
 
+    func testFileBatchPersistsEachDistinctOutputOnceInReverseSigningOrder() {
+        let defaults = MemoryUserDefaults()
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        let store = SignedDocumentStore(defaults: defaults, now: {
+            defer { clock.addTimeInterval(1) }
+            return clock
+        })
+        store.record(displayName: "old", origin: .browser, method: .mobile, signatureLevel: "T",
+                     signedBy: "X", url: nil)
+        let shared = file("shared.asice")
+        store.recordFileBatch([shared, file("other.asice"), shared], signatureLevel: "XAdES_BASELINE_T",
+                              signedBy: "Test")
+        store.recordFileBatch([], signatureLevel: "B", signedBy: "Ignored")
+
+        let reloaded = SignedDocumentStore(defaults: defaults)
+        XCTAssertEqual(reloaded.entries, store.entries)
+        XCTAssertEqual(reloaded.entries.map(\.displayName), ["other.asice", "shared.asice", "old"])
+        XCTAssertEqual(reloaded.entries.map(\.signedAt.timeIntervalSince1970), [1_000_002, 1_000_001, 1_000_000])
+        XCTAssertTrue(reloaded.entries.prefix(2).allSatisfy {
+            $0.origin == .app && $0.method == .card && $0.signatureLevel == "XAdES_BASELINE_T" && $0.signedBy == "Test"
+        })
+    }
+
+    func testFileBatchPersistsOnlyTheNewestTwoHundredOutputs() {
+        let defaults = MemoryUserDefaults()
+        let store = SignedDocumentStore(defaults: defaults)
+        let files = (0..<205).map { file("\($0).pdf") }
+        store.recordFileBatch(files, signatureLevel: "PAdES_BASELINE_B", signedBy: "Test")
+
+        let reloaded = SignedDocumentStore(defaults: defaults)
+        XCTAssertEqual(reloaded.entries.compactMap(\.path), files.reversed().prefix(200).map(\.path))
+    }
+
     func testRemovingOnlyFromTheListKeepsTheFile() {
         let store = makeStore()
         store.record(displayName: "a.pdf", origin: .browser, method: .card, signatureLevel: "XAdES_BASELINE_B",

@@ -115,6 +115,21 @@ final class SignedDocumentStore {
         persist()
     }
 
+    /// The Finder panel has finished signing. A shared container counts once. Assign dates in
+    /// signing order, then publish and save the newest entries first in a single update.
+    func recordFileBatch(_ outputs: [URL], signatureLevel: String, signedBy: String) {
+        guard !outputs.isEmpty else { return }
+        var recorded = Set<URL>()
+        var additions: [SignedDocument] = []
+        for url in outputs where recorded.insert(url).inserted {
+            additions.append(SignedDocument(id: UUID(), displayName: url.lastPathComponent,
+                                            signedAt: now(), origin: .app, method: .card,
+                                            signatureLevel: signatureLevel, signedBy: signedBy, path: url.path))
+        }
+        entries = Array((additions.reversed() + entries).prefix(Self.maximumEntries))
+        persist()
+    }
+
     /// Removes an entry, and with `trashingFile` also moves its kept copy to the Trash.
     func remove(id: UUID, trashingFile: Bool) {
         if trashingFile, let entry = entries.first(where: { $0.id == id }) {

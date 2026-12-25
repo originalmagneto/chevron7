@@ -91,19 +91,38 @@ final class IntegrationReadService {
         let offset: Int
     }
 
+    private struct PageIndex {
+        let revision: UInt64
+        let order: [Int]
+        let fingerprint: String
+    }
+
+    // Only keep positions and the v1 cursor fingerprint, never copies of old register rows.
+    private var cachedPageIndex: PageIndex?
+
+    private func pageIndex(for records: [EvidenceRecord], revision: UInt64) -> PageIndex {
+        if let cachedPageIndex, cachedPageIndex.revision == revision { return cachedPageIndex }
+        let order = records.indices.sorted {
+            let lhs = records[$0], rhs = records[$1]
+            if lhs.conversionTime != rhs.conversionTime { return lhs.conversionTime > rhs.conversionTime }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
+        let fingerprint = SHA256.hash(data: Data(order.map {
+            "\(records[$0].id.uuidString):\(records[$0].updatedAt.timeIntervalSince1970)"
+        }.joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
+        let index = PageIndex(revision: revision, order: order, fingerprint: fingerprint)
+        cachedPageIndex = index
+        return index
+    }
+
     private func page(_ arguments: [String: JSONValue]) throws -> JSONValue {
         let rawLimit = arguments["limit"]?.number ?? 25
         guard rawLimit.isFinite, rawLimit.rounded() == rawLimit, (1...100).contains(rawLimit),
               arguments["limit"] == nil || arguments["limit"]?.number != nil else {
             throw IntegrationError(code: "INVALID_ARGUMENTS", message: "Veľkosť stránky musí byť celé číslo od 1 do 100.")
         }
-        let records = settingsStore.evidenceStore.records.sorted {
-            if $0.conversionTime != $1.conversionTime { return $0.conversionTime > $1.conversionTime }
-            return $0.id.uuidString < $1.id.uuidString
-        }
-        let fingerprint = SHA256.hash(data: Data(records.map {
-            "\($0.id.uuidString):\($0.updatedAt.timeIntervalSince1970)"
-        }.joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
+        let (records, revision) = settingsStore.evidenceStore.snapshot()
+        let index = pageIndex(for: records, revision: revision)
         var offset = 0
         if let raw = arguments["cursor"] {
             guard let text = raw.string, text.utf8.count <= 1024, let data = Data(base64Encoded: text),
@@ -111,16 +130,17 @@ final class IntegrationReadService {
                   cursor.offset >= 0, cursor.offset <= records.count else {
                 throw IntegrationError(code: "INVALID_ARGUMENTS", message: "Neplatný ukazovateľ stránky registra.")
             }
-            guard cursor.fingerprint == fingerprint else {
+            guard cursor.fingerprint == index.fingerprint else {
                 throw IntegrationError(code: "CURSOR_EXPIRED", message: "Register sa zmenil. Načítajte prvú stránku znova.", retryable: true)
             }
             offset = cursor.offset
         }
         let end = min(offset + Int(rawLimit), records.count)
         let next: JSONValue = end < records.count
-            ? .string(try JSONEncoder().encode(Cursor(version: 1, fingerprint: fingerprint, offset: end)).base64EncodedString())
+            ? .string(try JSONEncoder().encode(Cursor(version: 1, fingerprint: index.fingerprint, offset: end)).base64EncodedString())
             : .null
-        return .object(["records": .array(records[offset..<end].map(Self.record)), "nextCursor": next,
+        let rows = index.order[offset..<end].map { Self.record(records[$0]) }
+        return .object(["records": .array(rows), "nextCursor": next,
                         "scope": .string("userRegister"), "total": .number(Double(records.count))])
     }
 
@@ -239,7 +259,8 @@ final class IntegrationReadService {
         state == .unknown ? "notValidated" : state.rawValue
     }
     private static func optional(_ value: String?) -> JSONValue { value.map(JSONValue.string) ?? .null }
+    private static let dateFormatter = ISO8601DateFormatter()
     private static func date(_ value: Date?) -> JSONValue {
-        value.map { .string(ISO8601DateFormatter().string(from: $0)) } ?? .null
+        value.map { .string(dateFormatter.string(from: $0)) } ?? .null
     }
 }
