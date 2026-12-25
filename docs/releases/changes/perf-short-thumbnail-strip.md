@@ -1,0 +1,1 @@
+- **Náhľady krátkych dokumentov sa pri zaručenej konverzii zobrazia rýchlejšie.** Pri dokumentoch do ôsmich strán sa miniatúry zobrazia naraz, pri dlhších sa naďalej načítavajú postupne.
