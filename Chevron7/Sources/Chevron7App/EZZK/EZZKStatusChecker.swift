@@ -228,6 +228,8 @@ final class EZZKStatusChecker {
         for snapshot in evidenceStore.records {
             // Skip the register history before trimming numbers. Accepted rows still need lookups.
             guard snapshot.status.isSubmissionPendingState || snapshot.status == .acceptedForProcessing else { continue }
+            // Preserve a completed request, but do not start another after stop() cancelled the loop.
+            guard !Task.isCancelled else { return }
             guard Self.hasEvidenceNumber(snapshot), let rowMode = snapshot.ezzkMode,
                   refusalReason(forMode: rowMode) == nil,
                   !inFlight.contains(snapshot.id) else { continue }
@@ -249,7 +251,9 @@ final class EZZKStatusChecker {
                 let checker = coordinator(for: rowMode)
                 guard let due = checker.nextStatusCheck(for: snapshot), due <= now() else { continue }
                 await perform(snapshot.id) { record in
-                    record.status == .outcomeUnknown
+                    // A manual check may have advanced the schedule while an earlier row was awaiting EZZK.
+                    guard let next = checker.nextStatusCheck(for: record), next <= self.now() else { return record }
+                    return record.status == .outcomeUnknown
                         ? await checker.resolveUnknown(record)
                         : await checker.refreshStatus(record)
                 }

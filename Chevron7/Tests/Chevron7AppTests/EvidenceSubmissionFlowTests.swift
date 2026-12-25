@@ -456,6 +456,58 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         XCTAssertEqual(store.record(id: legacy.id)?.updatedAt, legacy.updatedAt)
     }
 
+    func testCancellingAPeriodicPassPersistsItsLookupButStartsNoFurtherSubmissions() async throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let lookup = SuspendingLookup(EZZKRecordLookup(isProcessed: true, info: nil))
+        let receipt = EZZKSOAPSubmissionReceipt(messageID: "m-next", submittedAt: clock.now)
+        let submitter = ScriptedSubmitter([.success(receipt)])
+        let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: lookup, clock: clock)
+        let queued = try addRow(.queuedForSubmission, number: "1563-260924-2", to: store, clock: clock)
+        var accepted = try addRow(.acceptedForProcessing, number: "1563-260924-1", to: store, clock: clock)
+        accepted.submittedAt = clock.now.addingTimeInterval(-10 * 60)
+        store.upsert(accepted)
+
+        let pass = Task { await checker.runOnce() }
+        try await lookup.waitUntilLooking()
+        pass.cancel()
+        lookup.release()
+        await pass.value
+
+        XCTAssertEqual(store.record(id: accepted.id)?.status, .processed)
+        XCTAssertFalse(checker.hasWorkInFlight)
+        XCTAssertEqual(submitter.calls, 0)
+        XCTAssertEqual(store.record(id: queued.id)?.status, .queuedForSubmission)
+
+        await checker.runOnce()
+        XCTAssertEqual(submitter.calls, 1)
+        XCTAssertEqual(store.record(id: queued.id)?.status, .acceptedForProcessing)
+    }
+
+    func testManualVerificationDuringAPeriodicPassDefersTheNextAutomaticLookup() async throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let lookup = SuspendingLookup(EZZKRecordLookup(isProcessed: false, info: nil))
+        let (checker, store) = makeChecker(mode: .test, submitter: ScriptedSubmitter([]), lookup: lookup, clock: clock)
+        var second = try addRow(.acceptedForProcessing, number: "1563-260924-2", to: store, clock: clock)
+        second.submittedAt = clock.now
+        store.upsert(second)
+        var first = try addRow(.acceptedForProcessing, number: "1563-260924-1", to: store, clock: clock)
+        first.submittedAt = clock.now
+        store.upsert(first)
+        clock.advance(by: 10 * 60)
+
+        let pass = Task { await checker.runOnce() }
+        try await lookup.waitUntilLooking()
+        let manual = await checker.verify(id: second.id)
+        lookup.release()
+        await pass.value
+
+        XCTAssertEqual(manual.record?.lastLookupAt, clock.now)
+        XCTAssertEqual(lookup.numbers, ["1563-260924-1", "1563-260924-2"])
+        clock.advance(by: 60 * 60)
+        await checker.runOnce()
+        XCTAssertEqual(lookup.numbers, ["1563-260924-1", "1563-260924-2", "1563-260924-1", "1563-260924-2"])
+    }
+
     /// Switching the EZZK mode while a pass waits on a lookup: the rest of the pass sends
     /// none of the old mode's rows but still looks its rows up, and every coordinator
     /// targeted the row's own mode.
