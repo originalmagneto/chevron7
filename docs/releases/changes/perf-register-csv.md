@@ -1,0 +1,1 @@
+- **Export registra konverzií do CSV je rýchlejší.** Najviac času ušetríte pri exporte tisícov záznamov. Formát súboru zostáva rovnaký.

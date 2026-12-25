@@ -350,11 +350,12 @@ public final class LocalEvidenceStore: @unchecked Sendable {
 
     public func exportCSV() -> String {
         queue.sync {
+            let formatter = Self.makeCSVDateFormatter()
             var rows = ["Evidenčné číslo;Dátum konverzie;Pôvodný dokument;Nový dokument;Strany;Listy;Prvky;SHA-256;Stav;Osoba"]
             for record in records {
                 let fields = [
                     record.evidenceNumber ?? "",
-                    Self.csvDate(record.conversionTime),
+                    formatter.string(from: record.conversionTime),
                     Self.escapeCSV(record.originalName),
                     Self.escapeCSV(record.newDocumentName),
                     "\(record.totalPages)",
@@ -397,9 +398,13 @@ public final class LocalEvidenceStore: @unchecked Sendable {
     }
 
     public static func csvDate(_ date: Date) -> String {
+        makeCSVDateFormatter().string(from: date)
+    }
+
+    private static func makeCSVDateFormatter() -> DateFormatter {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.string(from: date)
+        return formatter
     }
 
     static func escapeCSV(_ value: String) -> String {
