@@ -94,7 +94,7 @@ enum NearbyPair {
 
     /// The phone's name also says what it can do. UUID version 8 leaves its bytes to the application,
     /// so older desks read the name as before. Older phones advertise version 4.
-    /// Bit 0 says that it also takes .asice and .sce.
+    /// Bit 0 says that it also takes .asice and .sce. Bit 1 says that it understands a pairing without a document.
     static func flagged(_ flags: UInt8) -> UUID {
         var id = UUID().uuid
         id.6 = 0x80 | (id.6 & 0x0f)

@@ -1,0 +1,1 @@
+- **iPhone prepojíte rovno pri skenovaní.** Ponuka **Naskenovať iPhonom…** má novú položku **Prepojiť iPhone alebo iPad…**. Ukáže, čo treba, aby Mac zariadenie našiel, a iPhone s Chevron7 v nej prepojíte na podpisovanie aj bez otvoreného dokumentu. Na oboch zariadeniach stačí porovnať šesť číslic. To isté tlačidlo je v Nastaveniach v časti **Chevron7 na iPhone**.

@@ -71,6 +71,7 @@ struct NearbyPhoneSection: View {
     let readsKeychain: Bool
     @State private var session: NearbySession
     @State private var showForget = false
+    @State private var connecting = false
     @State private var issue: String?
 
     init(readsKeychain: Bool, session: NearbySession? = nil) {
@@ -87,13 +88,13 @@ struct NearbyPhoneSection: View {
                         Button("Zabudnúť iPhone…", role: .destructive) { showForget = true }
                     }
                 } else {
-                    Text("Nespárovaný").foregroundStyle(.secondary)
+                    Button("Prepojiť iPhone…") { connecting = true }
                 }
             } label: {
                 Text("Môj iPhone")
                 Text(session.paired
                      ? "Pri podpise stačí mať Chevron7 na iPhone otvorený."
-                     : "Spárujete ho pri prvom podpise: v Chevron7 na iPhone zvoľte Prijať z Macu a porovnajte číslice na oboch zariadeniach.")
+                     : "Prepojíte ho raz. Na oboch zariadeniach porovnáte rovnaké číslice.")
             }
             if let issue { InlineError(message: issue) }
         } footer: {
@@ -102,6 +103,7 @@ struct NearbyPhoneSection: View {
         .onAppear(perform: inspect)
         // Back from a transfer in the main window, which may have paired or forgotten it.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in inspect() }
+        .sheet(isPresented: $connecting, onDismiss: inspect) { DeviceConnectionSheet() }
         .confirmationDialog("Zabudnúť spárovaný iPhone?", isPresented: $showForget, titleVisibility: .visible) {
             Button("Zabudnúť iPhone", role: .destructive) {
                 do { try session.forget(); issue = nil }

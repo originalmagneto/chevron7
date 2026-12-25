@@ -42,6 +42,9 @@ public final class NearbySession {
     @ObservationIgnored private var acceptedThere = false
     @ObservationIgnored private var original: Data?
     @ObservationIgnored private var container = false
+    @ObservationIgnored private var pairingOnly = false
+    /// What the phone advertises. A test lowers it to stand for an older version.
+    @ObservationIgnored var abilities: UInt8 = 3
     @ObservationIgnored private var outdated: Task<Void, Never>?
     @ObservationIgnored private var sourceDigest = Data()
     @ObservationIgnored private var resultDigest = Data()
@@ -86,7 +89,7 @@ public final class NearbySession {
         guard phase == .idle else { return }
         do {
             try begin(mac: false)
-            let name = NearbyPair.name(key: key, id: NearbyPair.flagged(1))
+            let name = NearbyPair.name(key: key, id: NearbyPair.flagged(abilities))
             guard let psk = NearbyPair.secret(for: name, key: key) else { throw NearbyProblem.invalid }
             let listener = try NWListener(using: NearbyStream.parameters(secret: psk))
             listener.service = .init(name: name, type: desk.service)
@@ -126,6 +129,16 @@ public final class NearbySession {
             sourceDigest = Data(SHA256.hash(data: pdf))
             try begin(mac: true)
         } catch { return failure(error) }
+        search()
+    }
+
+    /// On the desk: remember a new phone after the usual comparison, without sending any document.
+    /// The phone stores the key before it says that it is ready, so this also works with an older one.
+    public func pair() {
+        guard phase == .idle else { return }
+        do { try begin(mac: true) } catch { return failure(error) }
+        guard !paired else { return finish() }
+        pairingOnly = true
         search()
     }
 
@@ -250,6 +263,14 @@ public final class NearbySession {
                 acceptedThere = true
                 deskReadsSectigo = bytes.first.map { $0 & 1 == 1 } ?? false
                 try advance()
+            case (.ready, .ready) where bytes.isEmpty && isMac && pairingOnly:
+                try persist()
+                // An older phone would report an error, so for it the connection only ends.
+                guard (peerFlags ?? 0) & 2 == 2 else { return finish() }
+                step = .done
+                wire.send(.saved) { [self] in finish() }
+            case (.original, .saved) where !isMac && bytes.isEmpty:
+                finish()
             case (.ready, .ready) where bytes.isEmpty && isMac:
                 guard let original else { throw NearbyProblem.invalid }
                 try persist()
