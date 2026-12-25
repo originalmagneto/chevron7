@@ -487,12 +487,8 @@ final class FileSigningCoordinator {
         let level = snapshot.outputFormat == .embeddedPAdES
             ? (timestamped ? "PAdES_BASELINE_T" : "PAdES_BASELINE_B")
             : (timestamped ? "XAdES_BASELINE_T" : "XAdES_BASELINE_B")
-        var recorded = Set<URL>()
-        for item in store.batchItems where item.state == .signed {
-            guard let output = item.outputURL, recorded.insert(output).inserted else { continue }
-            history.record(displayName: output.lastPathComponent, origin: .app, method: .card,
-                           signatureLevel: level, signedBy: snapshot.identityLabel, url: output)
-        }
+        let outputs = store.batchItems.compactMap { $0.state == .signed ? $0.outputURL : nil }
+        history.recordFileBatch(outputs, signatureLevel: level, signedBy: snapshot.identityLabel)
     }
 
     // MARK: - Texts
