@@ -84,6 +84,68 @@ final class IntegrationReadServiceTests: XCTestCase {
         } catch { XCTAssertEqual((error as? IntegrationError)?.code, "CURSOR_EXPIRED") }
     }
 
+    func testV1PageCursorAndOrderSurviveTiedConversionTimesAndAChangeOfReader() async throws {
+        let settings = makeSettingsStore()
+        var first = record("first", time: 50), second = record("second", time: 50)
+        first.id = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        second.id = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
+        first.updatedAt = Date(timeIntervalSince1970: 100)
+        second.updatedAt = Date(timeIntervalSince1970: 200)
+        settings.evidenceStore.upsert(first)
+        settings.evidenceStore.upsert(second)
+        let service = IntegrationReadService(settingsStore: settings)
+        let page = try await service.execute(method: "register.list", arguments: ["limit": .number(1)])
+        XCTAssertEqual(page["records"]?.array?.first?["id"], .string(first.id.uuidString))
+        XCTAssertEqual(page["records"]?.array?.first?["updatedAt"], .string("1970-01-01T00:01:40Z"))
+        let cursor = try XCTUnwrap(page["nextCursor"]?.string)
+        let payload = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(Data(base64Encoded: cursor)))
+        XCTAssertEqual(payload["version"], .number(1))
+        XCTAssertEqual(payload["offset"], .number(1))
+        // v1 hashes the two ordered UUID:timestamp lines, joined by one newline.
+        XCTAssertEqual(payload["fingerprint"], .string("b0fc79f400d7e4f3c9a9d18d9ef8d28b4e7c65690f64ab030e3f9ec99b11c644"))
+        let next = try await IntegrationReadService(settingsStore: settings)
+            .execute(method: "register.list", arguments: ["cursor": .string(cursor)])
+        XCTAssertEqual(next["records"]?.array?.first?["id"], .string(second.id.uuidString))
+        XCTAssertEqual(next["nextCursor"], .null)
+    }
+
+    func testRegisterPagesRebuildAfterInPlaceReplacementAndDeletion() async throws {
+        let settings = makeSettingsStore()
+        let older = record("older", time: 10)
+        var newer = record("newer", time: 20)
+        settings.evidenceStore.upsert(older)
+        settings.evidenceStore.upsert(newer)
+        let service = IntegrationReadService(settingsStore: settings)
+
+        func firstPage() async throws -> JSONValue {
+            try await service.execute(method: "register.list", arguments: ["limit": .number(1)])
+        }
+        func assertExpired(_ page: JSONValue) async throws {
+            let cursor = try XCTUnwrap(page["nextCursor"]?.string)
+            do {
+                _ = try await service.execute(method: "register.list", arguments: ["cursor": .string(cursor)])
+                XCTFail("Expected stale page refusal")
+            } catch let error as IntegrationError {
+                XCTAssertEqual(error.code, "CURSOR_EXPIRED")
+                XCTAssertTrue(error.retryable)
+            }
+        }
+
+        let original = try await firstPage()
+        newer.status = .processed
+        newer.updatedAt.addTimeInterval(60)
+        settings.evidenceStore.upsert(newer)
+        try await assertExpired(original)
+        let updated = try await firstPage()
+        XCTAssertEqual(updated["records"]?.array?.first?["status"], .string("processed"))
+        settings.evidenceStore.delete(id: newer.id)
+        try await assertExpired(updated)
+        let remaining = try await firstPage()
+        XCTAssertEqual(remaining["total"], .number(1))
+        XCTAssertEqual(remaining["records"]?.array?.first?["id"], .string(older.id.uuidString))
+        XCTAssertEqual(remaining["nextCursor"], .null)
+    }
+
     /// A one-PDF row says what the client received and how many bytes its fingerprint covers;
     /// a row from before the one PDF carries both as null.
     func testRegisterRowCarriesClientOutputAndFirstRevisionLength() {

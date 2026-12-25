@@ -1,0 +1,1 @@
+- **Výpis registra konverzií cez CLI a MCP je rýchlejší.** Pri postupnom načítavaní ďalších strán veľkého registra čakáte kratšie.

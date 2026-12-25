@@ -209,7 +209,15 @@ public final class LocalEvidenceStore: @unchecked Sendable {
     private let folderURL: URL
     private let fileURL: URL
     private let queue = DispatchQueue(label: "\(ProductIdentity.bundleIdentifier).evidence")
-    public private(set) var records: [EvidenceRecord] = []
+    private var revision: UInt64 = 0
+    public private(set) var records: [EvidenceRecord] = [] {
+        didSet { revision &+= 1 }
+    }
+
+    /// The revision identifies this exact ordering and content within this store instance.
+    public func snapshot() -> (records: [EvidenceRecord], revision: UInt64) {
+        queue.sync { (records, revision) }
+    }
 
     /// Set when `register.json` exists but could not be read or decoded (for example a
     /// status string written by a newer, not-yet-released build). While this is set the store
