@@ -69,6 +69,38 @@ final class ZakoContinuityCameraTests: XCTestCase {
         XCTAssertEqual(received, pdf)
     }
 
+    /// macOS dims its own item when it finds no device. The person must still have a way on.
+    func testTheMenuAlwaysOffersToConnectADevice() throws {
+        let button = ContinuityCameraNSButton(title: "Naskenovať iPhonom…", target: nil, action: nil)
+        var asked = 0
+        button.onConnect = { asked += 1 }
+        let menu = button.deviceMenu()
+        menu.update()
+
+        XCTAssertEqual(menu.items.first?.identifier, NSMenuItem.importFromDeviceIdentifier)
+        let connect = try XCTUnwrap(menu.items.last)
+        XCTAssertEqual(connect.title, "Prepojiť iPhone alebo iPad…")
+        XCTAssertTrue(connect.isEnabled)
+        menu.performActionForItem(at: menu.index(of: connect))
+        XCTAssertEqual(asked, 1)
+    }
+
+    func testTheMenuItemOpensTheGuide() async throws {
+        try XCTSkipIf(NearbyVerification.isAvailable, "The guide would read the real Keychain.")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: ContinuityCameraButton(title: "Naskenovať iPhonom…") { _ in })
+        window.orderBack(nil)
+        defer { window.attachedSheet.map(window.endSheet); window.close() }
+        window.contentView?.layoutSubtreeIfNeeded()
+        let button = try XCTUnwrap(scanButton(in: XCTUnwrap(window.contentView)))
+        let menu = button.deviceMenu()
+        menu.performActionForItem(at: menu.numberOfItems - 1)
+        for _ in 0..<60 where window.attachedSheet == nil { try await Task.sleep(for: .milliseconds(50)) }
+
+        XCTAssertNotNil(window.attachedSheet)
+    }
+
     /// The button must match the SwiftUI buttons beside it.
     func testTheButtonTakesItsSizeAndTheEnabledStateFromSwiftUI() throws {
         for (size, disabled) in [(ControlSize.large, true), (.regular, false)] {

@@ -10,9 +10,22 @@ import UniformTypeIdentifiers
 /// button. The button itself is the Services requestor, so what the iPhone or iPad
 /// returns comes back to it and never to another view. A scan arrives as a PDF, a photo
 /// as an image that becomes a one-page PDF. SwiftUI gives it the size from `.controlSize`.
-struct ContinuityCameraButton: NSViewRepresentable {
+/// The same menu always offers the guide for connecting a device, also when macOS finds none.
+struct ContinuityCameraButton: View {
     let title: String
     let onImport: (Data) -> Void
+    @State private var connecting = false
+
+    var body: some View {
+        ContinuityCameraControl(title: title, onImport: onImport) { connecting = true }
+            .sheet(isPresented: $connecting) { DeviceConnectionSheet() }
+    }
+}
+
+struct ContinuityCameraControl: NSViewRepresentable {
+    let title: String
+    let onImport: (Data) -> Void
+    let onConnect: () -> Void
 
     func makeNSView(context: Context) -> ContinuityCameraNSButton {
         ContinuityCameraNSButton.registerReturnTypes()
@@ -24,6 +37,7 @@ struct ContinuityCameraButton: NSViewRepresentable {
         button.imagePosition = .imageLeading
         button.toolTip = "Naskenujte listinu iPhonom alebo iPadom prihláseným do toho istého Apple účtu."
         button.onImport = onImport
+        button.onConnect = onConnect
         return button
     }
 
@@ -31,6 +45,7 @@ struct ContinuityCameraButton: NSViewRepresentable {
         button.title = title
         button.isEnabled = context.environment.isEnabled
         button.onImport = onImport
+        button.onConnect = onConnect
     }
 }
 
@@ -51,6 +66,7 @@ final class ContinuityCameraNSButton: NSButton, @preconcurrency NSServicesMenuRe
     }
 
     var onImport: ((Data) -> Void)?
+    var onConnect: (() -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -58,12 +74,23 @@ final class ContinuityCameraNSButton: NSButton, @preconcurrency NSServicesMenuRe
     /// and their actions; it asks the first responder, so the button becomes it first.
     @objc func showDevices(_ sender: Any?) {
         window?.makeFirstResponder(self)
+        deviceMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
+    }
+
+    /// Without a device nearby AppKit leaves its own item dimmed, so the last item must always work.
+    func deviceMenu() -> NSMenu {
         let menu = NSMenu()
         let item = NSMenuItem(title: "Importovať z iPhonu alebo iPadu", action: nil, keyEquivalent: "")
         item.identifier = NSMenuItem.importFromDeviceIdentifier
         menu.addItem(item)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
+        menu.addItem(.separator())
+        let connect = NSMenuItem(title: "Prepojiť iPhone alebo iPad…", action: #selector(connectDevice(_:)), keyEquivalent: "")
+        connect.target = self
+        menu.addItem(connect)
+        return menu
     }
+
+    @objc func connectDevice(_ sender: Any?) { onConnect?() }
 
     override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?,
                                  returnType: NSPasteboard.PasteboardType?) -> Any? {

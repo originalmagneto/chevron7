@@ -49,6 +49,12 @@ Nástroje Chevron7 v tomto režime pracujú so spoločným priečinkom `~/Chevro
 
 Na prvej obrazovke Podpisovania kliknite na **Naskenovať iPhonom…** a zvoľte **Skenovať dokumenty**. iPhone alebo iPad musí byť prihlásený do toho istého Apple účtu. Po naskenovaní vyberiete, kam sa sken uloží, a uložené PDF sa otvorí na podpis. Podpísaný súbor vznikne vedľa neho. Ak ukladanie zrušíte, Chevron7 sa opýta, či má sken zahodiť. V **Dokumentoch** sa sken pridá rovno do spoločného priečinka. Uložiť ho inam ponúkne aplikácia iba vtedy, keď sa pridať nedá.
 
+Ak Mac zariadenie nenájde, zvoľte v tej istej ponuke **Prepojiť iPhone alebo iPad…**. Okno má tri časti:
+
+- **Skenovanie.** Nič sa nepáruje. Mac a iPhone alebo iPad potrebujú rovnaký Apple účet s dvojfaktorovým overením, zapnuté Wi-Fi aj Bluetooth a majú byť blízko seba, najviac 10 metrov.
+- **Podpisovanie.** Kliknite na **Prepojiť iPhone**. Na iPhone otvorte Chevron7, potom Nastavenia a **Prijať z Macu**. Na oboch zariadeniach porovnajte šesť číslic a potvrďte ich. Žiadny dokument sa pritom neposiela. iPad takto prepojiť netreba, občiansky preukaz číta iba iPhone. Táto časť chýba, ak vaša verzia podpis cez iPhone neponúka.
+- **Spoločné dokumenty.** Otvorí nastavenie priečinka, ktorý vidí Mac, iPhone aj iPad.
+
 ### Poslanie dokumentu
 
 Tlačidlo **Poslať** hore v okne odovzdá súbor do Mailu, cez AirDrop alebo inej aplikácii. Nájdete ho po podpise, po dokončenej alebo zrušenej dávke, v **Dokumentoch** pri vybranom dokumente a po zaručenej konverzii. Z dávky pošle všetky podpísané súbory, spoločný kontajner iba raz. Z konverzie pošle iba súbor pre klienta, nie záznam o konverzii. V ponuke dokumentu v **Dokumentoch** a v zozname podpísaných dokumentov v bočnom paneli je **Poslať…**. Dokument, ktorý je iba v iCloude, najprv stiahnite.

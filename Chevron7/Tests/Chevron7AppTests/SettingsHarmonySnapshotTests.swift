@@ -113,7 +113,13 @@ final class SettingsHarmonySnapshotTests: XCTestCase {
                 let screen = Form { NearbyPhoneSection(readsKeychain: true, session: session) }.settingsForm().chevronWorkspace()
                 try captureAppScreen(screen, named: "nearby-\(paired ? "paired" : "unpaired")", dark: dark,
                                      size: NSSize(width: 540, height: 300), in: output)
+                try captureAppScreen(DeviceConnectionSheet(session: NearbySession(vault: FixedPairStore(key: paired ? Data(repeating: 1, count: 32) : nil)),
+                                                           nearbyAvailable: true),
+                                     named: "connect-\(paired ? "paired" : "unpaired")", dark: dark,
+                                     size: NSSize(width: 460, height: 540), in: output)
             }
+            try captureAppScreen(DeviceConnectionSheet(session: NearbySession(vault: FixedPairStore(key: nil)), nearbyAvailable: false),
+                                 named: "connect-scan-only", dark: dark, size: NSSize(width: 460, height: 400), in: output)
             try captureAppScreen(DetectorLearningSheet(settingsStore: populated, onClose: {}), named: "learning", dark: dark,
                         size: NSSize(width: 560, height: 560), in: output)
             for (query, name) in [("", "sidebar"), ("pečiatka", "sidebar-search")] {

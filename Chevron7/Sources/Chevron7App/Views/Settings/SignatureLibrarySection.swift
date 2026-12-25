@@ -55,7 +55,7 @@ struct SignatureLibrarySection: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Obrázok podpisu vyberiete pri podpisovaní PDF a umiestnite ho na stranu. Pridajte PNG, JPEG alebo prvú stranu PDF, najlepšie s priehľadným pozadím. Samotný obrázok nenahrádza elektronický podpis.")
                 if sync != nil {
-                    Text("Synchronizáciu zapnite najprv na iPhone v časti Podpis rukou, potom tu.")
+                    Text("Synchronizáciu zapnite najprv na iPhone v časti Vizuálny podpis, potom tu.")
                 }
             }
         }
