@@ -1569,7 +1569,6 @@ final class SigningSessionStore {
     /// Plans the output of every pending item: one shared container for a combined
     /// ASiC-E, else a `_podpisane` sibling each. Returns an error that blocks the batch.
     private func planBatchOutputs(for snapshot: BatchSettingsSnapshot) -> String? {
-        var plannedURLs = Set<URL>()
         let pendingIndices = batchItems.indices.filter { batchItems[$0].state == .pending }
         if let containerStem = snapshot.containerStem {
             guard let firstIndex = pendingIndices.first else { return nil }
@@ -1590,6 +1589,7 @@ final class SigningSessionStore {
             }
         }
         let outputExtension = snapshot.outputFormat == .embeddedPAdES ? "pdf" : "asice"
+        var preview = OutputService.PreviewBatch()
         for index in pendingIndices {
             let url = batchItems[index].url
             do {
@@ -1598,9 +1598,8 @@ final class SigningSessionStore {
                     in: outputDirectory(for: url),
                     stemSuffix: "_podpisane",
                     outputExtension: outputExtension,
-                    occupiedURLs: plannedURLs)
+                    batch: &preview)
                 batchItems[index].plannedOutputURL = planned
-                plannedURLs.insert(planned.standardizedFileURL)
             } catch {
                 batchItems[index].plannedOutputURL = nil
                 batchItems[index].state = .failed

@@ -505,14 +505,13 @@ final class FileSigningCoordinator {
             return [:]
         }
         var names: [UUID: String] = [:]
-        var occupied = Set<URL>()
+        var preview = OutputService.PreviewBatch()
         for document in store.queue {
             let folder = document.url.deletingLastPathComponent()
             guard FileManager.default.isWritableFile(atPath: folder.path),
                   let planned = try? store.outputService.previewUniqueSibling(
                     for: document.url, in: folder, stemSuffix: "_podpisane", outputExtension: ext,
-                    occupiedURLs: occupied) else { continue }
-            occupied.insert(planned.standardizedFileURL)
+                    batch: &preview) else { continue }
             names[document.id] = planned.lastPathComponent
         }
         return names

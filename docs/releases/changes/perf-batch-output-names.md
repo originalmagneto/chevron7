@@ -1,0 +1,1 @@
+- **Pri výbere veľkej dávky sa názvy výstupných súborov zobrazia rýchlejšie.** V aplikácii aj vo Finderi Chevron7 naďalej rozlíši rovnaké názvy číslom a existujúce súbory neprepíše.

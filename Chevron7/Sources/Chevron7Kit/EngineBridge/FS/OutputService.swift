@@ -76,6 +76,13 @@ public struct OutputService {
         }
     }
 
+    /// Destinations already shown during one batch preview. Discard when the selection or options change.
+    public struct PreviewBatch {
+        fileprivate var occupied = Set<URL>()
+
+        public init() {}
+    }
+
     /// Resolves the next collision-safe sibling for review without reserving it.
     ///
     /// This is a display preview only. Call `reserveUniqueSibling` at execution
@@ -88,6 +95,22 @@ public struct OutputService {
         outputExtension: String? = nil,
         occupiedURLs: Set<URL> = []
     ) throws -> URL {
+        var batch = PreviewBatch()
+        batch.occupied = Set(occupiedURLs.map(canonicalURL))
+        return try previewUniqueSibling(for: sourceURL, in: directoryURL, stem: requestedStem,
+                                        stemSuffix: stemSuffix, outputExtension: outputExtension, batch: &batch)
+    }
+
+    /// Keep each canonical name once per pass. Check the filesystem on every preview, then
+    /// reserve independently at signing time in case the directory has changed.
+    public func previewUniqueSibling(
+        for sourceURL: URL,
+        in directoryURL: URL? = nil,
+        stem requestedStem: String? = nil,
+        stemSuffix: String = "_podpisane",
+        outputExtension: String? = nil,
+        batch: inout PreviewBatch
+    ) throws -> URL {
         guard !isSymbolicLink(sourceURL) else { throw OutputServiceError.unsafeSource }
         let source = canonicalURL(sourceURL)
         let rawDirectory = directoryURL ?? sourceURL.deletingLastPathComponent()
@@ -95,14 +118,13 @@ public struct OutputService {
         let directory = canonicalURL(rawDirectory)
         let stem = requestedStem ?? source.deletingPathExtension().lastPathComponent
         let destinationExtension = outputExtension ?? source.pathExtension
-        let occupied = Set(occupiedURLs.map(canonicalURL))
         var number = 1
         while true {
             let suffix = number == 1 ? stemSuffix : "\(stemSuffix) (\(number))"
             let candidate = directory
                 .appending(path: stem + suffix)
                 .appendingPathExtension(destinationExtension)
-            if !pathExists(candidate) && !occupied.contains(canonicalURL(candidate)) {
+            if !pathExists(candidate) && batch.occupied.insert(canonicalURL(candidate)).inserted {
                 return candidate
             }
             number += 1
