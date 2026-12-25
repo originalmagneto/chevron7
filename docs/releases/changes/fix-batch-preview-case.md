@@ -1,0 +1,1 @@
+- **Náhľad dávky rozlíši aj názvy, ktoré sa líšia len veľkosťou písmen.** Ak ich disk považuje za rovnaké, ešte pred podpisom uvidíte pri ďalšom súbore aj poradové číslo.

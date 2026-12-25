@@ -148,6 +148,51 @@ final class OutputReservationCleanupTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: collision), Data("keep".utf8))
     }
 
+    func testBatchPreviewMatchesPublishedNamesWhenFallbackFolderDoesNotExistYet() throws {
+        let source = try makeSource()
+        let service = OutputService()
+        let folder = directory.appending(path: "Output", directoryHint: .isDirectory)
+        let stems = ["Žiadosť", "žiadosť", "Žiadost\u{30C}"]
+        var batch = OutputService.PreviewBatch()
+        let planned = try stems.map {
+            try service.previewUniqueSibling(for: source, in: folder, stem: $0, batch: &batch)
+        }
+        let alternate = try service.previewUniqueSibling(
+            for: source, in: folder, stem: stems[1], occupiedURLs: [planned[0]])
+        XCTAssertEqual(alternate, planned[1])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        for (index, stem) in stems.enumerated() {
+            let reservation = try service.reserveUniqueSibling(for: source, in: folder, stem: stem)
+            defer { service.discard(reservation) }
+            try Data(contentsOf: source).write(to: reservation.temporaryURL)
+            try service.finalize(reservation)
+            XCTAssertEqual(reservation.finalURL.lastPathComponent, planned[index].lastPathComponent)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, stems.count)
+    }
+
+    func testPreviewOnlyFoldsCaseForVolumesKnownToIgnoreIt() {
+        let first = directory.appending(path: "Údaje.pdf")
+        let variant = directory.appending(path: "u\u{301}daje.PDF")
+        for sensitive in [true, false, nil] as [Bool?] {
+            var batch = OutputService.PreviewBatch()
+            var checks = 0
+            let lookup: (URL) -> Bool? = { _ in
+                checks += 1
+                return sensitive
+            }
+            XCTAssertTrue(batch.insert(first, caseSensitive: lookup))
+            XCTAssertFalse(batch.insert(first, caseSensitive: lookup))
+            XCTAssertTrue(batch.insert(directory.appending(path: "Údaje.asice"), caseSensitive: lookup))
+            XCTAssertTrue(batch.insert(directory.appending(path: "other/údaje.pdf"), caseSensitive: lookup))
+            XCTAssertEqual(checks, 0)
+            XCTAssertEqual(batch.insert(variant, caseSensitive: lookup), sensitive != false)
+            XCTAssertEqual(checks, 1)
+        }
+    }
+
     func testBatchPreviewsRefuseLinkedSourcesAndFoldersAndSkipDanglingTargets() throws {
         let source = try makeSource()
         let service = OutputService()
