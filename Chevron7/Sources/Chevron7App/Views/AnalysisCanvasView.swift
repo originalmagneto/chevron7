@@ -168,7 +168,7 @@ struct AnalysisCanvasView: View {
     // MARK: - Left Page Thumbnail Strip
     private var pageThumbnailStrip: some View {
         ScrollView(.vertical, showsIndicators: true) {
-            VStack(spacing: 8) {
+            LazyVStack(spacing: 8) {
                 ForEach(0..<store.analysis.totalPages, id: \.self) { pageIndex in
                     let isSelected = store.previewPageIndex == pageIndex
                     let countOnPage = store.securityElements.filter {
@@ -231,6 +231,8 @@ struct AnalysisCanvasView: View {
                     .buttonStyle(.plain)
                 }
             }
+            // Reserve the widest thumbnail even when only portrait pages are loaded.
+            .frame(minWidth: 64)
             .padding(.vertical, 10)
             .padding(.horizontal, 6)
         }

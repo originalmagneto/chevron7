@@ -123,6 +123,52 @@ final class OutputReservationCleanupTests: XCTestCase {
         XCTAssertEqual(try directoryContents(), ["dokument.pdf"])
     }
 
+    func testBatchPreviewsShareNamesWithoutReservingFilesAndRecheckDisk() throws {
+        let source = try makeSource()
+        let service = OutputService()
+        var batch = OutputService.PreviewBatch()
+        let first = try service.previewUniqueSibling(for: source, batch: &batch)
+        XCTAssertEqual(first.lastPathComponent, "dokument_podpisane.pdf")
+        XCTAssertEqual(try directoryContents(), ["dokument.pdf"])
+
+        let collision = directory.appending(path: "dokument_podpisane (2).pdf")
+        try Data("keep".utf8).write(to: collision)
+        let second = try service.previewUniqueSibling(for: source, batch: &batch)
+        XCTAssertEqual(second.lastPathComponent, "dokument_podpisane (3).pdf")
+        let alias = directory.appendingPathComponent("sub/../dokument_podpisane.pdf", isDirectory: false)
+        XCTAssertEqual(try service.previewUniqueSibling(for: source, occupiedURLs: [alias]), second)
+
+        var nextPass = OutputService.PreviewBatch()
+        XCTAssertEqual(try service.previewUniqueSibling(for: source, batch: &nextPass), first)
+        try Data("arrived".utf8).write(to: first)
+        let reservation = try service.reserveUniqueSibling(for: source)
+        defer { service.discard(reservation) }
+        XCTAssertEqual(reservation.finalURL, second)
+        XCTAssertEqual(try Data(contentsOf: first), Data("arrived".utf8))
+        XCTAssertEqual(try Data(contentsOf: collision), Data("keep".utf8))
+    }
+
+    func testBatchPreviewsRefuseLinkedSourcesAndFoldersAndSkipDanglingTargets() throws {
+        let source = try makeSource()
+        let service = OutputService()
+        var batch = OutputService.PreviewBatch()
+        let sourceLink = directory.appending(path: "link.pdf")
+        let folderLink = directory.appending(path: "alias")
+        try FileManager.default.createSymbolicLink(at: sourceLink, withDestinationURL: source)
+        try FileManager.default.createSymbolicLink(at: folderLink, withDestinationURL: directory)
+        XCTAssertThrowsError(try service.previewUniqueSibling(for: sourceLink, batch: &batch)) {
+            XCTAssertEqual($0 as? OutputServiceError, .unsafeSource)
+        }
+        XCTAssertThrowsError(try service.previewUniqueSibling(for: source, in: folderLink, batch: &batch)) {
+            XCTAssertEqual($0 as? OutputServiceError, .unsafeTarget)
+        }
+
+        let dangling = directory.appending(path: "dokument_podpisane.pdf")
+        try FileManager.default.createSymbolicLink(at: dangling, withDestinationURL: directory.appending(path: "missing"))
+        let planned = try service.previewUniqueSibling(for: source, batch: &batch)
+        XCTAssertEqual(planned.lastPathComponent, "dokument_podpisane (2).pdf")
+    }
+
     func testDiscardRemovesOnlyTheReservedTemporaryFile() throws {
         let source = try makeSource()
         let service = OutputService()

@@ -20,7 +20,7 @@ final class EvidenceAndPackagingTests: XCTestCase {
             evidenceNumber: "2026/000001",
             fingerprintSHA256Hex: String(repeating: "ab", count: 32),
             attestationXML: "<ConversionRecord/>",
-            conversionTime: Date(),
+            conversionTime: Date(timeIntervalSince1970: 1_700_000_000),
             performingPersonName: "JUDr. Ján Advokát",
             securityElementCount: 2,
             totalPages: 3,
@@ -32,10 +32,55 @@ final class EvidenceAndPackagingTests: XCTestCase {
         XCTAssertEqual(reloaded.records.first?.evidenceNumber, "2026/000001")
         XCTAssertEqual(reloaded.records.first?.status, .submitted)
 
-        let csv = reloaded.exportCSV()
-        XCTAssertTrue(csv.contains("\"Zmluva; o dielo\""))
-        XCTAssertTrue(csv.contains("2026/000001"))
+        var second = record
+        second.id = UUID()
+        second.conversionTime = record.conversionTime.addingTimeInterval(180 * 86_400)
+        second.originalName = "Dodatok \"A\""
+        second.evidenceNumber = nil
+        reloaded.upsert(second)
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let firstDate = formatter.string(from: record.conversionTime)
+        let secondDate = formatter.string(from: second.conversionTime)
+        let suffix = ";Zmluva o dielo PDF/A;3;2;2;\(record.fingerprintSHA256Hex);Zapísané v CEZZK;JUDr. Ján Advokát\r\n"
+        let expected = "Evidenčné číslo;Dátum konverzie;Pôvodný dokument;Nový dokument;Strany;Listy;Prvky;SHA-256;Stav;Osoba\r\n"
+            + ";\(secondDate);\"Dodatok \"\"A\"\"\"\(suffix)"
+            + "2026/000001;\(firstDate);\"Zmluva; o dielo\"\(suffix)"
+        XCTAssertEqual(Data(reloaded.exportCSV().utf8), Data(expected.utf8))
     }
+
+    /// CHEVRON7_BENCHMARK_CSV=1 swift test -c release --filter testBenchmarkRegisterCSV
+    func testBenchmarkRegisterCSV() throws {
+        guard ProcessInfo.processInfo.environment["CHEVRON7_BENCHMARK_CSV"] == "1" else {
+            throw XCTSkip("Set CHEVRON7_BENCHMARK_CSV=1 to time large register exports")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("Evidence")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for count in [100, 1_000, 10_000, 50_000] {
+            let records = (0..<count).map { i in
+                let time = Date(timeIntervalSince1970: 1_700_000_000 + Double(i * 3_600))
+                return EvidenceRecord(createdAt: time, status: .processed, direction: .paperToElectronic,
+                    originalName: "Príloha; č. \(i).pdf", newDocumentName: "Zmluva \(i).asice",
+                    evidenceNumber: "1234-261101-\(i)", fingerprintSHA256Hex: String(repeating: "ef", count: 32),
+                    attestationXML: "<ConversionRecord/>", conversionTime: time, performingPersonName: "Test",
+                    securityElementCount: 1, totalPages: 4, totalSheets: 2, ezzkMode: .demo)
+            }
+            try JSONEncoder.pretty.encode(records).write(to: folder.appendingPathComponent("register.json"))
+            let store = LocalEvidenceStore(directory: root)
+            XCTAssertEqual(store.records.count, count)
+            for _ in 0..<(count == 50_000 ? 3 : 5) {
+                let start = ContinuousClock.now
+                let csv = store.exportCSV()
+                let duration = start.duration(to: .now)
+                XCTAssertEqual(csv.utf8.count(where: { $0 == 10 }), count + 1)
+                print("CSV export of \(count) records took \(duration)")
+            }
+        }
+    }
+
     func testASiCEVerifierReadsDeflateEntriesWithDataDescriptors() throws {
         // Regression: ASiC-E containers produced by signing engines (Java/DSS,
         // Podpisuj.sk) use DEFLATE entries with data descriptors: local headers
@@ -124,6 +169,20 @@ final class EvidenceAndPackagingTests: XCTestCase {
         return dst.prefix(written)
     }
 
+
+    func testZIPChecksumCoversOnlyTheEntryBytes() throws {
+        XCTAssertEqual(CRC32.of(Data()), 0)
+        XCTAssertEqual(CRC32.of(Data(UInt8.min...UInt8.max)), 0x29058C73)
+
+        // The standard CRC-32 check string, with unrelated bytes on both sides.
+        let slice = Data("prefix-123456789-suffix".utf8)[7..<16]
+        XCTAssertEqual(CRC32.of(slice), 0xCBF43926)
+        let archive = try ASiCEPackager().package(files: [.init(path: "entry", data: slice)])
+        let central = try XCTUnwrap(archive.range(of: Data([0x50, 0x4B, 0x01, 0x02])))
+        let checksum = Data([0x26, 0x39, 0xF4, 0xCB])
+        XCTAssertEqual(archive[14..<18], checksum)
+        XCTAssertEqual(archive[(central.lowerBound + 16)..<(central.lowerBound + 20)], checksum)
+    }
 
     func testASiCEPackageStructureIsValidZip() throws {
         let packager = ASiCEPackager()

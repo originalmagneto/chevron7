@@ -123,7 +123,9 @@ public struct DocumentArrivals: Equatable, Sendable {
     public mutating func opened() { marked = [] }
 
     public func isNew(_ item: Item) -> Bool {
-        isToSign(item) && !waiting.union(marked).isDisjoint(with: Self.keys(item))
+        guard isToSign(item) else { return false }
+        let keys = Self.keys(item)
+        return !waiting.isDisjoint(with: keys) || !marked.isDisjoint(with: keys)
     }
 
     /// Worth downloading to see whether it has a signature.

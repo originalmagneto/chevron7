@@ -51,7 +51,8 @@ final class FileSigningCoordinatorTests: XCTestCase {
         XCTAssertEqual(requests.map(\.outputFormat), [.embeddedPAdES, .embeddedPAdES])
         XCTAssertEqual(requests.map(\.includeTimestamp), [true, true])
         XCTAssertTrue(requests.allSatisfy { $0.pin == nil })
-        XCTAssertEqual(harness.history.entries.count, 2)
+        XCTAssertEqual(harness.history.entries.map(\.displayName), ["Plná moc_podpisane.pdf", "Zmluva_podpisane.pdf"])
+        XCTAssertTrue(harness.history.entries.allSatisfy { $0.signatureLevel == "PAdES_BASELINE_T" })
         // Several documents: the summary stays in the panel, answered and no longer busy.
         XCTAssertTrue(harness.notifier.posted.isEmpty)
         XCTAssertEqual(harness.coordinator.phase, .finished)
@@ -96,6 +97,7 @@ final class FileSigningCoordinatorTests: XCTestCase {
         XCTAssertEqual(outcome.signed.map(\.source.lastPathComponent), ["A.pdf"])
         let output = try XCTUnwrap(outcome.signed.first?.output)
         XCTAssertTrue(FileManager.default.fileExists(atPath: output.path), "the kept signature is on disk and reported")
+        XCTAssertEqual(harness.history.entries.map(\.path), [output.path])
         XCTAssertEqual(outcome.files.filter { $0.state == .notSigned }.map(\.source.lastPathComponent), ["B.pdf", "C.pdf"])
         let count = await provider.requests().count
         XCTAssertEqual(count, 1)
@@ -119,6 +121,7 @@ final class FileSigningCoordinatorTests: XCTestCase {
 
         XCTAssertNil(harness.coordinator.failureDecision)
         XCTAssertEqual(outcome.files.map(\.state), [.failed, .notSigned])
+        XCTAssertTrue(harness.history.entries.isEmpty)
         let count = await provider.requests().count
         XCTAssertEqual(count, 1)
     }

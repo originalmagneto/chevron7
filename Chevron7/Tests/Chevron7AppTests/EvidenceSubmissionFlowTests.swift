@@ -147,6 +147,41 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
 
     // MARK: - Periodic check
 
+    func testPeriodicPassHandlesEveryActionableStatusAmongInactiveRows() async throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let receipt = EZZKSOAPSubmissionReceipt(messageID: "test", submittedAt: clock.now)
+        let submitter = ScriptedSubmitter(Array(repeating: .success(receipt), count: 4))
+        let lookup = ScriptedLookup([.success(EZZKRecordLookup(isProcessed: true, info: nil))])
+        let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: lookup, clock: clock)
+        for (index, status) in EvidenceRecord.Status.allCases.enumerated() {
+            var row = try addRow(status, number: "1563-260924-\(index + 1)", to: store, clock: clock)
+            if status == .acceptedForProcessing {
+                row.submittedAt = clock.now
+                store.upsert(row)
+            }
+        }
+        let before = store.records
+        clock.advance(by: 10 * 60)
+
+        await checker.runOnce()
+
+        XCTAssertEqual(submitter.calls, 4)
+        XCTAssertEqual(lookup.calls, 2)
+        XCTAssertEqual(checker.changeCount, 6)
+        for row in before {
+            let updated = try XCTUnwrap(store.record(id: row.id))
+            switch row.status {
+            case .signed, .queuedForSubmission, .submissionFailed, .late:
+                XCTAssertEqual(updated.status, .acceptedForProcessing)
+            case .outcomeUnknown, .acceptedForProcessing:
+                XCTAssertEqual(updated.status, .processed)
+            case .draft, .awaitingNumber, .readyToSign, .submitted, .processed, .rejected, .recordUnsigned:
+                XCTAssertEqual(updated.status, row.status)
+                XCTAssertEqual(updated.updatedAt, row.updatedAt)
+            }
+        }
+    }
+
     func testStatusCheckerRefreshesDueAcceptedRows() async throws {
         let clock = TestClock("2026-09-24T10:00:00Z")
         let lookup = ScriptedLookup([.success(EZZKRecordLookup(isProcessed: true, info: nil))])

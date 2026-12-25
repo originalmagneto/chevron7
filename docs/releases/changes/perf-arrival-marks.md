@@ -1,0 +1,1 @@
+- **Zoznam v časti Dokumenty sa posúva plynulejšie.** Zrýchlenie pocítite najmä vtedy, keď v zdieľanom priečinku naraz pribudne veľa nových dokumentov.

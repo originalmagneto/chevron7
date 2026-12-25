@@ -19,7 +19,7 @@ actor MachineSessionProcess {
         let id: UUID
         let process: Process
         let input: FileHandle
-        let output: FileHandle
+        let outputReader: Task<Void, Never>
         let error: FileHandle
         var outputBuffer = Data()
     }
@@ -62,7 +62,7 @@ actor MachineSessionProcess {
     func stop() {
         guard let activeProcess else { return }
         self.activeProcess = nil
-        activeProcess.output.readabilityHandler = nil
+        activeProcess.outputReader.cancel()
         activeProcess.error.readabilityHandler = nil
         activeProcess.process.terminate()
         finishPending(with: .cancelled)
@@ -89,8 +89,13 @@ actor MachineSessionProcess {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 pendingRequests[request.envelope.requestID] = PendingRequest(events: [], continuation: continuation)
-                activeProcess.input.write(encoded)
-                activeProcess.input.write(Data([10]))
+                do {
+                    try activeProcess.input.write(contentsOf: encoded)
+                    try activeProcess.input.write(contentsOf: Data([10]))
+                } catch {
+                    // The helper may have exited during this write. Never replay a request.
+                    failProcess(processID: activeProcess.id, failure: .requestFailed(code: "HELPER_INPUT_CLOSED"))
+                }
             }
         } onCancel: {
             Task { await self.cancelRequest(id: request.envelope.requestID) }
@@ -98,9 +103,19 @@ actor MachineSessionProcess {
     }
 
     private func startIfNeeded(configuration: ProcessConfiguration) throws {
-        guard activeProcess == nil else { return }
+        if let current = activeProcess {
+            guard !current.process.isRunning else { return }
+            // A completed request can be followed by another before stdout finishes draining.
+            let status = current.process.terminationStatus
+            guard pendingRequests.isEmpty else { throw MachineSessionProcessFailure.helperExited(status: status) }
+            processExited(id: current.id, status: status)
+        }
         let process = Process()
         let input = Pipe()
+        // A pipe closed between the liveness check and the write must not signal the app.
+        guard fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
+            throw MachineSessionProcessFailure.launchFailed
+        }
         let output = Pipe()
         let stderr = Pipe()
         let id = UUID()
@@ -110,37 +125,48 @@ actor MachineSessionProcess {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = stderr
+        // A task per read can reorder pipe fragments. Drain one ordered stream per helper.
+        let (chunks, outputEvents) = AsyncStream<Data>.makeStream()
+        CLIProcessRunner.readChunks(from: output.fileHandleForReading, into: outputEvents)
+        let reader = Task { [weak self] in
+            for await chunk in chunks {
+                guard let self, !Task.isCancelled else { return }
+                await self.consumeOutput(chunk, processID: id)
+            }
+        }
         process.terminationHandler = { [weak self] terminatedProcess in
-            Task { await self?.processExited(id: id, status: terminatedProcess.terminationStatus) }
+            Task {
+                // EOF can be delayed indefinitely by a descendant inheriting stdout.
+                // Bound the wait for new bytes, but always deliver the chunks already queued.
+                let deadline = Task {
+                    try await Task.sleep(for: .milliseconds(250))
+                    outputEvents.finish()
+                }
+                await reader.value
+                deadline.cancel()
+                await self?.processExited(id: id, status: terminatedProcess.terminationStatus)
+            }
         }
 
         activeProcess = ActiveProcess(
             id: id,
             process: process,
             input: input.fileHandleForWriting,
-            output: output.fileHandleForReading,
+            outputReader: reader,
             error: stderr.fileHandleForReading
         )
-        beginReading(id: id, output: output.fileHandleForReading, error: stderr.fileHandleForReading)
+        beginReadingErrors(stderr.fileHandleForReading)
         do {
             try process.run()
         } catch {
             activeProcess = nil
-            output.fileHandleForReading.readabilityHandler = nil
+            reader.cancel()
             stderr.fileHandleForReading.readabilityHandler = nil
             throw MachineSessionProcessFailure.launchFailed
         }
     }
 
-    private func beginReading(id: UUID, output: FileHandle, error: FileHandle) {
-        output.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                return
-            }
-            Task { await self?.consumeOutput(data, processID: id) }
-        }
+    private func beginReadingErrors(_ error: FileHandle) {
         let lines = HelperErrorLog()
         error.readabilityHandler = { handle in
             let data = handle.availableData
@@ -154,25 +180,28 @@ actor MachineSessionProcess {
     }
 
     private func consumeOutput(_ data: Data, processID: UUID) {
-        guard var activeProcess, activeProcess.id == processID else { return }
-        activeProcess.outputBuffer.append(data)
-        while let newline = activeProcess.outputBuffer.firstIndex(of: 10) {
-            let line = activeProcess.outputBuffer[..<newline]
-            activeProcess.outputBuffer.removeSubrange(...newline)
-            guard !line.isEmpty else {
+        guard activeProcess?.id == processID else { return }
+        // A preview can be many MiB on one line. Search only the new bytes and mutate
+        // the stored partial line in place so every read does not copy its entire prefix.
+        var remaining = data
+        while let newline = remaining.firstIndex(of: 10) {
+            activeProcess?.outputBuffer.append(remaining[..<newline])
+            guard let line = activeProcess?.outputBuffer, !line.isEmpty else {
                 failProcess(processID: processID, failure: .malformedOutput)
                 return
             }
+            activeProcess?.outputBuffer = Data()
+            remaining = remaining[remaining.index(after: newline)...]
             do {
-                let event = try MachineV2ProtocolDecoder.decode(Data(line))
+                let event = try MachineV2ProtocolDecoder.decode(line)
                 route(event, processID: processID)
-                guard self.activeProcess?.id == processID else { return }
+                guard activeProcess?.id == processID else { return }
             } catch {
                 failProcess(processID: processID, failure: .malformedOutput)
                 return
             }
         }
-        self.activeProcess = activeProcess
+        activeProcess?.outputBuffer.append(remaining)
     }
 
     private func route(_ event: MachineV2Event, processID: UUID) {
@@ -208,7 +237,7 @@ actor MachineSessionProcess {
 
     private func processExited(id: UUID, status: Int32) {
         guard let activeProcess, activeProcess.id == id else { return }
-        activeProcess.output.readabilityHandler = nil
+        activeProcess.outputReader.cancel()
         activeProcess.error.readabilityHandler = nil
         self.activeProcess = nil
         finishPending(with: .helperExited(status: status))
@@ -217,7 +246,7 @@ actor MachineSessionProcess {
     private func failProcess(processID: UUID, failure: MachineSessionProcessFailure) {
         guard let activeProcess, activeProcess.id == processID else { return }
         self.activeProcess = nil
-        activeProcess.output.readabilityHandler = nil
+        activeProcess.outputReader.cancel()
         activeProcess.error.readabilityHandler = nil
         activeProcess.process.terminate()
         finishPending(with: failure)

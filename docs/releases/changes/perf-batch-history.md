@@ -1,0 +1,1 @@
+- **Po podpísaní viacerých dokumentov z Findera sa súhrn zobrazí rýchlejšie.** Chevron7 uloží všetky podpísané súbory do histórie naraz.

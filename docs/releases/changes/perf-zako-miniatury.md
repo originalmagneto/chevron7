@@ -1,0 +1,1 @@
+- **Kontrola dlhých dokumentov pri zaručenej konverzii je rýchlejšia.** Pri otvorení náhľadu a prepínaní strán sa miniatúry načítavajú priebežne podľa toho, ktorú časť zoznamu vidíte.
