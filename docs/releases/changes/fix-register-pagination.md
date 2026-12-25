@@ -1,0 +1,1 @@
+- **Výpis registra cez CLI a MCP upozorní na zmenu aj po vymazaní viacerých riadkov.** Ak sa register počas listovania skráti, Chevron7 vyzve na opätovné načítanie prvej strany.

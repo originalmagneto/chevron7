@@ -125,14 +125,15 @@ final class IntegrationReadService {
         let index = pageIndex(for: records, revision: revision)
         var offset = 0
         if let raw = arguments["cursor"] {
+            let invalidCursor = IntegrationError(code: "INVALID_ARGUMENTS", message: "Neplatný ukazovateľ stránky registra.")
             guard let text = raw.string, text.utf8.count <= 1024, let data = Data(base64Encoded: text),
                   let cursor = try? JSONDecoder().decode(Cursor.self, from: data), cursor.version == 1,
-                  cursor.offset >= 0, cursor.offset <= records.count else {
-                throw IntegrationError(code: "INVALID_ARGUMENTS", message: "Neplatný ukazovateľ stránky registra.")
-            }
+                  cursor.offset >= 0 else { throw invalidCursor }
+            // Deletions can put a previously valid offset past the new end of the register.
             guard cursor.fingerprint == index.fingerprint else {
                 throw IntegrationError(code: "CURSOR_EXPIRED", message: "Register sa zmenil. Načítajte prvú stránku znova.", retryable: true)
             }
+            guard cursor.offset <= records.count else { throw invalidCursor }
             offset = cursor.offset
         }
         let end = min(offset + Int(rawLimit), records.count)
