@@ -3,6 +3,7 @@
 
 import AppKit
 import Chevron7Kit
+import Chevron7TestSupport
 import SwiftUI
 import XCTest
 @testable import Chevron7App
@@ -75,11 +76,31 @@ final class SettingsHarmonySnapshotTests: XCTestCase {
             let library = SignatureAssetStore(applicationSupportRoot: libraryRoot)
             defer { try? FileManager.default.removeItem(at: libraryRoot) }
             for text in ["J. Testovací", "Ján T.", "JT"] { _ = try library.importImage(try inkPNG(text, in: output)) }
-            for width in [540, 680] {
-                try captureAppScreen(Form { SignatureLibrarySection(store: library) }.settingsForm(),
-                                     named: "signature-library-\(width)", dark: dark,
-                                     size: NSSize(width: CGFloat(width), height: 420), in: output)
+            try library.rename(library.listAssets()[1], to: "Parafa na zmluvy a dodatky")
+            let empty = SignatureAssetStore(applicationSupportRoot: libraryRoot.appendingPathComponent("empty"))
+            for width in [540, 680, 1000] {
+                for (name, store) in [("signature-library", library), ("signature-empty", empty)] {
+                    try captureAppScreen(Form { SignatureLibrarySection(store: store) }.settingsForm(),
+                                         named: "\(name)-\(width)", dark: dark,
+                                         size: NSSize(width: CGFloat(width), height: 420), in: output)
+                }
             }
+            let cloud = InkSyncState.Folder.connected(name: "iCloud Drive › Chevron7 PDF", besideDocuments: true)
+            let report = SignatureLibrarySync.Report(count: 3, skipped: 1, deferred: 0, kept: 1, changed: false)
+            let states: [(String, InkSyncState)] = [
+                ("none", .init(folder: .none)), ("missing", .init(folder: .unavailable)), ("off", .init(folder: cloud)),
+                ("on", .init(folder: cloud, isOn: true, outcome: .checked(report, Date(timeIntervalSince1970: 1_798_200_000)))),
+                ("unreachable", .init(folder: cloud, isOn: true, outcome: .failed(.unreachable)))]
+            for (name, state) in states {
+                try captureAppScreen(Form { SignatureLibrarySection(store: library, syncPreview: state) }.settingsForm(),
+                                     named: "signature-sync-\(name)", dark: dark,
+                                     size: NSSize(width: 540, height: 560), in: output)
+            }
+            try captureAppScreen(SignatureNameField(asset: try library.listAssets()[1], name: "Parafa na zmluvy", store: library) { _ in }.padding(8),
+                                 named: "signature-name", dark: dark, size: NSSize(width: 156, height: 44), in: output)
+            let placement = SignaturePlacementState(assetStore: library, defaults: MemoryUserDefaults(), cacheRoot: libraryRoot)
+            try captureAppScreen(VStack(alignment: .leading, spacing: 12) { SignatureArtworkPicker(state: placement) }.padding(12),
+                                 named: "signature-picker", dark: dark, size: NSSize(width: 300, height: 300), in: output)
             let populated = makeSettingsStore()
             let profile = AdvocateProfile(fullName: "Mgr. Ján Testovací", officeName: "Skúšobná kancelária")
             populated.settings.profiles = [profile]

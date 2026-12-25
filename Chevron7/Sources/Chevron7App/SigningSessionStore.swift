@@ -116,6 +116,14 @@ final class SigningSessionStore {
     /// Read from the loaded file's bytes, so it holds with every provider.
     private(set) var sourceSignatureKind: ExistingSignatureGuard.Source = .unsignedPDF
     private(set) var sourceByteCount = 0
+    /// Asks the iPhone's own rules about an open container. Replaced in tests.
+    @ObservationIgnored var checkContainer: (Data) async -> NearbyVerification.Refusal? = {
+        await NearbyVerification.refusal(of: $0, executable: NearbyVerification.bundledHelper)
+    }
+    /// Set while a container is open. Nil in `containerVerdict` means that the check still runs.
+    @ObservationIgnored private(set) var containerCheck: Task<Void, Never>?
+    private enum ContainerVerdict: Equatable { case allowed, refused(NearbyVerification.Refusal) }
+    private var containerVerdict: ContainerVerdict?
     /// A signed PDF or a container is signed as it is: no PDF/A and no stamp baked into it.
     var preservesSourceBytes: Bool { sourceSignatureKind != .unsignedPDF }
     /// Only the engine draws a stamp without rewriting the PDF, as part of a PAdES signature.
@@ -140,6 +148,11 @@ final class SigningSessionStore {
 
     var batchPhase: BatchPhase = .idle
     var batchItems: [BatchItem] = []
+    /// Every written file once: documents signed into one container share it.
+    var batchOutputs: [URL] {
+        var seen = Set<URL>()
+        return batchItems.compactMap(\.outputURL).filter { seen.insert($0).inserted }
+    }
     var batchCompletedCount = 0
     var batchFailedCount = 0
     var batchCurrentIndex: Int?
@@ -447,6 +460,27 @@ final class SigningSessionStore {
         }
     }
 
+    /// The person first chooses where a scan from the iPhone stays, then signs that file.
+    func importScan(pdfData: Data, saver: ScanSaver = .panels) async {
+        guard let file = await saver.save(pdfData, named: ScanSaver.name()) else { return }
+        await openDocuments([file])
+    }
+
+    /// A document from the shared folder is there already. A signed one goes there from the result screen.
+    func canSaveUnsigned(to grant: Data) -> Bool {
+        guard step == .prepare, canSignCurrentDocument, sourceSignatureKind == .unsignedPDF, let sourceURL,
+              (try? PhoneOutputFolder.resolve(grant)) != nil else { return false }
+        return !PhoneOutputFolder.holds(sourceURL, in: grant)
+    }
+
+    /// Stores the reviewed bytes, without a stamp or a conversion, and changes nothing about the open document.
+    /// Returns the name in the folder.
+    func saveUnsigned(to grant: Data) async throws -> String {
+        guard canSaveUnsigned(to: grant), let sourceURL else { throw CocoaError(.fileWriteUnknown) }
+        let bytes = try Self.reviewedBytes(at: sourceURL, matching: reviewedDigest), name = sourceURL.lastPathComponent
+        return try await Task.detached { try DocumentLibrary.add(bytes, filename: name, to: grant) }.value
+    }
+
     var isLoadingDrop = false
 
     var canOpenDocuments: Bool {
@@ -555,6 +589,7 @@ final class SigningSessionStore {
         self.sourceURL = item.url
         sourceSignatureKind = ExistingSignatureGuard.classify(fileName: item.url.lastPathComponent, data: bytes)
         sourceByteCount = bytes.count
+        checkContainerForNearby(bytes, name: item.url.lastPathComponent)
         switch sourceSignatureKind {
         case .asicContainer: applySourceConstraint { outputFormat = .attachedASIC }
         // A further PAdES signature sits next to the existing one in the same PDF.
@@ -583,6 +618,21 @@ final class SigningSessionStore {
         await refreshIdentities()
         await inspectExistingSignatures()
     }
+
+    private func checkContainerForNearby(_ bytes: Data, name: String) {
+        containerVerdict = nil
+        containerCheck = nil
+        guard sourceSignatureKind == .asicContainer else { return }
+        guard NearbySession.isContainer(name) else { containerVerdict = .refused(.other); return }
+        let generation = documentGeneration
+        containerCheck = Task {
+            let refusal = await checkContainer(bytes)
+            // The answer belongs to the document it was asked for.
+            guard generation == documentGeneration else { return }
+            containerVerdict = refusal.map(ContainerVerdict.refused) ?? .allowed
+        }
+    }
+
     func removeQueueItem(_ id: UUID) {
         guard canOpenDocuments else { return }
         queue.removeAll { $0.id == id }
@@ -630,7 +680,7 @@ final class SigningSessionStore {
     }
 
     static let containerNeedsCardMessage =
-        "Do existujúceho kontajnera ASiC-E sa podpis mobilom pridať nedá. Podpíšte ho kartou."
+        "Do existujúceho kontajnera ASiC-E sa podpis cez QR kód pridať nedá. Podpíšte ho kartou."
     static let containerNeedsEngineMessage =
         "Pridať podpis do existujúceho kontajnera ASiC-E vie iba podpisový engine s kartou."
     static let containerInBatchMessage =
@@ -810,14 +860,28 @@ final class SigningSessionStore {
     }
 
     /// The iPhone signs the reviewed bytes as they are, without the Mac's stamp, so a stamp
-    /// chosen for the card does not stand in the way. A container still needs the card.
+    /// chosen for the card does not stand in the way. A container waits for the check of the iPhone's rules.
     var canSignNearby: Bool {
         canSignCurrentDocument && nearbyTakesSource
+            && (sourceSignatureKind != .asicContainer || containerVerdict == .allowed)
+    }
+
+    /// Another person's iPhone takes only a PDF.
+    var canSignRemotely: Bool {
+        canSignCurrentDocument && nearbyTakesSource && sourceSignatureKind != .asicContainer
     }
 
     private var nearbyTakesSource: Bool {
-        isMobileSigningAvailable && sourceSignatureKind != .asicContainer
+        isMobileSigningAvailable && nearbyRefusal == nil
             && (1...NearbyVerification.maximumSourceBytes).contains(sourceByteCount)
+    }
+
+    /// Why this container cannot go to the iPhone. The phone signs the file as it is, so a clause chosen here would be lost.
+    var nearbyRefusal: String? {
+        guard isMobileSigningAvailable, sourceSignatureKind == .asicContainer else { return nil }
+        if authorizationClause != nil { return "Cez iPhone sa podpísať nedá: doložku a podpis pridáte spolu iba kartou." }
+        guard case .refused(let refusal) = containerVerdict else { return nil }
+        return refusal.text
     }
 
     /// The user's own iPhone comes before the QR apps whenever it can take the document: no QR
@@ -826,9 +890,10 @@ final class SigningSessionStore {
         nearbyAvailable && nearbyTakesSource ? .chevron7 : nil
     }
 
-    /// The iPhone's per-request PAdES profile must not change the next document's format.
+    /// The iPhone's per-request profile must not change the next document's format.
     func resultFormat(for method: MobileSigningMethod?) -> SigningOutputFormat {
-        method?.usesChevron7 == true ? .embeddedPAdES : outputFormat
+        guard method?.usesChevron7 == true else { return outputFormat }
+        return sourceSignatureKind == .asicContainer ? .attachedASIC : .embeddedPAdES
     }
 
     /// Portal client for eIdentita signing, minted from the Keychain key and the
@@ -876,9 +941,10 @@ final class SigningSessionStore {
         let generation = documentGeneration
         let expectedDigest = reviewedDigest
         if let phone {
-            guard viaMobile, canSignNearby, expectedDigest != nil,
+            guard viaMobile, mobileMethod == .chevron7 ? canSignNearby : canSignRemotely, expectedDigest != nil,
                   !phone.started, !phone.cancelled, phone.isAvailable else {
-                lastError = "Na iPhone možno poslať iba jedno PDF do 32 MB bez formulárov a aktívneho obsahu."
+                lastError = nearbyRefusal
+                    ?? "Na iPhone možno poslať iba jeden dokument do 32 MB: PDF bez formulárov a aktívneho obsahu alebo podpísaný .asice."
                 return
             }
         }
@@ -925,14 +991,13 @@ final class SigningSessionStore {
             // every rewrite below goes through PDFKit and would drop that signature.
             let sourceKind = ExistingSignatureGuard.classify(
                 fileName: sourceURL?.lastPathComponent ?? "", data: pdfData)
-            if phone != nil, sourceKind == .asicContainer {
-                throw SigningError.signingFailed(Self.containerNeedsCardMessage)
-            }
             // The iPhone sheets confirm their own per-operation profile. Never rewrite its input.
             let preservesSourceBytes = sourceKind != .unsignedPDF || phone != nil
             if sourceKind == .asicContainer {
-                guard !viaMobile else { throw SigningError.signingFailed(Self.containerNeedsCardMessage) }
-                guard signingProvider.addsSignatureToExistingContainer else {
+                guard !viaMobile || mobileMethod == .chevron7 else {
+                    throw SigningError.signingFailed(Self.containerNeedsCardMessage)
+                }
+                guard viaMobile || signingProvider.addsSignatureToExistingContainer else {
                     throw SigningError.signingFailed(Self.containerNeedsEngineMessage)
                 }
                 applySourceConstraint { outputFormat = .attachedASIC }

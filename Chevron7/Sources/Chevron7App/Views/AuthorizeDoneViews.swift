@@ -650,6 +650,11 @@ struct DoneView: View {
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .top)
             }
         }
+        .toolbar {
+            if let file = store.deliveredFile, FileManager.default.fileExists(atPath: file.path) {
+                SendToolbarItem(files: [file])
+            }
+        }
     }
 
     private func content(twoColumns: Bool) -> some View {
@@ -734,7 +739,7 @@ struct DoneView: View {
                 Button {
                     exportAs()
                 } label: {
-                    Label("Uložiť ako…", systemImage: "square.and.arrow.up")
+                    Label("Uložiť ako…", systemImage: "square.and.arrow.down")
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -1012,17 +1017,10 @@ struct DoneView: View {
         }
     }
 
-    /// "Uložiť ako…": a copy of the file the client got (the ASiC-E, the one PDF, or the PDF/A on the
-    /// phone route; rows from before the single output name only the PDF/A).
+    /// "Uložiť ako…": a copy of the file the client got.
     private func exportAs() {
         exportError = nil
-        guard let directory = store.outputDirectory else { return }
-        let record = store.evidenceStore.record(id: store.currentRecordID)
-        let fileName = record?.deliveredFileName ?? record?.pdfFileName
-            ?? ConversionOutputNaming.pdfFileName(
-                originalDocumentName: store.attestation.originalDocumentName,
-                requestedDocumentName: store.attestation.newDocumentName)
-        let delivered = directory.appendingPathComponent(fileName)
+        guard let delivered = store.deliveredFile else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: delivered.pathExtension) ?? .data]
         panel.nameFieldStringValue = delivered.lastPathComponent
@@ -1033,6 +1031,7 @@ struct DoneView: View {
                     throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Výstup sa nenašiel."])
                 }
                 try FileManager.default.copyItem(at: delivered, to: url)
+                DocumentLibrary.noteOwn(url)
             } catch {
                 exportError = "Export sa nepodaril: \(error.localizedDescription)"
             }

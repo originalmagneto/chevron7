@@ -7,7 +7,7 @@ import Observation
 @MainActor @Observable
 final class NearbySigningCoordinator: PhoneSigning {
     let method = MobileSigningMethod.chevron7
-    let advice = "Skontrolujte výsledok na iPhone. Podpis neopakujte."
+    private(set) var advice = "Skontrolujte výsledok na iPhone. Podpis neopakujte."
     let missedReceipt = false
     var isAvailable: Bool { NearbyVerification.isAvailable }
     var releasedDocument: Bool { session.releasedDocument }
@@ -17,12 +17,40 @@ final class NearbySigningCoordinator: PhoneSigning {
     private(set) var saved = false
     @ObservationIgnored private var continuation: CheckedContinuation<Data, Error>?
 
-    init(session: NearbySession = NearbySession()) { self.session = session }
+    @ObservationIgnored private var preparation: Task<Data?, Error>?
+    @ObservationIgnored private let executable: URL
+    @ObservationIgnored private let load: NearbyVerification.EvidenceSource
+
+    init(session: NearbySession = NearbySession(), executable: URL = NearbyVerification.bundledHelper,
+         load: @escaping NearbyVerification.EvidenceSource = NearbyVerification.revocationList) {
+        self.session = session
+        self.executable = executable
+        self.load = load
+    }
+
+    /// Everything that can stop here must stop before the document leaves. Without the list the iPhone uses BOSA
+    /// for a PDF. It stamps a container only with Sectigo, so that one stays here.
+    func prepare(_ document: Data, container: Bool = false) async throws -> Data? {
+        if container {
+            if let refusal = await NearbyVerification.refusal(of: document, executable: executable) {
+                throw PhoneSigningError(message: refusal.text)
+            }
+        } else { try await NearbyVerification.check(original: document, executable: executable) }
+        let list = try await NearbyVerification.timeEvidence(executable: executable, load: load)
+        guard list != nil || !container else {
+            throw PhoneSigningError(message: "Údaje na kontrolu časovej pečiatky sa nepodarilo načítať. Dokument nebol odoslaný. Skontrolujte internet.")
+        }
+        session.readsSectigo = list != nil
+        return list
+    }
 
     func sign(name: String, pdf: Data) async throws -> SignedConversionResult {
         guard !started, !cancelled, session.phase == .idle else { throw CancellationError() }
         started = true
-        try await NearbyVerification.check(original: pdf)
+        let container = NearbySession.isContainer(name)
+        let preparation = Task { try await prepare(pdf, container: container) }
+        self.preparation = preparation
+        let list = try await preparation.value
         try Task.checkCancellation()
         guard !cancelled else { throw CancellationError() }
         let bytes = try await withTaskCancellationHandler {
@@ -40,13 +68,20 @@ final class NearbySigningCoordinator: PhoneSigning {
 
         try Task.checkCancellation()
         guard !cancelled else { throw CancellationError() }
-        try await NearbyVerification.check(original: pdf, signed: bytes)
+        do {
+            try await NearbyVerification.checkReturn(original: pdf, signed: bytes, list: list, container: container,
+                                                     executable: executable, load: load)
+        } catch NearbyVerification.Failure.evidence {
+            // The message already says where the signed file is.
+            advice = "Podpis neopakujte."
+            throw NearbyVerification.Failure.evidence
+        }
         try Task.checkCancellation()
         guard !cancelled, session.phase == .verifying else {
             throw SigningError.signingFailed("Počas kontroly sa spojenie prerušilo.")
         }
         // Receipt time only. The parsed signature tree supplies signing and timestamp times.
-        return SignedConversionResult(pdfData: bytes, asicData: nil, signedAt: Date(),
+        return SignedConversionResult(pdfData: container ? pdf : bytes, asicData: container ? bytes : nil, signedAt: Date(),
                                       signatureLabel: "Podpis cez Chevron7 na iPhone", isLegallyBinding: true)
     }
 
@@ -65,6 +100,7 @@ final class NearbySigningCoordinator: PhoneSigning {
     func cancel() {
         guard !saved, !cancelled else { return }
         cancelled = true
+        preparation?.cancel()
         complete(.failure(CancellationError()))
         session.cancel()
     }

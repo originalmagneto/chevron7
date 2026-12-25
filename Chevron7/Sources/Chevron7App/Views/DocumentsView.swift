@@ -9,14 +9,20 @@ import UniformTypeIdentifiers
 /// PDFs and ASiC-E containers in the folder shared with the iPhone. Opening one leads to the ordinary signing flow.
 struct DocumentsView: View {
     let canOpen: Bool
+    let watcher: DocumentWatcher?
     let open: (URL) -> Void
     @AppStorage("phoneOutput.folder") private var bookmark = Data()
     @Environment(\.scenePhase) private var phase
-    @State private var shelf = DocumentShelf()
+    @State private var shelf: DocumentShelf
     @State private var selected: String?
     @State private var picking = false
     @State private var renamed: DocumentLibrary.Item?
     @State private var removed: DocumentLibrary.Item?
+
+    init(canOpen: Bool, watcher: DocumentWatcher? = nil, open: @escaping (URL) -> Void) {
+        (self.canOpen, self.watcher, self.open) = (canOpen, watcher, open)
+        _shelf = State(initialValue: DocumentShelf(inbox: watcher?.inbox, isVisit: { watcher?.isActive() == true }))
+    }
 
     var body: some View {
         Group {
@@ -31,6 +37,14 @@ struct DocumentsView: View {
             guard phase != .background else { return }
             await shelf.follow(bookmark.isEmpty ? nil : bookmark)
         }
+        .onAppear { watcher?.inbox.opened() }
+        .task(id: shelf.items == nil) { await announceVisit() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task {
+                await shelf.refresh()
+                await announceVisit()
+            }
+        }
         .fileImporter(isPresented: $picking, allowedContentTypes: ContainerFileTypes.documents, allowsMultipleSelection: true) { result in
             if case .success(let files) = result { Task { await shelf.add(files) } }
         }
@@ -42,6 +56,11 @@ struct DocumentsView: View {
             Button("Presunúť do Koša", role: .destructive) { Task { await shelf.remove(item) } }
             Button("Zrušiť", role: .cancel) {}
         } message: { item in Text("„\(item.label)“ zmizne aj z iPhonu. Kým Kôš nevysypete, dá sa obnoviť.") }
+    }
+
+    /// The question comes with the list, which explains it.
+    private func announceVisit() async {
+        if shelf.items != nil { await watcher?.documentsOpened() }
     }
 
     private func shown(_ item: Binding<DocumentLibrary.Item?>) -> Binding<Bool> {
@@ -74,7 +93,16 @@ struct DocumentsView: View {
                 if shelf.working { ProgressView().controlSize(.small) }
                 Button("Pridať súbor…", systemImage: "plus") { picking = true }
                     .fixedSize().disabled(shelf.working).accessibilityIdentifier("documents.add")
+                ContinuityCameraButton(title: "Naskenovať iPhonom…") { pdf in
+                    Task { await shelf.addScan(pdf) }
+                }
+                .fixedSize().disabled(shelf.working).accessibilityIdentifier("documents.scan")
             }.padding(.horizontal, 20).padding(.vertical, 12)
+            if watcher?.isAsking == true {
+                Text("Chevron7 vás môže upozorniť, keď pribudne dokument z iného zariadenia. Povolenie platí aj pre správy o konverziách a podpisoch z Findera.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 10)
+            }
             if let problem = shelf.problem {
                 Label(problem, systemImage: "exclamationmark.triangle").font(.callout)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 10)
@@ -99,12 +127,21 @@ struct DocumentsView: View {
             }
         }
         .searchable(text: $shelf.search, prompt: "Hľadať podľa názvu")
+        .toolbar {
+            SendToolbarItem(files: Self.filesToSend(found, selected: selected))
+        }
+    }
+
+    /// Only a visible row: a search may hide the selected document.
+    static func filesToSend(_ visible: [DocumentLibrary.Item], selected: String?) -> [URL] {
+        visible.filter { $0.name == selected && $0.isLocal }.map(\.url)
     }
 
     @ViewBuilder private func section(_ name: String, _ items: [DocumentLibrary.Item], note: String? = nil) -> some View {
         if !items.isEmpty {
             Section {
-                ForEach(items) { row($0).tag($0.name) }
+                // On the row itself, so the list starts the drag. Inside the row its selection tracking takes the mouse.
+                ForEach(items) { row($0).fileDrag($0.isLocal ? $0.url : nil).tag($0.name) }
             } header: {
                 HStack {
                     Text(name)
@@ -116,12 +153,20 @@ struct DocumentsView: View {
 
     private func row(_ item: DocumentLibrary.Item) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: item.isLocal ? item.isSigned == true ? "signature" : "doc.text" : "icloud.and.arrow.down")
-                .foregroundStyle(.secondary).frame(width: 22).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).lineLimit(1).truncationMode(.middle)
-                Text(detail(item)).font(.caption).foregroundStyle(.secondary)
-            }.privacySensitive()
+            HStack(spacing: 10) {
+                Image(systemName: item.isLocal ? item.isSigned == true ? "signature" : "doc.text" : "icloud.and.arrow.down")
+                    .foregroundStyle(.secondary).frame(width: 22).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title).lineLimit(1).truncationMode(.middle)
+                    HStack(spacing: 4) {
+                        if watcher?.inbox.isNew(item) == true {
+                            Text("Nový").fontWeight(.semibold).foregroundStyle(.primary)
+                            Text("·").accessibilityHidden(true)
+                        }
+                        Text(detail(item))
+                    }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }.privacySensitive()
+            }
             Spacer(minLength: 8)
             Button(openLabel(item)) { choose(item) }
                 .controlSize(.small).disabled(!canOpen || shelf.working)
@@ -132,11 +177,12 @@ struct DocumentsView: View {
     }
 
     @ViewBuilder private func actions(_ item: DocumentLibrary.Item) -> some View {
-        Button(openLabel(item)) { choose(item) }.disabled(!canOpen)
-        Button("Zobraziť vo Finderi") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+        Button(openLabel(item), systemImage: item.isLocal ? "signature" : "icloud.and.arrow.down") { choose(item) }.disabled(!canOpen)
+        if item.isLocal { ShareLink("Poslať…", item: item.url) }
+        Button("Zobraziť vo Finderi", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
         Divider()
-        Button("Premenovať…") { renamed = item }
-        Button("Presunúť do Koša…", role: .destructive) { removed = item }
+        Button("Premenovať…", systemImage: "pencil") { renamed = item }
+        Button("Presunúť do Koša…", systemImage: "trash", role: .destructive) { removed = item }
     }
 
     private func openLabel(_ item: DocumentLibrary.Item) -> String {

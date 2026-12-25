@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import AppKit
+import Chevron7Kit
 import Foundation
 import Observation
 import UserNotifications
@@ -25,19 +26,24 @@ final class PendingConversionOpen {
     }
 }
 
-/// macOS notifications for the record-first watcher and for files signed from Finder. The
-/// center has one delegate, so both live here. Created only by the app model: the
+/// macOS notifications for the record-first watcher, for files signed from Finder and for documents
+/// from another device. The center has one delegate, so all live here. Created only by the app model: the
 /// notification center cannot be used from the test process.
 @MainActor
-final class RecordFirstNotifier: NSObject, RecordFirstNotifying, FileSigningNotifying, UNUserNotificationCenterDelegate {
+final class RecordFirstNotifier: NSObject, RecordFirstNotifying, FileSigningNotifying, DocumentArrivalNotifying,
+                                 UNUserNotificationCenterDelegate {
     nonisolated static let categoryIdentifier = "record-first"
     nonisolated static let recordIDKey = "recordID"
     nonisolated static let fileSigningCategory = "file-signing"
     nonisolated static let outputsKey = "outputs"
+    /// Also the identifier: a newer number replaces the older one.
+    nonisolated static let documentsCategory = "documents-arrived"
 
     private let center = UNUserNotificationCenter.current()
     private let open: PendingConversionOpen
     private var askedForAuthorization = false
+    /// Shows Dokumenty after a click.
+    var openDocuments: () -> Void = {}
 
     init(open: PendingConversionOpen) {
         self.open = open
@@ -102,11 +108,47 @@ final class RecordFirstNotifier: NSObject, RecordFirstNotifying, FileSigningNoti
         }
     }
 
+    // MARK: - Documents from another device
+
+    /// Says how many, never which.
+    nonisolated static func documentsArrivedText(_ count: Int) -> (title: String, body: String) {
+        ("\(DocumentArrivals.phrase(count)) na podpis", "Nájdete \(count == 1 ? "ho" : "ich") v Dokumentoch v Chevron7.")
+    }
+
+    func documentNotificationsAllowed() async -> Bool? {
+        switch await center.notificationSettings().authorizationStatus {
+        case .notDetermined: nil
+        case .authorized, .provisional: true
+        default: false
+        }
+    }
+
+    func askForDocumentNotifications() async {
+        _ = try? await center.requestAuthorization(options: [.alert, .sound])
+    }
+
+    func notifyDocumentsArrived(_ count: Int) async {
+        let content = UNMutableNotificationContent()
+        (content.title, content.body) = Self.documentsArrivedText(count)
+        content.sound = .default
+        content.categoryIdentifier = Self.documentsCategory
+        try? await center.add(UNNotificationRequest(identifier: Self.documentsCategory, content: content, trigger: nil))
+    }
+
+    func clearDocumentsArrived() {
+        center.removeDeliveredNotifications(withIdentifiers: [Self.documentsCategory])
+    }
+
     // MARK: - UNUserNotificationCenterDelegate
+
+    /// In front of the person the number at Dokumenty is enough.
+    nonisolated static func presentation(for category: String) -> UNNotificationPresentationOptions {
+        category == documentsCategory ? [] : [.banner, .sound, .list]
+    }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        Self.presentation(for: notification.request.content.categoryIdentifier)
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -118,6 +160,15 @@ final class RecordFirstNotifier: NSObject, RecordFirstNotifying, FileSigningNoti
             let urls = paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
             guard !urls.isEmpty else { return }
             await MainActor.run { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+            return
+        }
+        if response.notification.request.content.categoryIdentifier == Self.documentsCategory {
+            await MainActor.run {
+                AppDelegate.becomeRegularApp()
+                AppDelegate.openMainWindowIfNeeded(bringToFront: true)
+                NSApp.activate()
+                self.openDocuments()
+            }
             return
         }
         guard let raw = info[Self.recordIDKey] as? String, let id = UUID(uuidString: raw) else { return }

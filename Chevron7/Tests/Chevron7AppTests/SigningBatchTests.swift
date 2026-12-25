@@ -1221,6 +1221,8 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertTrue(request.signsExtraFilesAsDataObjects)
         XCTAssertEqual(request.filename, "a.pdf")
         XCTAssertEqual(request.extraFiles.map(\.path), ["a.pdf", "b.pdf"])
+        XCTAssertEqual(store.batchItems.compactMap(\.outputURL).count, 2)
+        XCTAssertEqual(store.batchOutputs, store.batchItems.first?.outputURL.map { [$0] }, "one container is sent once")
     }
 
     func testPerDocumentASiCBatchWritesOneContainerPerDocument() async throws {
@@ -1244,6 +1246,27 @@ final class SigningBatchTests: XCTestCase {
         let outputs = store.batchItems.compactMap(\.outputURL)
         XCTAssertEqual(outputs.map(\.lastPathComponent), ["a_podpisane.asice", "b_podpisane.asice"])
         XCTAssertTrue(outputs.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        XCTAssertEqual(store.batchOutputs, outputs)
+    }
+
+    func testBatchOutputsLeaveOutFailedDocuments() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        await store.addDocuments(at: [makePDF(named: "a.pdf"), makePDF(named: "b.pdf")], selectLast: false)
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        store.includeQualifiedTimestamp = false
+        await provider.setFailingNames(["a.pdf"])
+
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        XCTAssertEqual(store.batchOutputs, [])
+        let run = Task { await store.startBatch() }
+        for _ in 0..<200 where store.batchErrorDecisionRequest == nil { try await Task.sleep(for: .milliseconds(20)) }
+        store.decideBatchFailure(.continueBatch)
+        await run.value
+
+        XCTAssertEqual(store.batchItems.map(\.state), [.failed, .signed])
+        XCTAssertEqual(store.batchOutputs, [try XCTUnwrap(store.batchItems.last?.outputURL)])
     }
 
     func testCombinedASiCBatchUsesTheChosenContainerName() async throws {
@@ -2049,6 +2072,144 @@ final class SigningBatchTests: XCTestCase {
 
         store.selectedTSAURL = "http://tsa.disig.sk/qts"
         XCTAssertNil(store.timestampAuthorityWarning)
+    }
+
+    /// Answers the check of a container when the test says so.
+    @MainActor private final class ContainerRules {
+        private var waiting: [CheckedContinuation<NearbyVerification.Refusal?, Never>] = []
+        func check(_ container: Data) async -> NearbyVerification.Refusal? { await withCheckedContinuation { waiting.append($0) } }
+        func answer(_ refusal: NearbyVerification.Refusal?) async {
+            while waiting.isEmpty { await Task.yield() }
+            waiting.removeFirst().resume(returning: refusal)
+        }
+    }
+
+    func testAContainerGoesToTheIPhoneOnlyWhenTheIPhoneCouldSignIt() async throws {
+        let rules = ContainerRules(), store = makeStore(provider: RecordingSigningProvider(addsSignatureToExistingContainer: true))
+        store.checkContainer = rules.check
+        let source = try makeClientSignedContainer(named: "zmluva.asice")
+        await store.addDocuments(at: [source], selectLast: true)
+        XCTAssertEqual(store.preferredMobileMethod(nearbyAvailable: true), .chevron7, "the button keeps its place and title")
+        XCTAssertFalse(store.canSignNearby, "the check still runs")
+        XCTAssertNil(store.nearbyRefusal)
+        let checking = try XCTUnwrap(store.containerCheck)
+        await rules.answer(nil)
+        await checking.value
+        XCTAssertTrue(store.canSignNearby)
+        XCTAssertFalse(store.canSignRemotely, "a client gets only a PDF")
+        XCTAssertFalse(store.canSignViaMobile)
+
+        store.addAuthorizationClause(from: try makeClause(named: "Doložka.pdf"))
+        XCTAssertFalse(store.canSignNearby)
+        XCTAssertNil(store.preferredMobileMethod(nearbyAvailable: true))
+        XCTAssertEqual(store.nearbyRefusal, "Cez iPhone sa podpísať nedá: doložku a podpis pridáte spolu iba kartou.")
+        store.removeAuthorizationClause()
+        XCTAssertTrue(store.canSignNearby)
+
+        store.settingsStore.settings.mobileSigningEnabled = false
+        XCTAssertFalse(store.canSignNearby)
+        store.settingsStore.settings.mobileSigningEnabled = true
+
+        for (refusal, text) in [
+            (.mismatch, "Cez iPhone sa podpísať nedá: podpis v súbore nesedí s dokumentmi."),
+            (.hidden, "Cez iPhone sa podpísať nedá: obsahuje súbor, ktorý iPhone nevie zobraziť. Súbor podpíšte kartou v čítačke."),
+            (.other, "Cez iPhone sa podpísať nedá: tento súbor iPhone podpísať nevie. Súbor podpíšte kartou v čítačke."),
+            (.unchecked, "Cez iPhone sa teraz podpísať nedá: súbor sa nepodarilo skontrolovať. Otvorte ho znova."),
+        ] as [(NearbyVerification.Refusal, String)] {
+            await store.selectQueueItem(try XCTUnwrap(store.selectedQueueID))
+            let checking = try XCTUnwrap(store.containerCheck)
+            await rules.answer(refusal)
+            await checking.value
+            XCTAssertFalse(store.canSignNearby)
+            XCTAssertNil(store.preferredMobileMethod(nearbyAvailable: true))
+            XCTAssertEqual(store.nearbyRefusal, text)
+            store.settingsStore.settings.mobileSigningEnabled = false
+            XCTAssertNil(store.nearbyRefusal, "nobody asked for the phone")
+            store.settingsStore.settings.mobileSigningEnabled = true
+        }
+    }
+
+    func testALateAnswerAboutAnotherContainerIsIgnored() async throws {
+        let rules = ContainerRules(), store = makeStore(provider: RecordingSigningProvider(addsSignatureToExistingContainer: true))
+        store.checkContainer = rules.check
+        await store.addDocuments(at: [try makeClientSignedContainer(named: "prva.asice")], selectLast: true)
+        let first = try XCTUnwrap(store.containerCheck)
+        await store.addDocuments(at: [try makeClientSignedContainer(named: "druha.asice")], selectLast: true)
+        let second = try XCTUnwrap(store.containerCheck)
+        await rules.answer(nil)
+        await first.value
+        XCTAssertFalse(store.canSignNearby)
+        await rules.answer(.mismatch)
+        await second.value
+        XCTAssertFalse(store.canSignNearby)
+        XCTAssertNotNil(store.nearbyRefusal)
+
+        await store.addDocuments(at: [try makeClientSignedContainer(named: "tretia.asice")], selectLast: true)
+        let third = try XCTUnwrap(store.containerCheck)
+        await store.addDocuments(at: [makePDF(named: "zmluva.pdf")], selectLast: true)
+        await rules.answer(.other)
+        await third.value
+        XCTAssertNil(store.nearbyRefusal)
+        XCTAssertTrue(store.canSignNearby)
+        XCTAssertTrue(store.canSignRemotely)
+    }
+
+    /// A phone that returns fixed bytes, or fails.
+    @MainActor private final class FixedPhone: PhoneSigning {
+        let method = MobileSigningMethod.chevron7, isAvailable = true, advice = "", missedReceipt = false
+        private(set) var started = false, cancelled = false, saved = false, releasedDocument = false
+        private(set) var received: (name: String, bytes: Data)?
+        func sign(name: String, pdf: Data) async throws -> SignedConversionResult {
+            (started, releasedDocument, received) = (true, true, (name, pdf))
+            return SignedConversionResult(pdfData: pdf, asicData: pdf + Data("signed".utf8), signedAt: Date(),
+                                          signatureLabel: "iPhone", isLegallyBinding: true)
+        }
+        func didSave() { saved = true }
+        func cancel() { cancelled = true }
+    }
+
+    func testAContainerFromTheIPhoneIsSavedBesideItsSource() async throws {
+        let provider = RecordingSigningProvider(), store = makeStore(provider: provider) // This card could not extend a container.
+        store.checkContainer = { _ in nil }
+        store.outputFormat = .embeddedPAdES
+        let source = try makeClientSignedContainer(named: "zmluva.sce"), original = try Data(contentsOf: source)
+        await store.addDocuments(at: [source], selectLast: true)
+        await store.containerCheck?.value
+        store.includeVisibleSignature = true
+        store.convertToPDFA = true
+        let phone = FixedPhone()
+        await store.sign(viaMobile: true, mobileMethod: .chevron7, phone: phone)
+
+        XCTAssertNil(store.lastError)
+        XCTAssertEqual(phone.received?.name, "zmluva.sce")
+        XCTAssertEqual(phone.received?.bytes, original)
+        XCTAssertTrue(phone.saved)
+        let output = try XCTUnwrap(store.signedOutputURL)
+        XCTAssertEqual(output.lastPathComponent, "zmluva_podpisane.asice")
+        XCTAssertEqual(output.deletingLastPathComponent().standardizedFileURL, source.deletingLastPathComponent().standardizedFileURL)
+        XCTAssertEqual(try Data(contentsOf: output), original + Data("signed".utf8))
+        XCTAssertEqual(try Data(contentsOf: source), original)
+        let signed = await provider.signCount()
+        XCTAssertEqual(signed, 0)
+
+        // The choice for the next PDF is still the person's own.
+        await store.addDocuments(at: [makePDF(named: "dalsia.pdf")], selectLast: true)
+        XCTAssertEqual(store.outputFormat, .embeddedPAdES)
+    }
+
+    func testARefusedContainerNeverReachesTheIPhone() async throws {
+        let store = makeStore(provider: RecordingSigningProvider(addsSignatureToExistingContainer: true))
+        store.checkContainer = { _ in .hidden }
+        await store.addDocuments(at: [try makeClientSignedContainer(named: "zmluva.asice")], selectLast: true)
+        await store.containerCheck?.value
+        let phone = FixedPhone()
+        await store.sign(viaMobile: true, mobileMethod: .chevron7, phone: phone)
+        XCTAssertFalse(phone.started)
+        XCTAssertNotNil(store.lastError)
+        XCTAssertNil(store.signedOutputURL)
+        // The QR apps still cannot add to a container.
+        await store.sign(viaMobile: true, mobileMethod: .autogramMobile)
+        XCTAssertNil(store.signedOutputURL)
     }
 
     func testNearbyResultFormatPreservesTheNextDocumentPreference() {

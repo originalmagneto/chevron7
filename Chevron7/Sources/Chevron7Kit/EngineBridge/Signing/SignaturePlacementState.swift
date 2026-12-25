@@ -19,6 +19,7 @@ public final class SignaturePlacementState {
     }
 
     public private(set) var assets: [SignatureAsset] = []
+    public private(set) var titles: [UUID: String] = [:]
     public private(set) var selectedAsset: SignatureAsset?
     public private(set) var layout: VisibleSignatureLayout = .detailed
     public var isEnabled = false
@@ -236,6 +237,7 @@ public final class SignaturePlacementState {
     public func refreshAssets() {
         guard let current = try? assetStore.listAssets() else { return }
         assets = current
+        titles = assetStore.titles(for: current)
         if let selectedAsset, !isEnabled, !current.contains(where: { $0.id == selectedAsset.id }) {
             self.selectedAsset = nil
             clearComposition()

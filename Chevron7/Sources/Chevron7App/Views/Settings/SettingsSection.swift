@@ -112,7 +112,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     /// including rows that sit in a sheet the section opens.
     var keywords: String {
         switch self {
-        case .signatures: "obrázok parafa png jpeg jpg moje podpisy vlastnoručný pridať odstránené"
+        case .signatures: "obrázok parafa png jpeg jpg moje podpisy vlastnoručný pridať premenovať názov odstránené"
+            + (PhoneSync.isAvailable ? " iphone ipad synchronizácia" : "")
         case .timestamp: "časovú pečiatku vydáva tsa qts sectigo bosa disig kvalifikovaná"
         case .pdfa: "pdfa zachovať text previesť na obrázky vektorová rasterizovaná sken archív"
         case .documentChoices: "formát pades xades asic asice kontajner certifikát karta vizuálna pečiatka predvolené dávka"

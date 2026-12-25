@@ -38,10 +38,17 @@ final class SigningTimestampPresentationTests: XCTestCase {
         XCTAssertEqual(rows, [Row(label: "Autorita", value: "Pridala aplikácia Autogram v mobile")])
     }
 
-    func testDirectPhoneSignatureNamesTheVerifiedTimestampProvider() {
+    func testDirectPhoneSignatureNamesNoAuthorityBeforeValidation() {
         let rows = SigningTimestampPresentation.authorityRows(
             mobileMethod: .chevron7, settingsAuthorityName: "Unused", settingsAuthorityURL: "https://example.invalid",
             validatedAuthority: nil)
-        XCTAssertEqual(rows, [Row(label: "Autorita", value: "BOSA"), Row(label: "Pridala", value: "Chevron7 na iPhone")])
+        XCTAssertEqual(rows, [Row(label: "Autorita", value: "Pridala aplikácia Chevron7 na iPhone")])
+    }
+
+    func testAContainerFromTheIPhoneIsAlwaysStampedBySectigo() {
+        let rows = SigningTimestampPresentation.authorityRows(
+            mobileMethod: .chevron7, container: true, settingsAuthorityName: "Unused", settingsAuthorityURL: "https://example.invalid",
+            validatedAuthority: nil)
+        XCTAssertEqual(rows, [Row(label: "Autorita", value: "Sectigo"), Row(label: "Pridala", value: "Chevron7 na iPhone")])
     }
 }

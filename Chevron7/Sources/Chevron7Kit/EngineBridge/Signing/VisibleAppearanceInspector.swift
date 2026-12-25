@@ -6,13 +6,27 @@ import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Every place that removes a signature says the same.
+public enum SignatureRemoval {
+    public static let title = "Odstrániť grafický podpis?"
+
+    public static func message(syncsWithPhone: Bool) -> String {
+        syncsWithPhone
+            ? "Obrázok sa odstráni aj z iPhonu a iPadu, kde sa nedá obnoviť. Na tomto Macu ho nájdete medzi odstránenými a môžete ho znova pridať. Podpísané dokumenty sa nezmenia."
+            : "Obrázok sa presunie medzi odstránené, kde ho nájdete vo Finderi. Podpísané dokumenty sa nezmenia."
+    }
+}
+
 /// Panel vizuálneho podpisu s výberom grafickej pečiatky a nastavením strany.
 public struct VisibleAppearanceInspector: View {
     @Bindable var state: SignaturePlacementState
     @State private var artworkError: String?
     @State private var showDeleteConfirmation = false
-    public init(state: SignaturePlacementState) {
+    private let syncsWithPhone: Bool
+
+    public init(state: SignaturePlacementState, syncsWithPhone: Bool) {
         self.state = state
+        self.syncsWithPhone = syncsWithPhone
     }
 
     public var body: some View {
@@ -48,7 +62,8 @@ public struct VisibleAppearanceInspector: View {
                                     artworkThumbnail(for: asset)
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("Grafika podpisu \(asset.id.uuidString)")
+                                .help(state.titles[asset.id] ?? "")
+                                .accessibilityLabel("Grafický podpis: \(state.titles[asset.id] ?? "")")
                                 .accessibilityValue(state.selectedAsset?.id == asset.id ? "Vybraná" : "Nevybraná")
                                 .padding(3)
                                 .background(
@@ -102,7 +117,7 @@ public struct VisibleAppearanceInspector: View {
                             Button(role: .destructive) {
                                 showDeleteConfirmation = true
                             } label: {
-                                Label("Zmazať", systemImage: "trash")
+                                Label("Odstrániť", systemImage: "trash")
                             }
                             .controlSize(.small)
                         }
@@ -145,15 +160,15 @@ public struct VisibleAppearanceInspector: View {
         .onReceive(NotificationCenter.default.publisher(for: SignatureAssetStore.libraryChanged)) { _ in
             state.refreshAssets()
         }
-        .confirmationDialog("Naozaj chcete zmazať túto grafiku?",
+        .confirmationDialog(SignatureRemoval.title,
                            isPresented: $showDeleteConfirmation,
                            titleVisibility: .visible) {
-            Button("Zmazať grafiku", role: .destructive) {
+            Button("Odstrániť", role: .destructive) {
                 deleteSelectedArtwork()
             }
             Button("Zrušiť", role: .cancel) {}
         } message: {
-            Text("Grafiku presunieme do odstránených podpisov. Pri zapnutej synchronizácii sa odstráni aj z pripojenej knižnice.")
+            Text(SignatureRemoval.message(syncsWithPhone: syncsWithPhone))
         }
     }
 
@@ -196,6 +211,8 @@ public struct VisibleAppearanceInspector: View {
                 .scaledToFit()
                 .frame(width: 80, height: 48)
                 .padding(4)
+                // Paper, in both appearances: dark ink would disappear on a dark panel.
+                .background(.white, in: RoundedRectangle(cornerRadius: 6))
         } else {
             Image(systemName: "photo")
                 .frame(width: 80, height: 48)
@@ -209,7 +226,7 @@ public struct VisibleAppearanceInspector: View {
             try state.delete(asset)
             artworkError = nil
         } catch {
-            artworkError = "Zmazanie grafiky sa nepodarilo: \(error.localizedDescription)"
+            artworkError = "Podpis sa nepodarilo odstrániť: \(error.localizedDescription)"
         }
     }
 

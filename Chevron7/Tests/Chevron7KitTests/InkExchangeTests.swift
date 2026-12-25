@@ -39,7 +39,9 @@ final class InkExchangeTests: XCTestCase {
             XCTAssertEqual(try InkExchange.sync([b], deleted: [], in: token), [b, a])
             XCTAssertEqual(try InkExchange.sync([a, b], deleted: [], in: token), [a, b])
             XCTAssertEqual(try Data(contentsOf: record), bytes)
+            XCTAssertEqual((try JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["version"] as? Int, 1)
             XCTAssertThrowsError(try InkExchange.sync([item(id: a.id, coverage: 30)], deleted: [], in: token))
+            XCTAssertEqual(try InkExchange.syncKeepingRecords([item(id: a.id, coverage: 30), b], deleted: [], in: token), [a, b])
             XCTAssertEqual(try Data(contentsOf: record), bytes)
             try FileManager.default.removeItem(at: record)
             XCTAssertEqual(try InkExchange.sync([a], deleted: [], in: token), [a, b])
@@ -115,7 +117,9 @@ final class InkExchangeTests: XCTestCase {
             try FileManager.default.removeItem(at: unrelated)
             let placeholder = folder.appendingPathComponent(".\(a.id.uuidString).c7deleted.icloud")
             try Data().write(to: placeholder)
-            XCTAssertThrowsError(try InkExchange.sync([a], deleted: [], in: token))
+            XCTAssertThrowsError(try InkExchange.sync([a], deleted: [], in: token)) {
+                XCTAssertEqual($0 as? InkExchange.Problem, .downloading)
+            }
             XCTAssertEqual(try Data(contentsOf: url), data)
         }
     }

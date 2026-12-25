@@ -1,0 +1,1 @@
+- **Do súboru .asice pridáte podpis aj cez svoj iPhone.** Otvorte ho na Macu a zvoľte Podpísať na iPhone. Mac uloží podpísanú kópiu vedľa pôvodného súboru, až keď overí, že pribudol iba váš podpis s časovou pečiatkou. Ak iPhone súbor podpísať nevie, dozviete sa to hneď po otvorení a podpíšete ho kartou v čítačke. Na iPhone treba aktuálnu verziu Chevron7.

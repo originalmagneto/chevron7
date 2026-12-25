@@ -94,6 +94,44 @@ final class UIClaritySnapshotTests: XCTestCase {
         }
     }
 
+    /// The number at Dokumenty, the mark on a new row and the sentence shown with the system's question.
+    func testRenderDocumentArrivals() async throws {
+        let output = try requireOutput()
+        for scheme in Scheme.allCases {
+            for width in [CGFloat(220), 320] {
+                let sidebar = List(selection: .constant(RootView.SidebarSection.signing)) {
+                    ForEach(RootView.SidebarSection.allCases) { section in
+                        SidebarSectionRow(section: section, isSelected: section == .signing,
+                                          newDocuments: section == .documents ? 12 : 0).tag(section)
+                    }
+                }.listStyle(.sidebar)
+                await renderYielding(sidebar, named: "arrivals-sidebar-\(Int(width))", scheme: scheme, to: output,
+                                     size: NSSize(width: width, height: 200), settle: .milliseconds(500))
+            }
+            for width in [CGFloat(480), 960] {
+                for asks in [false, true] {
+                    let folder = makeTemporaryDirectory("arrivals-\(Int(width))-\(asks)")
+                    let defaults = MemoryUserDefaults(), centre = UndecidedCentre(asks: asks)
+                    let grant = try PhoneOutputFolder.bookmark(folder)
+                    defaults.set(grant, forKey: DocumentWatcher.folderKey)
+                    try Self.samplePDF.write(to: folder.appendingPathComponent("Splnomocnenie.pdf"))
+                    let watcher = DocumentWatcher(notifier: centre, defaults: defaults, isActive: { true }, isBusy: { false })
+                    await watcher.runOnce()
+                    for name in ["Kúpna zmluva", "Zmluva o diele s veľmi dlhým názvom na kontrolu skrátenia v úzkom okne"] {
+                        try Self.samplePDF.write(to: folder.appendingPathComponent(name + ".pdf"))
+                    }
+                    await watcher.runOnce()
+                    XCTAssertEqual(watcher.inbox.count, 2)
+                    let view = DocumentsView(canOpen: true, watcher: watcher, open: { _ in }).defaultAppStorage(defaults)
+                        .environment(\.scenePhase, .active)
+                    await renderYielding(view, named: "arrivals-list-\(Int(width))\(asks ? "-asking" : "")", scheme: scheme, to: output,
+                                         size: NSSize(width: width, height: 360), settle: .milliseconds(700))
+                    XCTAssertEqual(watcher.inbox.count, 0)
+                }
+            }
+        }
+    }
+
     func testRenderSigningInspector() async throws {
         let output = try requireOutput()
         let settings = makeSettingsStore()
@@ -705,4 +743,14 @@ private final class ClaritySnapshotProvider: QualifiedSigningProviding, @uncheck
     func sign(_ request: SigningRequest) async throws -> SignedConversionResult {
         try await DemoSigningProvider().sign(request)
     }
+}
+
+/// Stands in for the notification centre while the person has not answered yet.
+@MainActor private final class UndecidedCentre: DocumentArrivalNotifying {
+    let asks: Bool
+    init(asks: Bool) { self.asks = asks }
+    func documentNotificationsAllowed() async -> Bool? { asks ? nil : true }
+    func askForDocumentNotifications() async { try? await Task.sleep(for: .seconds(3)) }
+    func notifyDocumentsArrived(_ count: Int) async {}
+    func clearDocumentsArrived() {}
 }

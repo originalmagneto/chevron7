@@ -3,6 +3,7 @@
 
 import AppKit
 import PDFKit
+import SwiftUI
 import XCTest
 import Chevron7Kit
 @testable import Chevron7App
@@ -66,6 +67,24 @@ final class ZakoContinuityCameraTests: XCTestCase {
 
         XCTAssertTrue(button.readSelection(from: board))
         XCTAssertEqual(received, pdf)
+    }
+
+    /// The button must match the SwiftUI buttons beside it.
+    func testTheButtonTakesItsSizeAndTheEnabledStateFromSwiftUI() throws {
+        for (size, disabled) in [(ControlSize.large, true), (.regular, false)] {
+            let host = NSHostingView(rootView: HStack {
+                ContinuityCameraButton(title: "Naskenovať iPhonom…") { _ in }.controlSize(size).disabled(disabled)
+            })
+            host.frame = NSRect(x: 0, y: 0, width: 300, height: 60)
+            host.layoutSubtreeIfNeeded()
+            let button = try XCTUnwrap(scanButton(in: host))
+            XCTAssertEqual(button.isEnabled, !disabled)
+            XCTAssertEqual(button.controlSize, size == .large ? .large : .regular)
+        }
+    }
+
+    private func scanButton(in view: NSView) -> ContinuityCameraNSButton? {
+        view as? ContinuityCameraNSButton ?? view.subviews.lazy.compactMap { self.scanButton(in: $0) }.first
     }
 
     func testAScanOpensForConversion() async throws {

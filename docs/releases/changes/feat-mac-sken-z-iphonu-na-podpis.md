@@ -1,0 +1,1 @@
+- **Papier naskenujete iPhonom aj na podpis.** V Podpisovaní a v Dokumentoch pribudlo tlačidlo **Naskenovať iPhonom…**, ktoré spustí skenovanie na iPhone alebo iPade s tým istým Apple účtom. V Podpisovaní najprv vyberiete, kam sa sken uloží, a potom ho podpíšete ako každé iné PDF. V Dokumentoch sa sken pridá rovno do spoločného priečinka. Sken sa nezahodí, kým to nepotvrdíte.

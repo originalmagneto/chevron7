@@ -12,7 +12,7 @@ the work of the Independent JPEG Group.
 
 The input must be an unencrypted, static PDF of at most 32 MiB and 1,000
 pages. qpdf reads the source in memory with recovery disabled. The bridge
-declines active actions (including external URI links), XFA, attachments,
+declines active actions, links to anything but the web or an e-mail address, XFA, attachments,
 optional-content structures and files requiring repair. It inspects decoded
 PDF dictionaries even inside object streams. Apple and qpdf must agree on
 the page count. The bridge does not sanitize PDF content or verify PDF/A

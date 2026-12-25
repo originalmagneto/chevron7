@@ -96,19 +96,54 @@ public struct SignatureAssetStore {
         guard fileManager.fileExists(atPath: assetsDirectory.path) else { return [] }
         return try fileManager.contentsOfDirectory(
             at: assetsDirectory,
-            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .creationDateKey],
             options: [.skipsHiddenFiles]
         )
-        .compactMap { url in
-            guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+        .compactMap { url -> (created: Date, asset: SignatureAsset)? in
+            guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .creationDateKey]),
                   info.isRegularFile == true, info.isSymbolicLink != true,
                   url.pathExtension.lowercased() == "png",
                   let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else {
                 return nil
             }
-            return SignatureAsset(id: id, kind: .png, managedFilename: url.lastPathComponent)
+            return (info.creationDate ?? .distantPast,
+                    SignatureAsset(id: id, kind: .png, managedFilename: url.lastPathComponent))
         }
-        .sorted { $0.managedFilename < $1.managedFilename }
+        // A new one goes last, so the numbers of the others stay.
+        .sorted { ($0.created, $0.asset.managedFilename) < ($1.created, $1.asset.managedFilename) }
+        .map(\.asset)
+    }
+
+    /// Names stay on this Mac: the exchange with the phone carries only artwork.
+    private var namesURL: URL { assetsDirectory.appending(path: "Names.plist") }
+
+    private func names() throws -> [String: String] {
+        do { return try PropertyListDecoder().decode([String: String].self, from: Data(contentsOf: namesURL)) }
+        catch CocoaError.fileReadNoSuchFile { return [:] }
+    }
+
+    /// The person's name of each signature, or its number in the library.
+    public func titles(for assets: [SignatureAsset]) -> [UUID: String] {
+        let names = (try? names()) ?? [:]
+        return Dictionary(assets.enumerated().map { ($1.id, names[$1.id.uuidString] ?? Self.numbered($0)) },
+                          uniquingKeysWith: { first, _ in first })
+    }
+
+    private static func numbered(_ index: Int) -> String { "Podpis \(index + 1)" }
+
+    /// An empty name, or the number it already has, leaves the signature with its number.
+    public func rename(_ asset: SignatureAsset, to name: String) throws {
+        let assets = try listAssets()
+        guard let index = assets.firstIndex(where: { $0.id == asset.id }) else {
+            throw SignatureAssetStoreError.invalidManagedArtwork
+        }
+        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        let present = Set(assets.map(\.id.uuidString))
+        var names = try names().filter { present.contains($0.key) }
+        names[asset.id.uuidString] = name.isEmpty || name == Self.numbered(index) ? nil : name
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        try encoder.encode(names).write(to: namesURL, options: .atomic)
     }
 
     public func delete(_ asset: SignatureAsset) throws {

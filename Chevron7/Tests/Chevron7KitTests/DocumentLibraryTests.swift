@@ -158,6 +158,78 @@ final class DocumentLibraryTests: XCTestCase {
         XCTAssertTrue(shelf.unavailable)
     }
 
+    /// A folder of its own, as the apps use for a file they send.
+    private func outbox() throws -> URL {
+        let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    func testCopyLeavesTheDocumentAsItIsAndHasNoSizeLimit() throws {
+        let outbox = try outbox(), sent = outbox.appendingPathComponent("Žiadosť 2026-12-25 14.05.pdf")
+        try DocumentLibrary.add(signed, filename: "Žiadosť.pdf", to: grant)
+        try DocumentLibrary.copy("Žiadosť.pdf", to: sent, from: grant)
+        XCTAssertEqual(try Data(contentsOf: sent), signed)
+        XCTAssertEqual(try DocumentLibrary.read("Žiadosť.pdf", from: grant), signed)
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: root.path).count, 1)
+
+        let large = plain + Data(count: DocumentLibrary.maxBytes + 1 - plain.count), copy = outbox.appendingPathComponent("large.pdf")
+        try large.write(to: root.appendingPathComponent("large.pdf"))
+        XCTAssertThrowsError(try DocumentLibrary.read("large.pdf", from: grant)) {
+            guard case DocumentLibrary.Failure.size = $0 else { return XCTFail("\($0)") }
+        }
+        try DocumentLibrary.copy("large.pdf", to: copy, from: grant)
+        XCTAssertTrue(try Data(contentsOf: copy) == large)
+    }
+
+    func testCopyRefusesWhatIsNoDocumentOfTheFolderAndLeavesNothing() throws {
+        let outbox = try outbox(), target = outbox.appendingPathComponent("x.pdf")
+        let outside = outbox.appendingPathComponent("outside.pdf")
+        try plain.write(to: outside)
+        try DocumentLibrary.add(signed, filename: "a.pdf", to: grant)
+        try manager.createSymbolicLink(at: root.appendingPathComponent("link.pdf"), withDestinationURL: outside)
+        try manager.createDirectory(at: root.appendingPathComponent("folder.pdf"), withIntermediateDirectories: false)
+        for name in ["link.pdf", "folder.pdf", "missing.pdf", "../\(outbox.lastPathComponent)/outside.pdf"] {
+            XCTAssertThrowsError(try DocumentLibrary.copy(name, to: target, from: grant), name)
+        }
+        XCTAssertThrowsError(try DocumentLibrary.copy("a.pdf", to: outbox.appendingPathComponent("none/x.pdf"), from: grant))
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: outbox.path), ["outside.pdf"])
+        XCTAssertThrowsError(try DocumentLibrary.copy("a.pdf", to: outside, from: grant))
+        XCTAssertEqual(try Data(contentsOf: outside), plain, "replaced or removed a file that was there")
+    }
+
+    @MainActor func testShelfSaysWhetherAddingAndCopyingSucceeded() async throws {
+        let shelf = DocumentShelf(), outbox = try outbox()
+        let pdf = outbox.appendingPathComponent("Zmluva.pdf"), other = outbox.appendingPathComponent("source.bin")
+        try plain.write(to: pdf)
+        try Data("not a document".utf8).write(to: other)
+        var added = await shelf.add([pdf])
+        XCTAssertFalse(added, "no folder is connected")
+        let following = Task { await shelf.follow(grant) }
+        defer { following.cancel() }
+        for _ in 0..<100 where shelf.items == nil { try await Task.sleep(for: .milliseconds(20)) }
+        added = await shelf.add([other])
+        XCTAssertFalse(added)
+        added = await shelf.add([pdf])
+        XCTAssertTrue(added)
+        XCTAssertNil(shelf.problem)
+
+        let item = try XCTUnwrap(shelf.items?.first), sent = outbox.appendingPathComponent("sent.pdf")
+        var copied = await shelf.copy(item, to: sent)
+        XCTAssertTrue(copied)
+        XCTAssertNil(shelf.problem)
+        XCTAssertEqual(try Data(contentsOf: sent), plain)
+        copied = await shelf.copy(item, to: outbox.appendingPathComponent("none/x.pdf"))
+        XCTAssertFalse(copied)
+        XCTAssertEqual(shelf.problem, "Dokument sa nepodarilo pripraviť na poslanie.")
+        try manager.removeItem(at: item.url)
+        copied = await shelf.copy(item, to: outbox.appendingPathComponent("gone.pdf"))
+        XCTAssertFalse(copied)
+        XCTAssertEqual(shelf.problem, DocumentLibrary.Failure.missing.errorDescription)
+        XCTAssertFalse(manager.fileExists(atPath: outbox.appendingPathComponent("gone.pdf").path))
+    }
+
     func testFindsThePhoneFolderOnlyWhenItExists() throws {
         XCTAssertNil(PhoneOutputFolder.phoneDocuments(home: root))
         let folder = root.appendingPathComponent("Library/Mobile Documents/iCloud~sk~humanintheloop~chevron7/Documents")

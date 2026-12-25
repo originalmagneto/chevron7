@@ -27,6 +27,9 @@ public enum InkExchange {
         let item: Item
     }
 
+    /// What the person can act on. Everything else is a general failure.
+    public enum Problem: Error { case shared, downloading, unreachable }
+
     private struct PendingDownloads: Error { let files: [URL] }
     private enum Failure: Error { case unsafe, unavailable, invalid, conflict, limit }
     private static let folderName = PhoneOutputFolder.inkDirectory
@@ -34,7 +37,25 @@ public enum InkExchange {
     private static let maxRecords = 128
     private static let maxMarkers = 4096
 
+    /// One UUID is one signature, but the Mac and the phone encode the same mask differently. When the folder
+    /// already holds other bytes for it, those stay and are returned: released builds accept nothing else.
+    public static func syncKeepingRecords(_ items: [Item], deleted: Set<UUID>, in bookmark: Data) throws -> [Item] {
+        do { return try sync(items, deleted: deleted, in: bookmark) }
+        catch Failure.conflict {
+            let stored = Dictionary(uniqueKeysWithValues: try sync([], deleted: deleted, in: bookmark).map { ($0.id, $0) })
+            return try sync(items.map { stored[$0.id] ?? $0 }, deleted: deleted, in: bookmark)
+        }
+    }
+
     public static func sync(_ items: [Item], deleted: Set<UUID>, in bookmark: Data) throws -> [Item] {
+        do { return try exchange(items, deleted: deleted, in: bookmark) }
+        catch let error as CocoaError where [.fileReadNoPermission, .fileWriteNoPermission, .fileReadNoSuchFile,
+                                             .fileNoSuchFile].contains(error.code) {
+            throw Problem.unreachable
+        }
+    }
+
+    private static func exchange(_ items: [Item], deleted: Set<UUID>, in bookmark: Data) throws -> [Item] {
         let root = try PhoneOutputFolder.inkRoot(bookmark)
         let scoped = root.startAccessingSecurityScopedResource()
         defer { if scoped { root.stopAccessingSecurityScopedResource() } }
@@ -69,7 +90,7 @@ public enum InkExchange {
                 guard let info = try? check(url, directory: false), info.isUbiquitousItem == true else { continue }
                 try? FileManager.default.startDownloadingUbiquitousItem(at: url)
             }
-            throw Failure.unavailable
+            throw Problem.downloading
         }
     }
 
@@ -79,7 +100,8 @@ public enum InkExchange {
             .isAliasFileKey, .isUbiquitousItemKey, .ubiquitousItemIsSharedKey,
             .ubiquitousItemHasUnresolvedConflictsKey, .ubiquitousItemDownloadingStatusKey])
         guard (directory ? info.isDirectory : info.isRegularFile) == true, info.isSymbolicLink != true,
-              info.isAliasFile != true, info.ubiquitousItemIsShared != true else { throw Failure.unsafe }
+              info.isAliasFile != true else { throw Failure.unsafe }
+        guard info.ubiquitousItemIsShared != true else { throw Problem.shared }
         guard info.ubiquitousItemHasUnresolvedConflicts != true else { throw Failure.conflict }
         return info
     }

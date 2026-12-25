@@ -66,6 +66,11 @@ public enum PhoneOutputFolder {
         return isAutomatic(token) || isContainer(documents) ? documents.deletingLastPathComponent() : documents
     }
 
+    /// The artwork lies beside the granted folder, not in it. Access to the documents does not prove access to it.
+    public static func keepsInkBeside(_ folder: URL) -> Bool {
+        isContainer(folder) || connection.withLock { $0?.1 == folder }
+    }
+
     /// The Mac reaches the same container through the folder the person picked.
     private static func isContainer(_ documents: URL) -> Bool {
         #if os(macOS)
@@ -185,6 +190,12 @@ public enum PhoneOutputFolder {
         let folder = try rawFolder(data)
         try checkSelection(folder)
         return folder
+    }
+
+    /// Whether a file lies directly in the granted folder. False when the folder cannot be reached.
+    public static func holds(_ file: URL, in grant: Data) -> Bool {
+        guard let folder = try? resolve(grant) else { return false }
+        return folder.resolvingSymlinksInPath().path == file.deletingLastPathComponent().resolvingSymlinksInPath().path
     }
 
     static func stem(_ filename: String) -> String {

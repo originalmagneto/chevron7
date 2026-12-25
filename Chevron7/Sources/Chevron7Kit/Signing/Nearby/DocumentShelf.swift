@@ -13,7 +13,16 @@ import Observation
     public var search = ""
     private var grant: Data?
 
-    public init() {}
+    /// Which of the files that are only in iCloud a listing may bring to this device.
+    public enum Downloads: Sendable { case newest, unseen, none }
+    @ObservationIgnored private let inbox: DocumentInbox?
+    @ObservationIgnored private let downloads: Downloads
+    @ObservationIgnored private let isVisit: @MainActor () -> Bool
+
+    /// `isVisit` tells whether the person has this list in front of them. Then nothing in it stays new.
+    public init(inbox: DocumentInbox? = nil, downloads: Downloads = .newest, isVisit: @escaping @MainActor () -> Bool = { false }) {
+        (self.inbox, self.downloads, self.isVisit) = (inbox, downloads, isVisit)
+    }
 
     public var found: [DocumentLibrary.Item] {
         let words = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -21,14 +30,17 @@ import Observation
         return items.filter { $0.title.localizedStandardContains(words) }
     }
 
+    public func connect(_ grant: Data?) {
+        guard grant != self.grant else { return }
+        self.grant = grant
+        items = nil
+        unavailable = false
+        problem = nil
+    }
+
     /// Keeps the list current while its screen is visible. Cancel the task to stop.
     public func follow(_ grant: Data?) async {
-        if grant != self.grant {
-            self.grant = grant
-            items = nil
-            unavailable = false
-            problem = nil
-        }
+        connect(grant)
         guard grant != nil else { return }
         while !Task.isCancelled {
             await refresh()
@@ -40,8 +52,18 @@ import Observation
         guard let grant else { return }
         do {
             try await PhoneOutputFolder.prepare(grant)
-            let listed = try await Task.detached(priority: .userInitiated) { try DocumentLibrary.list(grant) }.value
+            let downloads = downloads, arrivals = inbox?.arrivals
+            let listed = try await Task.detached(priority: .userInitiated) {
+                try DocumentLibrary.list(grant) { item in
+                    switch downloads {
+                    case .newest: true
+                    case .unseen: arrivals?.isUnseen(item, in: grant) == true
+                    case .none: false
+                    }
+                }
+            }.value
             guard grant == self.grant else { return }
+            inbox?.take(listed, from: grant, visiting: isVisit())
             if items != listed { items = listed }
             unavailable = false
         } catch {
@@ -51,7 +73,9 @@ import Observation
         }
     }
 
-    public func add(_ files: [URL]) async {
+    /// False when any of the files was not added.
+    @discardableResult
+    public func add(_ files: [URL]) async -> Bool {
         await change("Niektorý dokument sa nepodarilo pridať.") { grant in
             var failure: Error?
             for file in files {
@@ -59,6 +83,11 @@ import Observation
             }
             if let failure { throw failure }
         }
+    }
+
+    /// Makes a copy to send. False also when another change is still running.
+    public func copy(_ item: DocumentLibrary.Item, to file: URL) async -> Bool {
+        await change("Dokument sa nepodarilo pripraviť na poslanie.") { try DocumentLibrary.copy(item.name, to: file, from: $0) }
     }
 
     public func rename(_ item: DocumentLibrary.Item, to title: String) async {
@@ -76,13 +105,19 @@ import Observation
         if problem == nil { problem = "Dokument sa sťahuje z iCloudu. O chvíľu ho otvorte znova." }
     }
 
-    private func change(_ fallback: String, _ work: @escaping @Sendable (Data) throws -> Void) async {
-        guard let grant, !working else { return }
+    @discardableResult
+    private func change(_ fallback: String, _ work: @escaping @Sendable (Data) throws -> Void) async -> Bool {
+        guard let grant, !working else { return false }
         working = true
         problem = nil
         defer { working = false }
+        var succeeded = true
         do { try await Task.detached(priority: .userInitiated) { try work(grant) }.value }
-        catch { problem = (error as? DocumentLibrary.Failure)?.errorDescription ?? fallback }
+        catch {
+            succeeded = false
+            problem = (error as? DocumentLibrary.Failure)?.errorDescription ?? fallback
+        }
         await refresh()
+        return succeeded
     }
 }

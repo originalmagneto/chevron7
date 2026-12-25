@@ -188,6 +188,17 @@ final class ZakoSessionStore {
     /// The row state `lastError` describes (the last send, verify or signing outcome).
     var submissionStatus: EvidenceRecord.Status?
     var outputDirectory: URL?
+    /// The file the client got (the ASiC-E, the one PDF, or the PDF/A on the phone route; rows from
+    /// before the single output name only the PDF/A), never the evidence record. Nil before the delivery.
+    var deliveredFile: URL? {
+        guard let outputDirectory else { return nil }
+        let record = evidenceStore.record(id: currentRecordID)
+        return outputDirectory.appendingPathComponent(
+            record?.deliveredFileName ?? record?.pdfFileName
+                ?? ConversionOutputNaming.pdfFileName(
+                    originalDocumentName: attestation.originalDocumentName,
+                    requestedDocumentName: attestation.newDocumentName))
+    }
     var lastError: String?
     let mobileSigning: MobileSigningCoordinator
     private(set) var isAuthorizingViaMobile = false
@@ -1996,6 +2007,7 @@ final class ZakoSessionStore {
                 }
                 pdfFileName = docFileName
             }
+            DocumentLibrary.noteOwn(deliveredTarget)
             outputDirectory = directory
 
             var record = EvidenceRecord(

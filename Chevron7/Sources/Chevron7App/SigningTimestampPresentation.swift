@@ -20,7 +20,9 @@ enum SigningTimestampPresentation {
     ///   - mobileMethod: how the phone signed, nil for a card signature.
     ///   - validatedAuthority: the timestamp authority from full validation, nil
     ///     while only the structural tree is known.
+    ///   - container: a container from the iPhone, which stamps it only with Sectigo.
     static func authorityRows(mobileMethod: MobileSigningMethod?,
+                              container: Bool = false,
                               settingsAuthorityName: String,
                               settingsAuthorityURL: String,
                               validatedAuthority: String?) -> [Row] {
@@ -28,13 +30,11 @@ enum SigningTimestampPresentation {
             return [Row(label: "Autorita", value: settingsAuthorityName),
                     Row(label: "Adresa", value: settingsAuthorityURL)]
         }
-        if let validatedAuthority = validatedAuthority?.trimmingCharacters(in: .whitespacesAndNewlines),
+        let known = container && mobileMethod == .chevron7 ? "Sectigo" : nil
+        if let validatedAuthority = (validatedAuthority ?? known)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !validatedAuthority.isEmpty {
             return [Row(label: "Autorita", value: validatedAuthority),
                     Row(label: "Pridala", value: appName(mobileMethod))]
-        }
-        if mobileMethod.usesChevron7 {
-            return [Row(label: "Autorita", value: "BOSA"), Row(label: "Pridala", value: appName(mobileMethod))]
         }
         return [Row(label: "Autorita", value: "Pridala aplikácia \(appName(mobileMethod))")]
     }

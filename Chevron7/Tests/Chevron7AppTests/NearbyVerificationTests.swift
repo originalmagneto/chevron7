@@ -40,7 +40,7 @@ final class NearbyVerificationTests: XCTestCase {
             if [ "$#" = 1 ] && [ "$1" = "--preflight" ]; then
                 [ "$bytes" = "0000000300abff" ]
             else
-                [ "$#" = 0 ] && [ "$bytes" = "0000000300abff00abffad" ]
+                [ "$#" = 0 ] && [ "$bytes" = "0000000300abff0000000000abffad" ]
             fi
             """)
         try await NearbyVerification.check(original: source, executable: url)
@@ -63,7 +63,7 @@ final class NearbyVerificationTests: XCTestCase {
     func testRemoteReturnSendsTheAccessCertificateAndNamesAnotherSigner() async throws {
         let url = try helper("""
             bytes=$(/usr/bin/od -An -v -tx1 | /usr/bin/tr -d '[:space:]')
-            [ "$#" = 1 ] && [ "$1" = "--remote" ] && [ "$bytes" = "0000000300abff00000002c1c200abffad" ]
+            [ "$#" = 1 ] && [ "$1" = "--remote" ] && [ "$bytes" = "0000000300abff00000002c1c20000000000abffad" ]
             """)
         let access = Data([0xc1, 0xc2])
         try await NearbyVerification.check(original: source, signed: result, access: access, executable: url)
@@ -74,6 +74,10 @@ final class NearbyVerificationTests: XCTestCase {
                 XCTFail("Accepted a refused signature")
             } catch { XCTAssertEqual(error as? NearbyVerification.Failure, expected) }
         }
+        try await NearbyVerification.check(original: source, signed: result, access: access, list: Data([0xe1]), executable: helper("""
+            bytes=$(/usr/bin/od -An -v -tx1 | /usr/bin/tr -d '[:space:]')
+            [ "$1" = "--remote" ] && [ "$bytes" = "0000000300abff00000002c1c200000001e100abffad" ]
+            """))
         // Only the remote mode knows another person. Elsewhere 3 is an ordinary failure.
         await requireFailure(.rejected, signed: result, helper: try helper("/bin/cat > /dev/null\nexit 3"))
     }
@@ -96,6 +100,145 @@ final class NearbyVerificationTests: XCTestCase {
                 XCTFail("A refused proof or an unreadable certificate gave a name")
             } catch { XCTAssertEqual(error as? NearbyVerification.Failure, .rejected) }
         }
+    }
+
+    /// Counts the downloads and answers them in order. The network is never used.
+    private actor Lists {
+        private(set) var asked = 0
+        private var answers: [Data?]
+        init(_ answers: [Data?]) { self.answers = answers }
+        func next() throws -> Data {
+            asked += 1
+            guard let list = answers.removeFirst() else { throw URLError(.notConnectedToInternet) }
+            return list
+        }
+    }
+
+    /// Accepts the list 0xe2, refuses 0xe1.
+    private func stampHelper(_ refusal: Int = 4) throws -> URL {
+        try helper("""
+            bytes=$(/usr/bin/od -An -v -tx1 | /usr/bin/tr -d '[:space:]')
+            case "$1:$bytes" in
+                --preflight:*|--time-evidence:e2|:0000000300abff00000001e200abffad) exit 0 ;;
+                *) exit \(refusal) ;;
+            esac
+            """)
+    }
+
+    func testAStampThatCannotBeCheckedGetsOneFreshList() async throws {
+        let good = Data([0xe2]), old = Data([0xe1])
+        for (first, answers, asked, passes) in [
+            (good, [], 0, true), (old, [good], 1, true), (nil, [good], 1, true), (old, [old], 1, false), (old, [nil], 1, false),
+        ] as [(Data?, [Data?], Int, Bool)] {
+            let lists = Lists(answers), url = try stampHelper()
+            do {
+                try await NearbyVerification.checkReturn(original: source, signed: result, list: first, executable: url,
+                                                         load: { try await lists.next() })
+                XCTAssertTrue(passes)
+            } catch {
+                XCTAssertFalse(passes)
+                XCTAssertEqual(error as? NearbyVerification.Failure, .evidence)
+            }
+            let count = await lists.asked
+            XCTAssertEqual(count, asked)
+        }
+        // Nothing but exit 4 is worth another try, and the check before signing does not know it.
+        let lists = Lists([]), url = try stampHelper(1)
+        do {
+            try await NearbyVerification.checkReturn(original: source, signed: result, list: old, executable: url,
+                                                     load: { try await lists.next() })
+            XCTFail("Accepted a refused document")
+        } catch { XCTAssertEqual(error as? NearbyVerification.Failure, .rejected) }
+        await requireFailure(.unsupported, helper: try helper("/bin/cat > /dev/null\nexit 4"))
+    }
+
+    func testTheMacSaysWhetherItCanCheckSectigoBeforeTheDocumentLeaves() async throws {
+        for (answer, reads) in [(Data([0xe2]), true), (Data([0xe1]), false), (nil, false)] as [(Data?, Bool)] {
+            let lists = Lists([answer]), session = NearbySession(vault: MemoryPairStore())
+            let flow = NearbySigningCoordinator(session: session, executable: try stampHelper(), load: { try await lists.next() })
+            let list = try await flow.prepare(source)
+            XCTAssertEqual(list, reads ? answer : nil)
+            XCTAssertEqual(session.readsSectigo, reads)
+            XCTAssertEqual(session.phase, .idle)
+        }
+    }
+
+    func testAContainerIsCheckedByItsOwnRules() async throws {
+        let url = try helper("""
+            bytes=$(/usr/bin/od -An -v -tx1 | /usr/bin/tr -d '[:space:]')
+            [ "$#" = 1 ] || exit 1
+            case "$1:$bytes" in
+                --container-check:00abff|--container:0000000300abff00000001e200abffad) exit 0 ;;
+                *) exit 1 ;;
+            esac
+            """)
+        let allowed = await NearbyVerification.refusal(of: source, executable: url)
+        XCTAssertNil(allowed)
+        try await NearbyVerification.check(original: source, signed: result, list: Data([0xe2]), container: true, executable: url)
+        // Every status without a name of its own refuses too, but says nothing about the file.
+        for (status, expected) in [(10, .other), (11, .mismatch), (12, .hidden), (1, .unchecked), (3, .unchecked), (4, .unchecked), (13, .unchecked)]
+            as [(Int, NearbyVerification.Refusal)] {
+            let refusing = try helper("/bin/cat > /dev/null\nexit \(status)")
+            let refusal = await NearbyVerification.refusal(of: source, executable: refusing)
+            XCTAssertEqual(refusal, expected)
+            do {
+                try await NearbyVerification.check(original: source, signed: result, container: true, executable: refusing)
+                XCTFail("Accepted status \(status)")
+            } catch { XCTAssertEqual(error as? NearbyVerification.Failure, status == 4 ? .evidence : .rejected) }
+        }
+        let missing = await NearbyVerification.refusal(of: source, executable: url.appendingPathComponent("missing"))
+        XCTAssertEqual(missing, .unchecked)
+        let crashed = await NearbyVerification.refusal(of: source, executable: try helper("kill -KILL $$"))
+        XCTAssertEqual(crashed, .unchecked)
+        let large = await NearbyVerification.refusal(of: Data(count: NearbyVerification.maximumSourceBytes + 1), executable: url)
+        XCTAssertEqual(large, .other)
+    }
+
+    /// The iPhone stamps a container only with Sectigo, so a Mac that cannot check that stamp keeps the document.
+    func testAContainerLeavesOnlyWithTheListOfItsStampAuthority() async throws {
+        for (exit, answer, message) in [
+            (0, Data([0xe2]), nil),
+            (0, Data([0xe1]), "Údaje na kontrolu časovej pečiatky sa nepodarilo načítať. Dokument nebol odoslaný. Skontrolujte internet."),
+            (0, nil, "Údaje na kontrolu časovej pečiatky sa nepodarilo načítať. Dokument nebol odoslaný. Skontrolujte internet."),
+            (11, Data([0xe2]), NearbyVerification.Refusal.mismatch.text),
+        ] as [(Int, Data?, String?)] {
+            let url = try helper("""
+                bytes=$(/usr/bin/od -An -v -tx1 | /usr/bin/tr -d '[:space:]')
+                case "$1:$bytes" in --container-check:*) exit \(exit) ;; --time-evidence:e2) exit 0 ;; *) exit 1 ;; esac
+                """)
+            let lists = Lists([answer]), session = NearbySession(vault: MemoryPairStore())
+            let flow = NearbySigningCoordinator(session: session, executable: url, load: { try await lists.next() })
+            do {
+                let list = try await flow.prepare(source, container: true)
+                XCTAssertEqual(list, answer)
+                XCTAssertNil(message)
+            } catch { XCTAssertEqual(error.localizedDescription, message) }
+            XCTAssertFalse(session.releasedDocument)
+            XCTAssertEqual(session.phase, .idle)
+        }
+    }
+
+    func testCancellingDoesNotWaitForTheList() async throws {
+        let session = NearbySession(vault: MemoryPairStore()), asked = expectation(description: "asked")
+        let flow = NearbySigningCoordinator(session: session, executable: try stampHelper(), load: {
+            asked.fulfill()
+            try await Task.sleep(for: .seconds(60))
+            return Data()
+        })
+        let signing = Task { try await flow.sign(name: "Zmluva.pdf", pdf: source) }
+        await fulfillment(of: [asked], timeout: 5)
+        let start = ContinuousClock.now
+        flow.cancel()
+        let ended = await signing.result
+        XCTAssertThrowsError(try ended.get()) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
+        XCTAssertFalse(session.releasedDocument)
+    }
+
+    private struct MemoryPairStore: NearbyPairStore {
+        func load() throws -> Data? { nil }
+        func remember(_ key: Data) throws {}
+        func forget() throws {}
     }
 
     func testMissingHelperRejectionAndSignalFailClosed() async throws {

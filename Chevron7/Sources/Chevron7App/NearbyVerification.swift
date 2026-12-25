@@ -6,25 +6,42 @@ import Darwin
 import Foundation
 import Security
 
-/// One private, short-lived verifier process per check. Only stdin carries PDF bytes.
+/// One private, short-lived verifier process per check. Only stdin carries document bytes.
 enum NearbyVerification {
     enum Failure: LocalizedError {
-        case unavailable, unsupported, rejected, otherPerson, timeout
+        case unavailable, unsupported, rejected, otherPerson, evidence, timeout
 
         var errorDescription: String? {
             switch self {
-            case .unavailable: "Overenie PDF pre podpis cez iPhone nie je v tejto verzii dostupné."
+            case .unavailable: "Overenie dokumentu pre podpis cez iPhone nie je v tejto verzii dostupné."
             case .unsupported: "Toto PDF sa nedá bezpečne pripraviť na podpis cez iPhone. Použite kartu alebo inú mobilnú aplikáciu."
-            case .rejected: "Nepodarilo sa overiť zhodu PDF, podpis alebo časovú pečiatku. Podpis neopakujte."
+            case .rejected: "Nepodarilo sa overiť zhodu dokumentu, podpis alebo časovú pečiatku. Podpis neopakujte."
             case .otherPerson: "PDF podpísal niekto iný než držiteľ overeného preukazu. Súbor sme neuložili."
-            case .timeout: "Overenie PDF nebolo dokončené včas. Ak už bol dokument podpísaný, podpis neopakujte."
+            case .evidence: "Časovú pečiatku sa nepodarilo skontrolovať, súbor sme neuložili. Podpísaný súbor je v iPhone, uložte ho tam. Podpis neopakujte."
+            case .timeout: "Overenie dokumentu nebolo dokončené včas. Ak už bol dokument podpísaný, podpis neopakujte."
+            }
+        }
+    }
+
+    /// Why the iPhone would refuse a container. The raw values are the exit statuses of the verifier.
+    enum Refusal: Int32, Error {
+        case other = 10, mismatch, hidden
+        /// Not an answer of the verifier: it did not finish.
+        case unchecked = -1
+
+        var text: String {
+            switch self {
+            case .other: "Cez iPhone sa podpísať nedá: tento súbor iPhone podpísať nevie. Súbor podpíšte kartou v čítačke."
+            case .mismatch: "Cez iPhone sa podpísať nedá: podpis v súbore nesedí s dokumentmi."
+            case .unchecked: "Cez iPhone sa teraz podpísať nedá: súbor sa nepodarilo skontrolovať. Otvorte ho znova."
+            case .hidden: "Cez iPhone sa podpísať nedá: obsahuje súbor, ktorý iPhone nevie zobraziť. Súbor podpíšte kartou v čítačke."
             }
         }
     }
 
     static let maximumSourceBytes = 32 * 1024 * 1024
 
-    private static var bundledHelper: URL { helper(in: Bundle.main.bundleURL) }
+    static var bundledHelper: URL { helper(in: Bundle.main.bundleURL) }
 
     static func helper(in app: URL) -> URL {
         app.appendingPathComponent("Contents/Helpers/chevron7-nearby-verifier")
@@ -39,22 +56,28 @@ enum NearbyVerification {
         return FileManager.default.isExecutableFile(atPath: url.path)
     }
 
-    static func check(original: Data, signed: Data? = nil) async throws {
-        try await check(original: original, signed: signed, executable: bundledHelper)
+    /// The iPhone's own rules for .asice and .sce, offline. Nil when it can sign the container.
+    static func refusal(of container: Data, executable: URL) async -> Refusal? {
+        guard (1...maximumSourceBytes).contains(container.count) else { return .other }
+        do {
+            try await run(["--container-check"], [container], failure: .unsupported, executable: executable, timeout: .seconds(30))
+            return nil
+        } catch { return error as? Refusal ?? .unchecked }
     }
 
-    static func check(original: Data, signed: Data? = nil, executable: URL,
+    /// `list` is the Sectigo revocation list. A signed PDF with a BOSA time stamp needs none.
+    static func check(original: Data, signed: Data? = nil, list: Data = Data(), container: Bool = false, executable: URL,
                       timeout: Duration = .seconds(30)) async throws {
         try checkSizes(original, signed)
-        try await run(signed == nil ? ["--preflight"] : [], [framed(original), signed ?? Data()],
+        try await run(signed == nil ? ["--preflight"] : container ? ["--container"] : [], [framed(original)] + (signed.map { [framed(list), $0] } ?? []),
                       failure: signed == nil ? .unsupported : .rejected, executable: executable, timeout: timeout)
     }
 
     /// Everything `check` requires and the same holder name in the access and signing certificates.
-    static func check(original: Data, signed: Data, access: Data, executable: URL,
+    static func check(original: Data, signed: Data, access: Data, list: Data = Data(), executable: URL,
                       timeout: Duration = .seconds(30)) async throws {
         try checkSizes(original, signed)
-        try await run(["--remote"], [framed(original), framed(access), signed],
+        try await run(["--remote"], [framed(original), framed(access), framed(list), signed],
                       failure: .rejected, executable: executable, timeout: timeout)
     }
 
@@ -72,6 +95,55 @@ enum NearbyVerification {
                   CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
               }) else { throw Failure.rejected }
         return text
+    }
+
+    typealias EvidenceSource = @Sendable () async throws -> Data
+
+    /// The Sectigo revocation list, or nil when it cannot be loaded or used. Without it this Mac reads only BOSA.
+    static func timeEvidence(executable: URL, load: EvidenceSource) async throws -> Data? {
+        do {
+            let list = try await load()
+            try await run(["--time-evidence"], [list], failure: .evidence, executable: executable, timeout: .seconds(10))
+            return list
+        } catch {
+            try Task.checkCancellation()
+            return nil
+        }
+    }
+
+    /// The final check. A list that no longer applies gets one fresh replacement, because the document is already signed.
+    static func checkReturn(original: Data, signed: Data, access: Data? = nil, list: Data?, container: Bool = false, executable: URL,
+                            load: EvidenceSource) async throws {
+        func check(_ list: Data) async throws {
+            if let access {
+                try await self.check(original: original, signed: signed, access: access, list: list, executable: executable)
+            } else { try await self.check(original: original, signed: signed, list: list, container: container, executable: executable) }
+        }
+        do { try await check(list ?? Data()) } catch Failure.evidence {
+            guard let fresh = try? await load() else { throw Failure.evidence }
+            try await check(fresh)
+        }
+    }
+
+    /// Sectigo serves its lists over HTTP only. The verifier checks their signature, so this only limits the answer.
+    static let revocationList: EvidenceSource = {
+        let limit = 16 * 1024, config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.urlCredentialStorage = nil
+        config.httpCookieStorage = nil
+        config.timeoutIntervalForResource = 10
+        let session = URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let request = URLRequest(url: URL(string: "http://crl.sectigo.com/SectigoQualifiedTimeStampingCAR35.crl")!,
+                                 cachePolicy: .reloadIgnoringLocalCacheData)
+        let (bytes, answer) = try await session.bytes(for: request)
+        guard (answer as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        var list = Data()
+        for try await byte in bytes {
+            guard list.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
+            list.append(byte)
+        }
+        return list
     }
 
     private static func checkSizes(_ original: Data, _ signed: Data?) throws {
@@ -137,6 +209,8 @@ enum NearbyVerification {
         try checkDeadline(deadline)
         guard process.terminationReason == .exit else { throw failure }
         if process.terminationStatus == 3, arguments == ["--remote"] { throw Failure.otherPerson }
+        if process.terminationStatus == 4, arguments != ["--preflight"], arguments != ["--access"] { throw Failure.evidence }
+        if arguments == ["--container-check"], let refusal = Refusal(rawValue: process.terminationStatus) { throw refusal }
         guard process.terminationStatus == 0 else { throw failure }
     }
 

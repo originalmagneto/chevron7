@@ -124,7 +124,7 @@ struct PeerCMS {
     #if LOCAL_SIGNING
     func localEnvelope(signature: Data, token: Data?) throws -> Data {
         guard let token else { return try cms(signature) }
-        _ = try PeerTimestamp.verify(token, imprint: Data(SHA256.hash(data: signature)))
+        _ = try TimestampService.verify(token, imprint: Data(SHA256.hash(data: signature)))
         return try cms(signature, unsignedAttributes: Self.timestampAttributes(token))
     }
     #else
