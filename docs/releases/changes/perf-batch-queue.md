@@ -1,0 +1,1 @@
+- **Pridávanie dokumentov do dávky je rýchlejšie.** Aj pri výbere stoviek súborov Chevron7 rýchlo rozpozná dokumenty, ktoré už máte vo fronte, a zachová poradie vášho výberu.
