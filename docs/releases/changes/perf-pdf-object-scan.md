@@ -1,0 +1,1 @@
+- **Príprava veľkých PDF na konverziu a vloženie prílohy je rýchlejšia.** Čakanie sa skráti najmä pri naskenovaných dokumentoch s obrázkami.

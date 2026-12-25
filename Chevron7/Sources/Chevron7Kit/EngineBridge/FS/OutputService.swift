@@ -78,9 +78,35 @@ public struct OutputService {
 
     /// Destinations already shown during one batch preview. Discard when the selection or options change.
     public struct PreviewBatch {
-        fileprivate var occupied = Set<URL>()
+        private struct FoldedName: Hashable {
+            let directory: URL
+            let name: String
+        }
+
+        private var occupied = Set<URL>()
+        private var foldedNames = Set<FoldedName>()
 
         public init() {}
+
+        mutating func insert(_ url: URL, caseSensitive: (URL) -> Bool? = Self.supportsCaseSensitiveNames) -> Bool {
+            guard occupied.insert(url).inserted else { return false }
+            let folder = url.deletingLastPathComponent()
+            let key = FoldedName(directory: folder, name: url.lastPathComponent.folding(options: .caseInsensitive, locale: nil))
+            // Ask the volume only for differently spelled matches. Unknown volumes keep exact URL matching.
+            return foldedNames.insert(key).inserted || caseSensitive(folder) != false
+        }
+
+        private static func supportsCaseSensitiveNames(in folder: URL) -> Bool? {
+            let keys: Set<URLResourceKey> = [.volumeSupportsCaseSensitiveNamesKey]
+            do {
+                return try folder.resourceValues(forKeys: keys).volumeSupportsCaseSensitiveNames
+            } catch CocoaError.fileReadNoSuchFile {
+                // The fallback Output folder is created only when the first signature is saved.
+                return try? folder.deletingLastPathComponent().resourceValues(forKeys: keys).volumeSupportsCaseSensitiveNames
+            } catch {
+                return nil
+            }
+        }
     }
 
     /// Resolves the next collision-safe sibling for review without reserving it.
@@ -96,7 +122,7 @@ public struct OutputService {
         occupiedURLs: Set<URL> = []
     ) throws -> URL {
         var batch = PreviewBatch()
-        batch.occupied = Set(occupiedURLs.map(canonicalURL))
+        for url in occupiedURLs { _ = batch.insert(canonicalURL(url)) }
         return try previewUniqueSibling(for: sourceURL, in: directoryURL, stem: requestedStem,
                                         stemSuffix: stemSuffix, outputExtension: outputExtension, batch: &batch)
     }
@@ -124,7 +150,7 @@ public struct OutputService {
             let candidate = directory
                 .appending(path: stem + suffix)
                 .appendingPathExtension(destinationExtension)
-            if !pathExists(candidate) && batch.occupied.insert(canonicalURL(candidate)).inserted {
+            if !pathExists(candidate) && batch.insert(canonicalURL(candidate)) {
                 return candidate
             }
             number += 1

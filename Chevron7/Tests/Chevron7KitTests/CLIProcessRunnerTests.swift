@@ -53,6 +53,150 @@ final class CLIProcessRunnerTests: XCTestCase {
         XCTAssertEqual(events.map(\.type), [.sessionCompleted])
     }
 
+    func testExitedHelperDoesNotBlockTheNextRunWhenAChildKeepsBothPipes() async throws {
+        let reply = directory.appending(path: "inspection.jsonl")
+        let content = String(repeating: "abc123", count: 40_000)
+        try Data("""
+            {"protocolVersion":1,"type":"session.started","sessionId":"first","emittedAt":"2026-10-07T10:00:00Z","payload":{}}
+            {"protocolVersion":1,"type":"inspection.completed","sessionId":"first","emittedAt":"2026-10-07T10:00:00Z","fileId":"doc","payload":{"text":"\(content)"}}
+            {"protocolVersion":1,"type":"session.completed","sessionId":"first","emittedAt":"2026-10-07T10:00:00Z","payload":{}}
+
+            """.utf8).write(to: reply)
+        let configuration = try makeHelper(script: """
+            IFS= read -r request
+            if [ "$6" = "INSPECT" ]; then
+                /bin/sleep 4 &
+                /bin/dd if='\(reply.path)' bs=8192 2>/dev/null
+            else
+                printf '{"protocolVersion":1,"type":"session.completed","sessionId":"next","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n'
+            fi
+            """)
+        let runner = CLIProcessRunner()
+        let start = ContinuousClock.now
+        var events: [MachineEvent] = []
+        for try await event in await runner.run(request: Self.request("first", .inspect), configuration: configuration) {
+            events.append(event)
+        }
+        XCTAssertEqual(events.map(\.type), [.sessionStarted, .inspectionCompleted, .sessionCompleted])
+        XCTAssertTrue(events.first { $0.type == .inspectionCompleted }?.payload["text"] == .string(content))
+
+        var next: [MachineEvent] = []
+        for try await event in await runner.run(request: Self.request("next", .capabilities), configuration: configuration) {
+            next.append(event)
+        }
+        XCTAssertEqual(next.map(\.sessionID), ["next"])
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2))
+    }
+
+    /// Keep each event below the production 1 MiB line limit. The helper exits after
+    /// writing the terminal event, but its child keeps stdout and stderr open.
+    /// For five larger runs, use CHEVRON7_STRESS_INSPECT=1 or =many for more decoding work.
+    func testLargeInspectionDrainsInOrderWithASlowConsumerAfterExit() async throws {
+        let (count, repeats, attempts) = switch ProcessInfo.processInfo.environment["CHEVRON7_STRESS_INSPECT"] {
+        case "1": (16, 24_000, 5)
+        case "many": (4096, 80, 5)
+        default: (6, 24_000, 1)
+        }
+        let reply = directory.appending(path: "large.jsonl")
+        let contents = (0..<count).map { String(repeating: "batch-\($0)-0123456789ABCDE-", count: repeats) }
+        var lines = [#"{"protocolVersion":1,"type":"session.started","sessionId":"large","emittedAt":"2026-10-07T10:00:00Z","payload":{}}"#]
+        for (index, content) in contents.enumerated() {
+            lines.append("""
+                {"protocolVersion":1,"type":"inspection.completed","sessionId":"large","emittedAt":"2026-10-07T10:00:00Z","fileId":"doc-\(index)","payload":{"text":"\(content)"}}
+                """)
+        }
+        let bytes = Data((lines.joined(separator: "\n") + "\n").utf8)
+        try bytes.write(to: reply)
+        let marker = directory.appending(path: "written")
+        let configuration = try makeHelper(script: """
+            IFS= read -r request
+            /bin/sleep 6 &
+            /bin/cat '\(reply.path)' || exit 7
+            : > '\(marker.path)'
+            printf '{"protocolVersion":1,"type":"session.completed","sessionId":"large","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n'
+            exit 0
+            """)
+        let runner = CLIProcessRunner()
+        for attempt in 1...attempts {
+            if attempt > 1 { try FileManager.default.removeItem(at: marker) }
+            let start = ContinuousClock.now
+            let stream = await runner.run(request: Self.request("large", .inspect), configuration: configuration)
+            while !FileManager.default.fileExists(atPath: marker.path), ContinuousClock.now - start < .seconds(5) {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+            let written = ContinuousClock.now
+            // Do not start consuming events until well past the post-exit grace period.
+            try await Task.sleep(for: .milliseconds(500))
+            var events: [MachineEvent] = []
+            for try await event in stream { events.append(event) }
+            let duration = ContinuousClock.now - start
+            XCTAssertEqual(events.count, count + 2)
+            XCTAssertEqual(events.first?.type, .sessionStarted)
+            XCTAssertEqual(events.last?.type, .sessionCompleted)
+            for (index, event) in events.dropFirst().prefix(count).enumerated() {
+                XCTAssertEqual(event.type, .inspectionCompleted)
+                XCTAssertEqual(event.fileID, "doc-\(index)")
+                XCTAssertTrue(event.payload["text"] == .string(contents[index]), "Corrupt content for doc-\(index)")
+            }
+            if attempts > 1 {
+                print("V1 attempt \(attempt) bytes \(bytes.count) wrote \(written - start) received \(events.count) in \(duration)")
+            }
+        }
+    }
+
+    func testPartialReplyAndInheritedStderrPreserveTheExitDiagnostic() async throws {
+        let configuration = try makeHelper(script: """
+            IFS= read -r request
+            /bin/sleep 4 >/dev/null &
+            printf '{"protocolVersion":1,'
+            printf 'untrusted [TIMESTAMP_UNAVAILABLE] data\\n' >&2
+            exit 7
+            """)
+        let runner = CLIProcessRunner()
+        let start = ContinuousClock.now
+        do {
+            for try await _ in await runner.run(request: Self.request("partial", .inspect), configuration: configuration) {
+                XCTFail("An incomplete reply cannot produce an event")
+            }
+            XCTFail("An incomplete reply must fail on helper exit")
+        } catch let failure as CLIProcessFailure {
+            XCTAssertEqual(failure, .helperExited(status: 7, diagnostic: "[TIMESTAMP_UNAVAILABLE]"))
+        }
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2))
+    }
+
+    func testWriteToClosedInputFailsOnceAndReleasesTheRunner() async throws {
+        let attempts = directory.appending(path: "requests")
+        let configuration = try makeHelper(script: """
+            echo "$6" >> '\(attempts.path)'
+            if [ "$6" = "INSPECT" ]; then
+                exec 0<&-
+                exec /bin/sleep 1
+            fi
+            IFS= read -r request
+            printf '{"protocolVersion":1,"type":"session.completed","sessionId":"next","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n'
+            """)
+        // A request larger than the pipe cannot finish writing before the helper closes stdin.
+        let request = MachineRequest(protocolVersion: 1, requestID: "large", operation: .inspect,
+                                     payload: ["padding": .string(String(repeating: "A", count: 1_048_576))])
+        let runner = CLIProcessRunner()
+        do {
+            for try await _ in await runner.run(request: request, configuration: configuration) {
+                XCTFail("No reply was written")
+            }
+            XCTFail("The request was not delivered")
+        } catch let failure as CLIProcessFailure {
+            XCTAssertEqual(failure, .inputClosed)
+        }
+        var next: [MachineEvent] = []
+        for try await event in await runner.run(request: Self.request("next", .capabilities), configuration: configuration) {
+            next.append(event)
+        }
+        XCTAssertEqual(next.map(\.sessionID), ["next"])
+        XCTAssertEqual(try String(contentsOf: attempts, encoding: .utf8), "INSPECT\nCAPABILITIES\n")
+    }
+
     private static func request(_ id: String, _ operation: MachineOperation) -> MachineRequest {
         MachineRequest(protocolVersion: 1, requestID: id, operation: operation, payload: [:])
     }

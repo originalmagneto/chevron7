@@ -572,15 +572,33 @@ public enum PDFObjectScanner {
     }
 
     public static func maxObjectNumber(in data: Data) -> Int {
-        let text = String(decoding: data, as: UTF8.self)
-        guard let regex = try? NSRegularExpression(pattern: "(\\d+)\\s+0\\s+obj") else { return 1 }
-        let nsText = text as NSString
-        let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
-        var maxNum = 0
-        for m in matches {
-            let group = nsText.substring(with: m.range(at: 1))
-            if let n = Int(group), n > maxNum { maxNum = n }
+        guard let regex = try? NSRegularExpression(pattern: #"(\d+)\s+0\s+obj"#) else { return 1 }
+        return data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            guard let base = bytes.baseAddress else { return 1 }
+            var maximum = 1
+            // The shortest match is "1 0 obj". Skip directly to each possible final byte.
+            var start = 6
+            while start < bytes.count,
+                  let hit = memchr(base.advanced(by: start), Int32(UInt8(ascii: "j")), bytes.count - start) {
+                let j = base.distance(to: hit)
+                start = j + 1
+                guard bytes[j - 1] == UInt8(ascii: "b"), bytes[j - 2] == UInt8(ascii: "o") else { continue }
+                // Only digits and whitespace can precede "obj" in a match. Keep non-ASCII
+                // bytes for the same Unicode regex, without decoding entire image streams.
+                var lower = j - 2
+                while lower > 0 {
+                    let byte = bytes[lower - 1]
+                    guard isDigit(byte) || byte == 32 || (9...13).contains(byte) || byte >= 128 else { break }
+                    lower -= 1
+                }
+                guard j - lower >= 6 else { continue }
+                let candidate = String(decoding: bytes[lower...j], as: UTF8.self)
+                let ns = candidate as NSString
+                guard let match = regex.firstMatch(in: candidate, range: NSRange(location: 0, length: ns.length)),
+                      let number = Int(ns.substring(with: match.range(at: 1))) else { continue }
+                maximum = max(maximum, number)
+            }
+            return maximum
         }
-        return max(maxNum, 1)
     }
 }
