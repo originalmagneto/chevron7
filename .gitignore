@@ -43,3 +43,6 @@ website/
 .claude/settings.local.json
 .claude/worktrees/
 .claude/skills/
+
+# Agent work logs (keep out of commits)
+progress.txt
