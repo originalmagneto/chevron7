@@ -135,6 +135,51 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(remaining, [duplicate.id])
     }
 
+    func testReselectionOpensLastDistinctInputAndRecordsOnlyNewFiles() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        store.settingsStore.settings.retainRecentDocuments = true
+        let first = makePDF(named: "first.pdf")
+        let second = makePDF(named: "second.pdf")
+        let third = makePDF(named: "third.pdf")
+        let originalIDs = await store.addDocuments(at: [first, second], selectLast: false)
+        let recents = store.recentDocumentStore.entries
+        let alias = first.deletingLastPathComponent().appendingPathComponent("folder/../first.pdf")
+
+        let ids = await store.addDocuments(at: [second, third, alias, third])
+
+        let added = try XCTUnwrap(store.queue.last)
+        XCTAssertEqual(store.queue.map(\.url), [first, second, third])
+        XCTAssertEqual(ids, [originalIDs[1], added.id, originalIDs[0]])
+        XCTAssertEqual(store.selectedQueueID, originalIDs[0])
+        XCTAssertEqual(store.sourceURL, first)
+        XCTAssertEqual(store.recentDocumentStore.entries.first?.displayName, "third.pdf")
+        XCTAssertEqual(Array(store.recentDocumentStore.entries.dropFirst()), recents)
+        let requests = await provider.signCount()
+        XCTAssertEqual(requests, 0)
+    }
+
+    func testSignedQueueEntryCannotBeBypassedByReselectingAnAlias() async {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let first = makePDF(named: "signed.pdf")
+        let other = makePDF(named: "other.pdf")
+        let signed = SigningSessionStore.SigningQueueItem(url: first, status: .signed)
+        let duplicate = SigningSessionStore.SigningQueueItem(url: first)
+        store.queue = [signed, duplicate]
+        let alias = first.deletingLastPathComponent().appendingPathComponent("./signed.pdf")
+
+        await store.openDocuments([alias, other, first])
+
+        XCTAssertFalse(store.batchCanStart)
+        XCTAssertNotNil(store.lastError)
+        XCTAssertEqual(store.queue.map(\.status), [.signed, .ready, .ready])
+        XCTAssertEqual(store.batchItems.map(\.url), [other])
+        XCTAssertEqual(store.batchItems.map(\.state), [.failed])
+        let requests = await provider.signCount()
+        XCTAssertEqual(requests, 0)
+    }
+
     /// CHEVRON7_BENCHMARK_QUEUE=1 swift test -c release --filter testBenchmarkSigningQueue
     func testBenchmarkSigningQueue() async throws {
         guard ProcessInfo.processInfo.environment["CHEVRON7_BENCHMARK_QUEUE"] == "1" else {
