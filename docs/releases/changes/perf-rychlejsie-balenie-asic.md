@@ -1,0 +1,1 @@
+- **Veľké dokumenty sa rýchlejšie balia do kontajnera ASiC-E.** Pri podpisovaní a zaručenej konverzii tak kratšie čakáte na prípravu kontajnera.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
+import zlib
 
 public struct ASiCEPackager: Sendable {
     public struct Entry: Codable, Equatable, Sendable {
@@ -169,22 +170,10 @@ public struct ASiCEPackager: Sendable {
 }
 
 public enum CRC32 {
-    static let table: [UInt32] = {
-        (0..<256).map { i -> UInt32 in
-            var c = UInt32(i)
-            for _ in 0..<8 {
-                c = (c & 1) == 1 ? (0xEDB88320 ^ (c >> 1)) : (c >> 1)
-            }
-            return c
-        }
-    }()
-
     public static func of(_ data: Data) -> UInt32 {
-        var crc: UInt32 = 0xFFFFFFFF
-        for byte in data {
-            crc = table[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8)
+        data.withUnsafeBytes { bytes in
+            UInt32(crc32_z(0, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count))
         }
-        return crc ^ 0xFFFFFFFF
     }
 }
 

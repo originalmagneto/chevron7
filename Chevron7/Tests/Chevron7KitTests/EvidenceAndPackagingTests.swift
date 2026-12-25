@@ -125,6 +125,20 @@ final class EvidenceAndPackagingTests: XCTestCase {
     }
 
 
+    func testZIPChecksumCoversOnlyTheEntryBytes() throws {
+        XCTAssertEqual(CRC32.of(Data()), 0)
+        XCTAssertEqual(CRC32.of(Data(UInt8.min...UInt8.max)), 0x29058C73)
+
+        // The standard CRC-32 check string, with unrelated bytes on both sides.
+        let slice = Data("prefix-123456789-suffix".utf8)[7..<16]
+        XCTAssertEqual(CRC32.of(slice), 0xCBF43926)
+        let archive = try ASiCEPackager().package(files: [.init(path: "entry", data: slice)])
+        let central = try XCTUnwrap(archive.range(of: Data([0x50, 0x4B, 0x01, 0x02])))
+        let checksum = Data([0x26, 0x39, 0xF4, 0xCB])
+        XCTAssertEqual(archive[14..<18], checksum)
+        XCTAssertEqual(archive[(central.lowerBound + 16)..<(central.lowerBound + 20)], checksum)
+    }
+
     func testASiCEPackageStructureIsValidZip() throws {
         let packager = ASiCEPackager()
         let asic = try packager.package(files: [
