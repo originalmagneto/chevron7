@@ -6,10 +6,10 @@ import Chevron7Kit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// "Z iPhonu…": Continuity Camera's own menu (scan documents, take a photo) under a
+/// "Z iPhonu…" and "Naskenovať iPhonom…": Continuity Camera's own menu (scan documents, take a photo) under a
 /// button. The button itself is the Services requestor, so what the iPhone or iPad
 /// returns comes back to it and never to another view. A scan arrives as a PDF, a photo
-/// as an image that becomes a one-page PDF.
+/// as an image that becomes a one-page PDF. SwiftUI gives it the size from `.controlSize`.
 struct ContinuityCameraButton: NSViewRepresentable {
     let title: String
     let onImport: (Data) -> Void
@@ -20,7 +20,6 @@ struct ContinuityCameraButton: NSViewRepresentable {
         button.target = button
         button.action = #selector(ContinuityCameraNSButton.showDevices(_:))
         button.bezelStyle = .push
-        button.controlSize = .large
         button.image = NSImage(systemSymbolName: "iphone", accessibilityDescription: nil)
         button.imagePosition = .imageLeading
         button.toolTip = "Naskenujte listinu iPhonom alebo iPadom prihláseným do toho istého Apple účtu."
@@ -30,6 +29,7 @@ struct ContinuityCameraButton: NSViewRepresentable {
 
     func updateNSView(_ button: ContinuityCameraNSButton, context: Context) {
         button.title = title
+        button.isEnabled = context.environment.isEnabled
         button.onImport = onImport
     }
 }

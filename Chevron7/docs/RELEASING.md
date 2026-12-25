@@ -73,7 +73,7 @@ Store uploads:
 
 ## Releases from GitHub Actions
 
-`.github/workflows/release.yml` signs and notarizes the app and the DMG with the five Actions secrets below, and publishing also needs `SPARKLE_PRIVATE_ED_KEY`. It fails before building when a secret is missing or when the certificate belongs to another team than `TEAM_ID` in the workflow. Before publishing, `scripts/check-release-team.sh` checks the team of every binary and of the DMG, and that the verifier for signing on the iPhone (`CHEVRON7_NEARBY=1`) is inside:
+`.github/workflows/release.yml` signs and notarizes the app and the DMG with the five Actions secrets below, and publishing also needs `SPARKLE_PRIVATE_ED_KEY`. It fails before building when a secret is missing or when the certificate belongs to another team than `TEAM_ID` in the workflow. Before publishing, `scripts/check-release-team.sh` checks the team of every binary and of the DMG, and that the verifier for signing on the iPhone (`CHEVRON7_NEARBY=1`) is inside. It also stops the release when the signed lists for time stamps from the iPhone end within 60 days:
 
 | Secret | Content |
 |---|---|

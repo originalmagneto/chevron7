@@ -97,7 +97,7 @@ struct NearbyPhoneSection: View {
             }
             if let issue { InlineError(message: issue) }
         } footer: {
-            Text("Odporúčaný spôsob, ak máte Mac aj iPhone. PDF prejde priamo cez lokálnu sieť, bez QR kódu a bez nahratia na server. Podpíšete tak PDF a pridáte podpis aj do už podpísaného, na ostatné dokumenty použite kartu alebo aplikácie nižšie. Pre časovú pečiatku dostane belgická BOSA odtlačok podpisu cez HTTP.")
+            Text("Odporúčaný spôsob, ak máte Mac aj iPhone. Dokument prejde priamo cez lokálnu sieť, bez QR kódu a bez nahratia na server. Podpíšete tak PDF a pridáte podpis aj do podpísaného PDF alebo súboru .asice. Na ostatné dokumenty použite kartu alebo aplikácie nižšie. Časovú pečiatku pridá iPhone. Vydá ju Sectigo, k PDF pri staršej verzii aplikácie BOSA. Služba dostane iba odtlačok podpisu a uvidí IP adresu iPhonu. Zoznam zrušených certifikátov si od nej stiahne aj Mac.")
         }
         .onAppear(perform: inspect)
         // Back from a transfer in the main window, which may have paired or forgotten it.

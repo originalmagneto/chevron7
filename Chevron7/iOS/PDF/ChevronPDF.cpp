@@ -199,6 +199,18 @@ struct PriorSignatures {
     }
 };
 
+// The web or an e-mail address. A link there changes nothing on the page, has to be tapped, and the reader
+// does not follow it. Word processors write "www." addresses without a scheme.
+bool isWeb(Handle address) {
+    if (!address.isString()) return false;
+    auto target = address.getStringValue();
+    for (auto& c : target) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    for (string_view start : {"https://", "http://", "mailto:"})
+        if (target.starts_with(start)) return true;
+    // "www.app:" would be a scheme.
+    return target.starts_with("www.") && target.substr(0, target.find_first_of("/?#")).find(':') == string::npos;
+}
+
 // Inspect every object, including those hidden in object streams. During
 // read-only inspection prior is null and approval is never implied.
 // Only descend into direct children, never follow PDF reference cycles.
@@ -231,12 +243,14 @@ void checkStatic(Handle obj, size_t depth, size_t& budget, const PriorSignatures
             !subtype.isNameAndEquals("/3D") && !subtype.isNameAndEquals("/Sound"), C7PDFActive);
     if (action.isName()) {
         for (auto name : {"/JavaScript", "/Launch", "/SubmitForm", "/ResetForm", "/ImportData",
-                          "/Rendition", "/Movie", "/Sound", "/GoToE", "/GoToR", "/URI", "/Hide",
+                          "/Rendition", "/Movie", "/Sound", "/GoToE", "/GoToR", "/Hide",
                           "/SetOCGState", "/GoTo3DView", "/Thread", "/Trans", "/Named"})
             require(action.getName() != name, C7PDFActive);
     }
+    bool link = action.isNameAndEquals("/URI");
+    if (link) require(isWeb(obj.getKey("/URI")), C7PDFActive);
     if (type.isNameAndEquals("/Action"))
-        require(action.isNameAndEquals("/GoTo"), C7PDFActive);
+        require(link || action.isNameAndEquals("/GoTo"), C7PDFActive);
     for (auto const& [key, value] : obj.getDictAsMap()) {
         require(key != "/XFA", C7PDFSignedOrForm);
         if (prior) {
@@ -249,6 +263,9 @@ void checkStatic(Handle obj, size_t depth, size_t& budget, const PriorSignatures
                 key != "/EmbeddedFiles" && key != "/AF" && key != "/RichMediaContent" &&
                 key != "/OCProperties", C7PDFActive);
         if (key == "/OpenAction") require(value.isArray(), C7PDFActive);
+        // The catalog's base address, in front of every link without a scheme.
+        if (key == "/URI" && value.isDictionary() && value.hasKey("/Base"))
+            require(isWeb(value.getKey("/Base")), C7PDFActive);
         checkStatic(value, depth + 1, budget, prior);
     }
 }

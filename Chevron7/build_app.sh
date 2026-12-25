@@ -394,7 +394,7 @@ if [[ "${CHEVRON7_NEARBY:-0}" == 1 ]]; then
     bash iOS/NearbyVerifier/build.sh "$NEARBY_HELPER"
     codesign --force --sign - --identifier app.slovensko.chevron7.nearby-verifier "$NEARBY_HELPER"
     cp iOS/PDF/Notices.txt "$CONTENTS/Resources/Licenses/Chevron7/NearbyPDF.txt"
-    # Shows "Moje podpisy" (PhoneSync). Release builds leave it out.
+    # Shows the synchronization of graphic signatures (PhoneSync). Release builds leave it out.
     [[ "$MODE" == release ]] || plutil -insert Chevron7PhoneSync -bool true "$CONTENTS/Info.plist"
     # A client's signature over the relay. It needs Rust and the public certificate of the SVK eID PCA.
     PCA_ISSUER="Experiments/PCAProbe/.build/issuer.der"
@@ -411,7 +411,7 @@ if [[ "${CHEVRON7_NEARBY:-0}" == 1 ]]; then
         echo "Without client signing. See RemoteLink/README.md and Experiments/PCAProbe/prepare.sh." >&2
     fi
     plutil -insert NSBonjourServices -json '["_c7sign._tcp"]' "$CONTENTS/Info.plist"
-    plutil -insert NSLocalNetworkUsageDescription -string "Chevron7 vyhľadá váš iPhone na priamy prenos PDF a jeho podpísanej kópie." "$CONTENTS/Info.plist"
+    plutil -insert NSLocalNetworkUsageDescription -string "Chevron7 vyhľadá váš iPhone na priamy prenos dokumentu a jeho podpísanej kópie." "$CONTENTS/Info.plist"
 fi
 cp "$BIN_DIR/chevron7-cli" "$CONTENTS/Helpers/chevron7"
 strip_release_binary "$BIN_DIR/chevron7-cli" "$CONTENTS/Helpers/chevron7"

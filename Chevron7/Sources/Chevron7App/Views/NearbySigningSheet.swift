@@ -10,6 +10,7 @@ struct NearbySigningSheet: View {
     @State private var forgetAlert = false
     @State private var running = false
     private var session: NearbySession { flow.session }
+    private var container: Bool { store.sourceSignatureKind == .asicContainer }
 
     var body: some View {
         VStack(spacing: 17) {
@@ -41,7 +42,7 @@ struct NearbySigningSheet: View {
                 Spacer()
                 if issue == nil {
                     if !running {
-                        Button("Odoslať PDF na iPhone") {
+                        Button("Odoslať na iPhone") {
                             running = true
                             Task {
                                 await store.sign(viaMobile: true, mobileMethod: .chevron7, phone: flow)
@@ -89,14 +90,20 @@ struct NearbySigningSheet: View {
         } else {
             Text("Na svojom iPhone otvorte Chevron7 a zvoľte Prijať z Macu. Povoľte lokálnu sieť na oboch zariadeniach.")
         }
-        Text(session.paired ? "PDF odošleme priamo na spárovaný iPhone." :
-            "PDF odošleme až po porovnaní číslic na oboch zariadeniach. Spojenie sa uloží do Kľúčenky.")
-        if store.preservesSourceBytes {
+        Text(session.paired ? "Dokument odošleme priamo na spárovaný iPhone." :
+            "Dokument odošleme až po porovnaní číslic na oboch zariadeniach. Spojenie sa uloží do Kľúčenky.")
+        if container {
+            Text("Váš podpis pridáme k existujúcim a bude zahŕňať všetky súbory. Doterajšie podpisy zostanú zachované.")
+        } else if store.preservesSourceBytes {
             Text("Dokument už obsahuje podpis. Váš podpis k nemu pridáme, pôvodné podpisy zostanú zachované.")
         }
-        Text("Pre tento podpis použijeme PAdES bez viditeľnej pečiatky a bez prevodu na PDF/A. Belgická BOSA dostane cez HTTP odtlačok podpisu. Do PDF sa vloží jedna časová pečiatka podpisu.")
+        Text(container
+             ? "Podpis vždy dostane časovú pečiatku Sectigo. Služba dostane iba odtlačok podpisu a uvidí IP adresu iPhonu."
+             : "Pre tento podpis použijeme PAdES bez viditeľnej pečiatky a bez prevodu na PDF/A. Časovú pečiatku pridá iPhone. Vydá ju Sectigo, pri staršej verzii aplikácie BOSA. Služba dostane iba odtlačok podpisu a uvidí IP adresu iPhonu.")
             .font(.callout).foregroundStyle(.secondary)
-        Text("Po podpise sa PDF aj s údajmi z certifikátu vráti na tento Mac.").font(.callout)
+        Text(container
+             ? "Po podpise sa súbor .asice aj s údajmi z certifikátu vráti na tento Mac. Na iPhone treba aktuálnu verziu Chevron7."
+             : "Po podpise sa PDF aj s údajmi z certifikátu vráti na tento Mac.").font(.callout)
     }
 
     @ViewBuilder private var progress: some View {
@@ -111,17 +118,18 @@ struct NearbySigningSheet: View {
         default:
             ProgressView().controlSize(.small)
             switch session.phase {
-            case .idle: Text("Kontrolujem, či sa PDF dá podpísať na iPhone…")
+            case .idle: Text("Kontrolujem, či sa dokument dá podpísať na iPhone…")
             case .searching:
                 Text(session.paired ? "Hľadám iPhone. Otvorte na ňom Chevron7." :
                     "Hľadám iPhone. V aplikácii Chevron7 zvoľte Prijať z Macu.")
             case .connecting: Text("Vytváram šifrované spojenie…")
             case .waiting: Text("Čakám na potvrdenie iPhonu…")
             case .reviewing:
-                Text("Na iPhone prečítajte PDF a potvrďte podpis občianskym preukazom. Obe aplikácie nechajte otvorené.")
+                Text(container ? "Na iPhone si otvorte každý súbor a potvrďte podpis občianskym preukazom. Obe aplikácie nechajte otvorené."
+                     : "Na iPhone prečítajte PDF a potvrďte podpis občianskym preukazom. Obe aplikácie nechajte otvorené.")
                 Text("Zrušenie prenosu nezruší už vytvorený podpis.").font(.caption).foregroundStyle(.secondary)
-            case .verifying: Text("Kontrolujem obsah PDF, podpis a časovú pečiatku…")
-            case .delivering, .saved: Text("PDF je uložené na Macu.")
+            case .verifying: Text("Kontrolujem obsah dokumentu, podpis a časovú pečiatku…")
+            case .delivering, .saved: Text("Dokument je uložený na Macu.")
             default: EmptyView()
             }
         }

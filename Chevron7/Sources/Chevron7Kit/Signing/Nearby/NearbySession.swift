@@ -4,9 +4,9 @@ import Foundation
 import Network
 import Observation
 
-/// A single-document session. On the Mac only an explicit offer starts it. On the phone the owner
-/// starts it, or the idle home screen of an open app waits for a Mac that is already paired
-/// (MacStandby). No remote URLs, card operations or background transfers.
+/// A single-document session between an iPhone and a desk, which is a Mac or an iPad. On the desk only
+/// an explicit offer starts it. On the phone the owner starts it, or the idle home screen of an open
+/// app waits for a desk that is already paired (DeskStandby). No remote URLs, card operations or background transfers.
 @MainActor @Observable
 public final class NearbySession {
     public enum Phase: Equatable {
@@ -16,9 +16,18 @@ public final class NearbySession {
     public private(set) var paired = false
     /// Once the send starts, a lost connection cannot prove the document was never signed.
     public private(set) var releasedDocument = false
+    /// Set on the desk before `offer`: it holds what it needs to check a Sectigo time stamp.
+    public var readsSectigo = false
+    /// On the phone: what its desk said. An older desk says nothing and reads only BOSA.
+    public private(set) var deskReadsSectigo = false
+    /// On the desk: nil for a phone with build 56 or older, which always returns a BOSA time stamp.
+    public private(set) var peerFlags: UInt8?
+    /// The last moment before the document leaves. Throwing keeps it here, a LocalizedError with its own reason.
+    public var onRelease: (() throws -> Void)?
     public var onDocument: ((String, Data) -> Void)?
     public var onResult: ((Data) -> Void)?
     public var onFailure: ((String) -> Void)?
+    public let desk: NearbyDesk
     private let vault: any NearbyPairStore
     @ObservationIgnored private var browser: NWBrowser?
     @ObservationIgnored private var server: NWListener?
@@ -32,9 +41,12 @@ public final class NearbySession {
     @ObservationIgnored private var acceptedHere = false
     @ObservationIgnored private var acceptedThere = false
     @ObservationIgnored private var original: Data?
+    @ObservationIgnored private var container = false
+    @ObservationIgnored private var outdated: Task<Void, Never>?
     @ObservationIgnored private var sourceDigest = Data()
     @ObservationIgnored private var resultDigest = Data()
     @ObservationIgnored private var step = Step.none
+    /// This side sends the document. True on the desk, whether it is a Mac or an iPad.
     @ObservationIgnored private var isMac = false
     // Bonjour can keep an old name of the paired iPhone for a while. Network.framework then stays in
     // preparing without an error, so each name gets a short attempt and untried names go first.
@@ -43,8 +55,9 @@ public final class NearbySession {
     @ObservationIgnored private var searchEnds = ContinuousClock.now
     private enum Step { case none, hello, response, reveal, accept, ready, original, signing, result, saving, receipt, done }
 
-    public init(vault: any NearbyPairStore = NearbyPairKeychain()) {
-        self.vault = vault
+    public init(desk: NearbyDesk = .mac, vault: (any NearbyPairStore)? = nil) {
+        self.desk = desk
+        self.vault = vault ?? NearbyPairKeychain(desk)
     }
 
     public func inspectPair() throws {
@@ -68,15 +81,15 @@ public final class NearbySession {
         arm(150)
     }
 
-    /// The phone advertises a fresh opaque name only while waiting for the Mac.
-    public func receiveFromMac() {
+    /// The phone advertises a fresh opaque name only while waiting for its desk.
+    public func receive() {
         guard phase == .idle else { return }
         do {
             try begin(mac: false)
-            let name = NearbyPair.name(key: key)
+            let name = NearbyPair.name(key: key, id: NearbyPair.flagged(1))
             guard let psk = NearbyPair.secret(for: name, key: key) else { throw NearbyProblem.invalid }
             let listener = try NWListener(using: NearbyStream.parameters(secret: psk))
-            listener.service = .init(name: name, type: NearbyPair.service)
+            listener.service = .init(name: name, type: desk.service)
             server = listener
             listener.stateUpdateHandler = { [weak self] state in
                 MainActor.assumeIsolated {
@@ -100,10 +113,16 @@ public final class NearbySession {
         } catch { failure(error) }
     }
 
+    public nonisolated static func isContainer(_ name: String) -> Bool {
+        NearbyPayload.containers.contains((name as NSString).pathExtension.lowercased())
+    }
+
+    /// A PDF, or a signed .asice or .sce for a phone that takes it.
     public func offer(name: String, pdf: Data) {
         guard phase == .idle else { return }
         do {
-            original = try NearbyPayload.document(name: name, bytes: pdf)
+            original = try NearbyPayload.document(name: name, bytes: pdf, extensions: NearbyPayload.kinds)
+            container = Self.isContainer(name)
             sourceDigest = Data(SHA256.hash(data: pdf))
             try begin(mac: true)
         } catch { return failure(error) }
@@ -114,7 +133,7 @@ public final class NearbySession {
         let params = NWParameters.tcp
         params.includePeerToPeer = true
         params.prohibitedInterfaceTypes = [.cellular]
-        let search = NWBrowser(for: .bonjour(type: NearbyPair.service, domain: nil), using: params)
+        let search = NWBrowser(for: .bonjour(type: desk.service, domain: nil), using: params)
         browser = search
         search.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated {
@@ -136,20 +155,36 @@ public final class NearbySession {
                     // Resolve the service once without pinning it to the first interface.
                     matches[name] = .service(name: name, type: type, domain: domain, interface: nil)
                 }
-                // Only the paired iPhone can derive a matching name. Before pairing, two services
-                // may belong to two people.
-                guard self.paired || matches.count < 2 else { return self.fail("V okolí čaká viac iPhonov. Ponechajte zapnutý príjem iba na svojom iPhone.") }
-                guard let (name, endpoint) = matches.first(where: { !self.tried.contains($0.key) }) ?? matches.first, let psk = NearbyPair.secret(for: name, key: self.key) else { return }
+                let choice = NearbyPair.choice(Array(matches.keys), tried: self.tried, paired: self.paired, container: self.container)
+                if choice == .crowded { return self.fail("V okolí čaká viac iPhonov. Ponechajte zapnutý príjem iba na svojom iPhone.") }
+                self.expectUpdate(choice == .outdated)
+                guard case .connect(let name) = choice, let endpoint = matches[name], let psk = NearbyPair.secret(for: name, key: self.key) else { return }
                 do {
                     let params = try NearbyStream.parameters(secret: psk)
                     self.browser?.cancel()
                     self.browser = nil
                     self.candidate = name
+                    self.peerFlags = NearbyPair.flags(name)
                     self.connect(NWConnection(to: endpoint, using: params))
                 } catch { self.networkError() }
             }
         }
         search.start(queue: .main)
+    }
+
+    /// An old name can stay visible after the iPhone was updated, so give the new one time to appear.
+    private func expectUpdate(_ expected: Bool) {
+        guard expected else {
+            outdated?.cancel()
+            outdated = nil
+            return
+        }
+        guard outdated == nil else { return }
+        outdated = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            guard let self, self.phase == .searching else { return }
+            self.fail("iPhone má staršiu verziu Chevron7, ktorá súbory .asice z iného zariadenia neprijíma. Aktualizujte ju na iPhone. Dokument nebol odoslaný.")
+        }
     }
 
     private func connect(_ connection: NWConnection) {
@@ -211,12 +246,16 @@ public final class NearbySession {
             case (.reveal, .reveal) where bytes.count == 32:
                 mac = bytes
                 try compare(wire.channel)
-            case (.accept, .accept) where bytes.isEmpty && !acceptedThere:
+            case (.accept, .accept) where bytes.count <= (isMac ? 0 : 16) && !acceptedThere:
                 acceptedThere = true
+                deskReadsSectigo = bytes.first.map { $0 & 1 == 1 } ?? false
                 try advance()
             case (.ready, .ready) where bytes.isEmpty && isMac:
                 guard let original else { throw NearbyProblem.invalid }
                 try persist()
+                do { try onRelease?() } catch {
+                    return fail((error as? LocalizedError)?.errorDescription ?? "Zariadenie nedokáže uložiť stav prenosu. Dokument nebol odoslaný.")
+                }
                 self.original = nil
                 step = .result
                 wire.receiveLimit = NearbyPayload.maxSigned + 33
@@ -226,7 +265,7 @@ public final class NearbySession {
                 wire.send(.document, original)
             case (.original, .document) where !isMac:
                 wire.receiveLimit = 33
-                let (name, data) = try NearbyPayload.unpack(bytes)
+                let (name, data) = try NearbyPayload.unpack(bytes, extensions: NearbyPayload.kinds)
                 sourceDigest = Data(SHA256.hash(data: data))
                 step = .signing
                 phase = .reviewing
@@ -271,7 +310,8 @@ public final class NearbySession {
         guard !acceptedHere, step == .accept, let wire else { return }
         acceptedHere = true
         phase = .waiting
-        wire.send(.accept)
+        // A phone with build 56 or older refuses anything but an empty frame.
+        wire.send(.accept, isMac && peerFlags != nil ? Data([readsSectigo ? 1 : 0]) : Data())
         do { try advance() } catch { failure(error) }
     }
 
@@ -322,20 +362,20 @@ public final class NearbySession {
         alarm = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
             guard let self, !self.searchAgain() else { return }
-            self.fail(Self.timeoutMessage(for: self.phase, isMac: self.isMac))
+            self.fail(Self.timeoutMessage(for: self.phase, isMac: self.isMac, desk: self.desk))
         }
     }
 
-    static func timeoutMessage(for phase: Phase, isMac: Bool) -> String {
+    static func timeoutMessage(for phase: Phase, isMac: Bool, desk: NearbyDesk = .mac) -> String {
         switch phase {
         case .searching:
             return isMac
-                ? "Mac nenašiel iPhone. Skontrolujte Wi-Fi a prístup k lokálnej sieti. Na iPhone otvorte Chevron7. Ak sa nespojí, zvoľte Prijať z Macu."
-                : "Mac sa nepripojil. Skontrolujte Wi-Fi a prístup k lokálnej sieti na oboch zariadeniach."
+                ? "\(desk.name) nenašiel iPhone. Skontrolujte Wi-Fi a prístup k lokálnej sieti. Na iPhone otvorte Chevron7. Ak sa nespojí, zvoľte Prijať \(desk.from)."
+                : "\(desk.name) sa nepripojil. Skontrolujte Wi-Fi a prístup k lokálnej sieti na oboch zariadeniach."
         case .connecting:
             return isMac
-                ? "Mac našiel iPhone, ale spojenie sa nepodarilo vytvoriť. PDF nebolo odoslané. Skontrolujte Wi-Fi na oboch zariadeniach."
-                : "Spojenie s Macom sa nepodarilo vytvoriť. Skontrolujte Wi-Fi na oboch zariadeniach."
+                ? "\(desk.name) našiel iPhone, ale spojenie sa nepodarilo vytvoriť. Dokument nebol odoslaný. Skontrolujte Wi-Fi na oboch zariadeniach."
+                : "Spojenie \(desk.with) sa nepodarilo vytvoriť. Skontrolujte Wi-Fi na oboch zariadeniach."
         case .compare, .waiting:
             return "Čas na potvrdenie spojenia vypršal. Skontrolujte párovanie na oboch zariadeniach."
         default:
@@ -369,6 +409,7 @@ public final class NearbySession {
 
     private func stop() {
         alarm?.cancel()
+        outdated?.cancel()
         browser?.cancel()
         browser = nil
         server?.cancel()
@@ -379,6 +420,7 @@ public final class NearbySession {
         newKey = nil
         key = nil
         step = .done
+        onRelease = nil
         onDocument = nil
         onResult = nil
         onFailure = nil

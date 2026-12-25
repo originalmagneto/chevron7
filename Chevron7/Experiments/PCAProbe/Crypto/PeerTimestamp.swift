@@ -35,7 +35,7 @@ enum PeerTimestamp {
     private static let ecdsa384 = Data([6, 8, 0x2a, 0x86, 0x48, 0xce, 0x3d, 4, 3, 3])
     private static let pkcs = Data([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1])
     private static let tstInfo = pkcs + [9, 16, 1, 4]
-    private static let policy = Data([0x60, 0x38, 0x0d, 6, 3, 1, 0x87, 0x68]) // 2.16.56.13.6.3.1.1000
+    static let policy = Data([0x60, 0x38, 0x0d, 6, 3, 1, 0x87, 0x68]) // 2.16.56.13.6.3.1.1000
     private static let v1 = Data([2, 1, 1])
 
     // All callers use bounded inputs smaller than maxReplyBytes.

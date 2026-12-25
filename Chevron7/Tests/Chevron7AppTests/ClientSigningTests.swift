@@ -43,7 +43,8 @@ final class ClientSigningTests: XCTestCase {
     private static let signature = Data("% podpis\n%%EOF\n".utf8)
     private var mac = ClientMemoryTransport()
     private var phone = ClientMemoryTransport()
-    private var verified: [(original: Data, signed: Data, access: Data)] = []
+    private var verified: [(original: Data, signed: Data, access: Data, list: Data)] = []
+    private var list: Data? = Data([0xe2])
     private var refusal: NearbyVerification.Failure?
     private var duringVerification: () async -> Void = {}
     private var connections = 0
@@ -55,10 +56,13 @@ final class ClientSigningTests: XCTestCase {
 
     private func flow(access: RemoteAccess? = nil) -> ClientSigningCoordinator {
         ClientSigningCoordinator(services: ClientSigningServices(
-            preflight: { _ in },
+            preflight: { [self] _ in
+                guard let list else { throw NearbyVerification.Failure.unavailable }
+                return list
+            },
             holder: { _, proof in String(decoding: proof.leaf, as: UTF8.self) },
             verify: { [self] in
-                verified.append(($0, $1, $2))
+                verified.append(($0, $1, $2, $3))
                 await duringVerification()
                 if let refusal { throw refusal }
             },
@@ -79,7 +83,7 @@ final class ClientSigningTests: XCTestCase {
         let url = makeTemporaryDirectory("client").appendingPathComponent("Zmluva.pdf")
         try bytes.write(to: url)
         await store.addDocuments(at: [url], selectLast: true)
-        XCTAssertTrue(store.canSignNearby)
+        XCTAssertTrue(store.canSignRemotely)
         return (store, url, bytes)
     }
 
@@ -133,6 +137,7 @@ final class ClientSigningTests: XCTestCase {
         XCTAssertEqual(verified.count, 1)
         XCTAssertEqual(verified.first?.original, bytes)
         XCTAssertEqual(verified.first?.access, Data("Jana Vzorová".utf8))
+        XCTAssertEqual(verified.first?.list, list, "The list loaded before the invitation")
         XCTAssertEqual(store.step, .done, store.lastError ?? "")
         XCTAssertEqual(try outputs(beside: source), ["Zmluva_podpisane.pdf"])
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(store.signedOutputURL)), bytes + Self.signature)
@@ -141,6 +146,16 @@ final class ClientSigningTests: XCTestCase {
         XCTAssertFalse(store.clientMissedReceipt)
         XCTAssertEqual(store.outputFormat, .attachedASIC, "The next document keeps the chosen format")
         XCTAssertFalse(ClientSigningCoordinator.awaitsReturn)
+    }
+
+    /// The client's iPhone always adds a Sectigo stamp. Without its list nobody may sign for this Mac.
+    func testNoInvitationWithoutTheRevocationList() async throws {
+        list = nil
+        let (store, source, _) = try await openStore()
+        await store.sign(viaMobile: true, mobileMethod: .chevron7Client, phone: flow())
+        XCTAssertNotNil(store.lastError)
+        XCTAssertEqual(connections, 0)
+        XCTAssertEqual(try outputs(beside: source), [])
     }
 
     /// An office the service refuses never sees a link and never contacts the relay.
@@ -220,7 +235,7 @@ final class ClientSigningTests: XCTestCase {
     }
 
     func testRefusedReturnIsNotSavedAndWarnsAgainstSigningAgain() async throws {
-        for failure in [NearbyVerification.Failure.otherPerson, .rejected] {
+        for failure in [NearbyVerification.Failure.otherPerson, .rejected, .evidence] {
             mac = ClientMemoryTransport()
             phone = ClientMemoryTransport()
             try await setUp()
@@ -236,6 +251,7 @@ final class ClientSigningTests: XCTestCase {
             let text = try XCTUnwrap(store.lastError)
             XCTAssertTrue(text.hasSuffix("Podpis neopakujte, kým si výsledok neoveríte s klientom."), text)
             XCTAssertEqual(text.components(separatedBy: "neopakujte").count, 2, text)
+            XCTAssertEqual(text.contains("v iPhone klienta"), failure == .evidence, text)
         }
     }
 

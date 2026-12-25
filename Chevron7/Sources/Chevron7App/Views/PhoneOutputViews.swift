@@ -10,11 +10,10 @@ struct PhoneFolderSelection: Equatable {
     let consent: String
     var syncsInk: Bool { !consent.isEmpty && consent == SignatureLibrarySync.key(for: bookmark) }
     var automatic: Bool { !bookmark.isEmpty && PhoneOutputFolder.isAutomatic(bookmark) }
-    static let cloudError = "iCloud Drive nie je dostupný. Skontrolujte účet Apple a iCloud Drive v Systémových nastaveniach."
 }
 
-/// "Moje podpisy" and their background sync. Hidden until iCloud is provisioned for release.
-/// A stored folder choice must not bring any of it back. Dokumenty do not depend on it.
+/// The exchange of graphic signatures with the phone. Hidden in releases until two real devices pass the check.
+/// A stored consent must not bring any of it back. Dokumenty and the local signatures do not depend on it.
 enum PhoneSync {
     static let infoKey = "Chevron7PhoneSync"
     static let isAvailable = isEnabled(Bundle.main.object(forInfoDictionaryKey: infoKey))
@@ -30,7 +29,7 @@ struct DocumentFolderSettings: View {
             DocumentFolderName()
             DocumentFolderButtons()
         } footer: {
-            Text("Najprv zapnite Dokumenty v Chevron7 na iPhone, potom tu pripojte ten istý priečinok. Na oboch zariadeniach použite rovnaký Apple účet. Odpojením sa súbory neodstránia." + (PhoneSync.isAvailable ? " Synchronizáciu grafických podpisov zapnete v okne Moje podpisy." : ""))
+            Text("Najprv zapnite Dokumenty v Chevron7 na iPhone, potom tu pripojte ten istý priečinok. Na oboch zariadeniach použite rovnaký Apple účet. Odpojením sa súbory neodstránia." + (PhoneSync.isAvailable ? " Synchronizáciu grafických podpisov zapnete v časti Podpisovanie › Grafické podpisy." : ""))
         }
     }
 }
@@ -42,10 +41,11 @@ struct DocumentFolderName: View {
     var body: some View {
         if !bookmark.isEmpty {
             if let folder = try? PhoneOutputFolder.resolve(bookmark) {
+                let name = PhoneOutputFolder.displayName(for: folder)
                 Button { NSWorkspace.shared.open(folder) } label: {
-                    Label(PhoneOutputFolder.displayName(for: folder), systemImage: "folder")
+                    Label(name, systemImage: "folder")
                         .lineLimit(1).truncationMode(.middle).privacySensitive()
-                }.buttonStyle(.plain).help("Otvoriť priečinok vo Finderi")
+                }.buttonStyle(.plain).help("Otvoriť vo Finderi: \(name)")
             } else {
                 Text("Priečinok nie je dostupný. Pripojte ho znova.").foregroundStyle(.secondary)
             }
@@ -56,6 +56,8 @@ struct DocumentFolderName: View {
 /// The person confirms the folder in the system panel once. The app never searches for another one.
 struct DocumentFolderButtons: View {
     var prominent = false
+    /// False when the iCloud folder is the one that cannot be used.
+    var offersCloud = true
     @AppStorage("phoneOutput.folder") private var bookmark = Data()
     @AppStorage("phoneOutput.inkConsent") private var inkConsent = ""
     @State private var choosing = false
@@ -94,13 +96,13 @@ struct DocumentFolderButtons: View {
             Button("Zmeniť priečinok") { connect(change) }
             Button("Zrušiť", role: .cancel) {}
         } message: { _ in
-            Text("Synchronizácia grafických podpisov sa vypne. V novom priečinku ju môžete zapnúť v okne Moje podpisy. Doterajšie súbory zostanú na mieste.")
+            Text("Synchronizácia grafických podpisov sa vypne. V novom priečinku ju môžete zapnúť v Nastaveniach, v časti Podpisovanie › Grafické podpisy. Doterajšie súbory zostanú na mieste.")
         }
     }
 
     @ViewBuilder private var buttons: some View {
         Group {
-            if prominent { cloud.buttonStyle(.borderedProminent) } else { cloud }
+            if prominent { cloud.buttonStyle(.borderedProminent) } else if offersCloud { cloud }
             Button("Vybrať iný priečinok…") { start = nil; choosing = true }
             if !bookmark.isEmpty {
                 Button("Odpojiť") { inkConsent = ""; bookmark = Data(); message = nil }
@@ -119,7 +121,7 @@ struct DocumentFolderButtons: View {
 
     private func request(_ folder: URL) {
         let change = Change(selection: selection, folder: folder)
-        if selection.syncsInk { pending = change } else { connect(change) }
+        if PhoneSync.isAvailable, selection.syncsInk { pending = change } else { connect(change) }
     }
 
     private func connect(_ change: Change) {
@@ -161,10 +163,7 @@ struct DocumentCopyButton: View {
     @State private var saved = false
     @State private var failed = false
 
-    private var alreadyThere: Bool {
-        guard let folder = try? PhoneOutputFolder.resolve(bookmark) else { return false }
-        return folder.resolvingSymlinksInPath().path == output.deletingLastPathComponent().resolvingSymlinksInPath().path
-    }
+    private var alreadyThere: Bool { PhoneOutputFolder.holds(output, in: bookmark) }
 
     var body: some View {
         if !bookmark.isEmpty {

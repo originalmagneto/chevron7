@@ -122,6 +122,7 @@ struct RootView: View {
                     Label("Pridať ďalší podpis", systemImage: "signature")
                 }
                 .disabled(!signingStore.canAddFurtherSignature)
+                ShareLink("Poslať…", item: url)
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 } label: {
@@ -254,14 +255,9 @@ struct RootView: View {
             List(selection: $selection) {
                 Section {
                     ForEach(SidebarSection.allCases) { section in
-                        Label {
-                            Text(section.rawValue)
-                                .fontWeight(selection == section ? .semibold : .regular)
-                        } icon: {
-                            ChevronSymbolTile(symbol: section.symbol, size: 22)
-                        }
-                        .tag(section)
-                        .padding(.vertical, 2)
+                        SidebarSectionRow(section: section, isSelected: selection == section,
+                                          newDocuments: section == .documents ? model.documentWatcher.inbox.count : 0)
+                            .tag(section)
                     }
                 } header: {
                     HStack(spacing: 7) {
@@ -484,6 +480,10 @@ struct RootView: View {
             .task(id: model.pendingConversionOpen.requestCount) {
                 if let id = model.pendingConversionOpen.take() { openPendingConversion(id) }
             }
+            // A click on the notification only shows the list. Nothing opens for signing.
+            .task(id: model.documentWatcher.openRequests) {
+                if model.documentWatcher.takeOpenRequest() { selection = .documents }
+            }
             .confirmationDialog("Zahodiť rozpracovanú konverziu?",
                                 isPresented: Binding(get: { pendingOpenToConfirm != nil },
                                                      set: { if !$0 { pendingOpenToConfirm = nil } }),
@@ -676,7 +676,7 @@ struct RootView: View {
             SigningFlowView(store: signingStore, openFiles: openMoreFiles,
                             assistantTip: assistantReminder)
         case .documents:
-            DocumentsView(canOpen: signingStore.canOpenDocuments) { url in
+            DocumentsView(canOpen: signingStore.canOpenDocuments, watcher: model.documentWatcher) { url in
                 selection = .signing
                 Task { await signingStore.loadDocument(at: url) }
             }
@@ -876,5 +876,24 @@ private struct DonateButton: View {
     private var ink: Color {
         let c = SidebarDonateLink.brandInk
         return Color(.sRGB, red: c.red, green: c.green, blue: c.blue)
+    }
+}
+
+/// One of the four main rows. The number says how many unsigned documents came from another device.
+struct SidebarSectionRow: View {
+    let section: RootView.SidebarSection
+    let isSelected: Bool
+    var newDocuments = 0
+
+    var body: some View {
+        Label {
+            Text(section.rawValue)
+                .fontWeight(isSelected ? .semibold : .regular)
+        } icon: {
+            ChevronSymbolTile(symbol: section.symbol, size: 22)
+        }
+        .padding(.vertical, 2)
+        .badge(newDocuments)
+        .accessibilityValue(newDocuments > 0 ? "\(DocumentArrivals.phrase(newDocuments)) na podpis" : "")
     }
 }

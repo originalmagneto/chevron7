@@ -8,13 +8,13 @@ final class NearbyPairTests: XCTestCase {
         let discovery = NearbySession.timeoutMessage(for: .searching, isMac: true)
         XCTAssertTrue(discovery.contains("nenašiel"))
         let connection = NearbySession.timeoutMessage(for: .connecting, isMac: true)
-        XCTAssertTrue(connection.contains("PDF nebolo odoslané"))
+        XCTAssertTrue(connection.contains("Dokument nebol odoslaný"))
         XCTAssertFalse(connection.contains("Podpis neopakujte"))
         for phase in [NearbySession.Phase.reviewing, .verifying, .delivering] {
             for isMac in [true, false] {
                 let message = NearbySession.timeoutMessage(for: phase, isMac: isMac)
                 XCTAssertTrue(message.contains("Podpis neopakujte"))
-                XCTAssertFalse(message.contains("nebolo odoslané"))
+                XCTAssertFalse(message.contains("odoslan"))
             }
         }
     }
@@ -31,6 +31,21 @@ final class NearbyPairTests: XCTestCase {
         XCTAssertNil(NearbyPair.secret(for: first + "x", key: nil))
         XCTAssertNotEqual(NearbyPair.secret(for: invitation, key: trusted),
                           NearbyPair.secret(for: NearbyPair.name(key: trusted), key: trusted))
+    }
+
+    /// Released desks parse the name as any other UUID and released phones advertise a random one, version 4.
+    func testANewPhoneCarriesItsFlagsInTheName() throws {
+        for key in [nil, NearbyPair.random()] {
+            for flags: UInt8 in [0, 1, 255] {
+                let name = NearbyPair.name(key: key, id: NearbyPair.flagged(flags))
+                XCTAssertEqual(NearbyPair.flags(name), flags)
+                XCTAssertNotNil(NearbyPair.secret(for: name, key: key))
+            }
+            XCTAssertNil(NearbyPair.flags(NearbyPair.name(key: key)))
+        }
+        XCTAssertNotEqual(NearbyPair.flagged(0), NearbyPair.flagged(0))
+        XCTAssertNil(NearbyPair.flags("C7-"))
+        XCTAssertNil(NearbyPair.flags(""))
     }
 
     func testCommitmentRequiresOriginalTLSBindingAndNonce() throws {
@@ -61,5 +76,48 @@ final class NearbyPairTests: XCTestCase {
         XCTAssertThrowsError(try NearbyPayload.document(name: "a.pdf", bytes: Data()))
         XCTAssertThrowsError(try NearbyPayload.unpack(Data([255, 1, 2])))
         XCTAssertThrowsError(try NearbyPayload.unpack(Data([1, 255, 0])))
+    }
+
+    /// Remote signing uses the default, so a container never gets into it.
+    func testOnlyADeviceOfTheSamePersonMaySendAContainer() throws {
+        let bytes = Data("synthetic".utf8), kinds = NearbyPayload.kinds
+        for name in ["Zmluva č. 1.asice", "A.SCE", "a.pdf"] {
+            let frame = try NearbyPayload.document(name: name, bytes: bytes, extensions: kinds)
+            let (read, value) = try NearbyPayload.unpack(frame, extensions: kinds)
+            XCTAssertEqual(read, name)
+            XCTAssertEqual(value, bytes)
+            XCTAssertEqual(NearbySession.isContainer(name), name != "a.pdf")
+            guard name != "a.pdf" else { continue }
+            XCTAssertThrowsError(try NearbyPayload.document(name: name, bytes: bytes))
+            XCTAssertThrowsError(try NearbyPayload.unpack(frame))
+        }
+        for name in [".asice", ".sce", "a.asics", "a.zip", "asice", "a/b.asice"] {
+            XCTAssertThrowsError(try NearbyPayload.document(name: name, bytes: bytes, extensions: kinds), name)
+        }
+    }
+
+    func testAContainerWaitsForAPhoneThatTakesIt() {
+        let old = NearbyPair.name(key: nil), other = NearbyPair.name(key: nil)
+        let first = NearbyPair.name(key: nil, id: NearbyPair.flagged(0)), new = NearbyPair.name(key: nil, id: NearbyPair.flagged(1))
+        func choice(_ names: [String], tried: Set<String> = [], paired: Bool = true, container: Bool = true) -> NearbyPair.Choice {
+            NearbyPair.choice(names, tried: tried, paired: paired, container: container)
+        }
+        for name in [old, first, new] {
+            XCTAssertEqual(choice([name], container: false), .connect(name))
+            XCTAssertEqual(choice([name], paired: false, container: false), .connect(name))
+        }
+        XCTAssertEqual(choice([]), .wait)
+        XCTAssertEqual(choice([new]), .connect(new))
+        XCTAssertEqual(choice([old, first]), .outdated)
+        XCTAssertEqual(choice([old], paired: false), .outdated)
+        XCTAssertEqual(choice([old, new, first]), .connect(new), "an old name can stay visible after an update")
+        // Two phones can belong to two people, whatever they can do.
+        XCTAssertEqual(choice([old, new], paired: false), .crowded)
+        XCTAssertEqual(choice([old, other], paired: false), .crowded)
+        XCTAssertEqual(choice([new, first], paired: false, container: false), .crowded)
+        // Untried names go first, then the same ones again.
+        XCTAssertEqual(choice([old, first], tried: [old], container: false), .connect(first))
+        XCTAssertEqual(choice([new], tried: [new]), .connect(new))
+        XCTAssertEqual(choice([old], tried: [new]), .wait, "this phone was already seen with the new version")
     }
 }

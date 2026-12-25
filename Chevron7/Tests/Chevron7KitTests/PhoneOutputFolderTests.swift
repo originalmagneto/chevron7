@@ -98,4 +98,45 @@ final class PhoneOutputFolderTests: XCTestCase {
         XCTAssertThrowsError(try PhoneOutputFolder.defaultBookmark(in: child))
         XCTAssertTrue(try manager.contentsOfDirectory(atPath: other.path).isEmpty)
     }
+
+    /// The Mac gets the documents folder of the iPhone app from the person. The signatures lie beside it.
+    @MainActor func testPickedPhoneFolderExchangesSignaturesBesideTheDocuments() async throws {
+        let manager = FileManager.default
+        let base = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let container = base.appendingPathComponent(PhoneOutputFolder.containerFolder)
+        let documents = container.appendingPathComponent("Documents")
+        try manager.createDirectory(at: documents, withIntermediateDirectories: true)
+        defer {
+            try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: container.path)
+            try? manager.removeItem(at: base)
+        }
+        let picked = try PhoneOutputFolder.bookmark(documents)
+        XCTAssertTrue(PhoneOutputFolder.keepsInkBeside(try PhoneOutputFolder.resolve(picked)))
+        let phone = try SignatureLibrarySyncTests.phoneItem()
+        _ = try InkExchange.sync([phone], deleted: [], in: picked)
+        let store = SignatureAssetStore(applicationSupportRoot: base.appendingPathComponent("Mac"))
+        let mac = SignatureLibrarySync(applicationSupportRoot: base.appendingPathComponent("Mac"))
+        let received = try await mac.synchronize(in: picked, protecting: [])
+        XCTAssertEqual(received.count, 1)
+        let asset = try XCTUnwrap(store.listAssets().first)
+        try store.retire(asset)
+        _ = try await mac.synchronize(in: picked, protecting: [])
+        XCTAssertTrue(try InkExchange.sync([phone], deleted: [], in: picked).isEmpty)
+        XCTAssertTrue(try manager.contentsOfDirectory(atPath: documents.path).isEmpty)
+        XCTAssertEqual(Set(try manager.contentsOfDirectory(atPath: container.path)), ["Documents", "Grafické podpisy"])
+
+        // Dokumenty still work, but macOS refuses the place beside them.
+        try manager.removeItem(at: container.appendingPathComponent("Grafické podpisy"))
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: container.path)
+        XCTAssertThrowsError(try InkExchange.sync([], deleted: [], in: picked)) {
+            XCTAssertEqual($0 as? InkExchange.Problem, .unreachable)
+        }
+        XCTAssertNoThrow(try DocumentLibrary.list(picked))
+
+        let custom = base.appendingPathComponent("Spoločný")
+        try manager.createDirectory(at: custom, withIntermediateDirectories: false)
+        XCTAssertFalse(PhoneOutputFolder.keepsInkBeside(custom))
+        _ = try InkExchange.sync([phone], deleted: [], in: PhoneOutputFolder.bookmark(custom))
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: custom.path), ["Grafické podpisy"])
+    }
 }

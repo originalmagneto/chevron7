@@ -39,11 +39,12 @@ cmake --build "$out/qpdf" --target libqpdf -j "$jobs"
 xcrun --sdk macosx clang++ -isysroot "$sdk" -target arm64-apple-macosx14.0 -std=c++20 -Os -Wall -Wextra \
     -I"$qpdf/include" -c "$ios/PDF/ChevronPDF.cpp" -o "$out/ChevronPDF.o"
 xcrun swiftc -swift-version 6 -target arm64-apple-macosx14.0 -O -parse-as-library \
-    -D LOCAL_SIGNING -D PROBE_TIMESTAMP -import-objc-header "$ios/PDF/ChevronPDF.h" \
-    "$ios/PDF/LocalPDF.swift" "$ios/Signing/"{LocalTimestampTrust,PDFReview,SignatureInspection}.swift \
+    -D LOCAL_SIGNING -D PROBE_TIMESTAMP -D DESK_VERIFIER -Xcc "-I$sdk/usr/include/libxml2" -import-objc-header "$ios/PDF/ChevronPDF.h" \
+    "$ios/PDF/LocalPDF.swift" "$ios/Signing/"{LocalTimestampTrust,SectigoTimestamp,TimestampService,PDFReview,SignatureInspection,SignedXML,SignedContainer,ContainerSignature}.swift \
+    "$ios/Core/ZipArchive.swift" "$ios/Interface/ContainedPreview.swift" \
     "$probe/"{PCAVerifier,PeerQualifiedCertificate,PeerCMS,PeerTimestamp}.swift \
     "$here/"{NearbyVerification,VerifierMain}.swift "$out/ChevronPDF.o" \
-    "$out/qpdf/libqpdf/libqpdf.a" "$out/jpeg/libjpeg.a" -lz -lc++ -o "$output"
+    "$out/qpdf/libqpdf/libqpdf.a" "$out/jpeg/libjpeg.a" -lz -lxml2 -lc++ -o "$output"
 if otool -L "$output" | tail -n +2 | grep -Ev '^[[:space:]]+(/System/Library/|/usr/lib/|@rpath/libswift)' ; then
     echo "Unexpected verifier runtime dependency" >&2
     exit 1

@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Marián Čuprík
 # SPDX-License-Identifier: EUPL-1.2
 # Refuses a release that is not signed by the expected Developer ID team or that
-# lacks the verifier for signing on the owner's iPhone. Run it before publishing.
+# lacks the verifier for signing on the owner's iPhone. Refuses one whose time stamp
+# lists end within 60 days. Run it before publishing.
 #
 # Usage: check-release-team.sh TEAM_ID /path/to/Chevron7.app|Chevron7.dmg...
 set -euo pipefail
@@ -10,6 +11,10 @@ set -euo pipefail
 team="${1:-}"
 [[ "$team" =~ ^[A-Z0-9]{10}$ && $# -ge 2 ]] || { echo "Usage: $0 TEAM_ID /path/to/Chevron7.app|Chevron7.dmg..." >&2; exit 2; }
 shift
+end="$(sed -nE 's/^ *static let lists = .*\.\.<Date\(timeIntervalSince1970: ([0-9_]+)\)$/\1/p' \
+    "$(dirname "$0")/../iOS/Signing/SectigoTimestamp.swift" | tr -d _)"
+[[ "$end" =~ ^[0-9]+$ ]] && (( end - $(date +%s) >= 60 * 86400 )) \
+    || { echo "The time stamp lists in SectigoTimestamp.swift end within 60 days or cannot be read. Renew them first." >&2; exit 1; }
 requirement="=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$team\""
 
 check() {

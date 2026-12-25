@@ -5,9 +5,10 @@ import Observation
 
 /// What a client's request needs from this build. Tests replace every part.
 struct ClientSigningServices {
-    var preflight: @MainActor (Data) async throws -> Void
+    /// Returns the Sectigo revocation list that `verify` needs.
+    var preflight: @MainActor (Data) async throws -> Data
     var holder: RemoteSender.AccessCheck
-    var verify: @MainActor (_ original: Data, _ signed: Data, _ access: Data) async throws -> Void
+    var verify: @MainActor (_ original: Data, _ signed: Data, _ access: Data, _ list: Data) async throws -> Void
     var transport: @MainActor (RemoteEndpoint) -> any RemoteTransport
     /// Nil when the relay admits every copy of Chevron7 that has its token.
     var access: RemoteAccess?
@@ -26,9 +27,19 @@ struct ClientSigningServices {
               let library = RemoteLinkLibrary(contentsOf: contents
                 .appendingPathComponent("Frameworks/libchevron7_remote.dylib")) else { return nil }
         return ClientSigningServices(
-            preflight: { try await NearbyVerification.check(original: $0, executable: helper) },
+            preflight: {
+                try await NearbyVerification.check(original: $0, executable: helper)
+                // The client's iPhone always adds a Sectigo time stamp. Nobody may sign what this Mac could not check.
+                guard let list = try await NearbyVerification.timeEvidence(executable: helper, load: NearbyVerification.revocationList) else {
+                    throw PhoneSigningError(message: "Údaje na kontrolu časovej pečiatky sa nepodarilo načítať. Pozvánka nevznikla. Skúste to neskôr.")
+                }
+                return list
+            },
             holder: { try await NearbyVerification.holder(message: $0, proof: $1, issuer: issuer, executable: helper) },
-            verify: { try await NearbyVerification.check(original: $0, signed: $1, access: $2, executable: helper) },
+            verify: {
+                try await NearbyVerification.checkReturn(original: $0, signed: $1, access: $2, list: $3, executable: helper,
+                                                         load: NearbyVerification.revocationList)
+            },
             transport: { IrohTransport($0, relay: relay, library: library) },
             access: relay.access.flatMap(URL.init(string:)).map { RemoteAccess(service: $0) },
             serverName: relay.serverName)
@@ -54,6 +65,7 @@ final class ClientSigningCoordinator: PhoneSigning {
     private var returned = false
     private var sender: RemoteSender?
     @ObservationIgnored private let services: ClientSigningServices
+    @ObservationIgnored private var preparation: Task<Data, Error>?
     @ObservationIgnored private var announcement: Task<Void, Error>?
     @ObservationIgnored private var continuation: CheckedContinuation<(Data, RemotePerson), Error>?
     private static weak var current: ClientSigningCoordinator?
@@ -82,7 +94,9 @@ final class ClientSigningCoordinator: PhoneSigning {
     func sign(name: String, pdf: Data) async throws -> SignedConversionResult {
         guard !started, !cancelled else { throw CancellationError() }
         started = true
-        try await services.preflight(pdf)
+        let preparation = Task { try await services.preflight(pdf) }
+        self.preparation = preparation
+        let list = try await preparation.value
         guard !cancelled else { throw CancellationError() }
         // Issues the invitation, so its time starts only now.
         let sender = try RemoteSender(name: name, pdf: pdf, checkAccess: services.holder)
@@ -116,7 +130,9 @@ final class ClientSigningCoordinator: PhoneSigning {
         }
         guard !cancelled else { throw CancellationError() }
         // The client cannot simply sign again. A verified file is kept even when the connection ends now.
-        try await services.verify(pdf, signed, person.certificate)
+        do { try await services.verify(pdf, signed, person.certificate, list) } catch NearbyVerification.Failure.evidence {
+            throw PhoneSigningError(message: "Časovú pečiatku sa nepodarilo skontrolovať, súbor sme neuložili. Podpísaný súbor je v iPhone klienta.")
+        }
         guard !cancelled else { throw CancellationError() }
         return SignedConversionResult(pdfData: signed, asicData: nil, signedAt: Date(),
                                       signatureLabel: "\(person.name), Chevron7 na iPhone", isLegallyBinding: true)
@@ -146,6 +162,7 @@ final class ClientSigningCoordinator: PhoneSigning {
     func cancel() {
         guard !saved, !cancelled else { return }
         cancelled = true
+        preparation?.cancel()
         announcement?.cancel()
         sender?.cancel()
     }

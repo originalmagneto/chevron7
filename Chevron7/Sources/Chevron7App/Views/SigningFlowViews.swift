@@ -99,17 +99,7 @@ struct SigningIntakeView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Button(action: openFiles) {
-                    HStack(spacing: 12) {
-                        Label("Vybrať súbory…", systemImage: "folder")
-                        Text("⌘O")
-                            .font(.callout)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, 4)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                sources
 
                 Text("Podporované obrázky · JPEG, PNG, TIFF a HEIC")
                     .font(.caption)
@@ -154,6 +144,29 @@ struct SigningIntakeView: View {
         }
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
+    }
+
+    var sources: some View {
+        HStack(spacing: 12) {
+            Button(action: openFiles) {
+                HStack(spacing: 12) {
+                    Label("Vybrať súbory…", systemImage: "folder")
+                    Text("⌘O")
+                        .font(.callout)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+
+            ContinuityCameraButton(title: "Naskenovať iPhonom…") { pdf in
+                Task { await store.importScan(pdfData: pdf) }
+            }
+            .controlSize(.large)
+            .fixedSize()
+            .disabled(!store.canOpenDocuments)
+        }
     }
 }
 
@@ -302,7 +315,8 @@ struct SigningPrepareView: View {
         .sheet(isPresented: $store.isAskingForSigningPIN) {
             SigningPINSheet(store: store)
         }
-        .focusedSceneValue(\.requestClientSignature, store.canSignNearby ? { requestsClientSignature = true } : nil)
+        .modifier(UnsignedCopyAction(store: store))
+        .focusedSceneValue(\.requestClientSignature, store.canSignRemotely ? { requestsClientSignature = true } : nil)
         .sheet(isPresented: $showsNearbyOptions) {
             NearbySigningSheet(store: store).interactiveDismissDisabled()
         }
@@ -604,6 +618,7 @@ struct SigningPrepareView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try pdf.data.write(to: url, options: [.atomic])
+            DocumentLibrary.noteOwn(url)
         } catch {
             store.lastError = "PDF sa nepodarilo uložiť: \(error.localizedDescription)"
         }
@@ -823,6 +838,11 @@ struct SigningPrepareView: View {
                             .font(.caption2)
                             .chevronDetail()
                     }
+                    if NearbyVerification.isAvailable, let refusal = store.nearbyRefusal {
+                        Text(refusal)
+                            .font(.caption2)
+                            .chevronDetail()
+                    }
                 }
 
                 Divider().opacity(0.5)
@@ -919,7 +939,7 @@ struct SigningPrepareView: View {
 
                 if store.includeVisibleSignature, !store.bakedVisualStampIsBlocked, let visualState {
                     Divider().opacity(0.5)
-                    VisibleAppearanceInspector(state: visualState)
+                    SignatureArtworkPicker(state: visualState)
                 }
             }
             .inspectorCard(cornerRadius: 12, padding: 12)
@@ -998,14 +1018,14 @@ struct MobileSignButton: View {
     /// Internal for the snapshot test, a closed menu does not draw its items.
     @ViewBuilder var choices: some View {
         if nearbyAvailable {
-            Section(prefersNearby ? "Odporúčané" : "Iba PDF do 32 MB") {
+            Section(prefersNearby ? "Odporúčané" : "PDF alebo podpísaný .asice do 32 MB") {
                 Button("Chevron7 na iPhone", systemImage: "laptopcomputer.and.iphone", action: openNearby)
-                    .disabled(!prefersNearby)
+                    .disabled(!store.canSignNearby)
             }
             if clientAvailable {
                 Section("Podpis inej osoby") {
                     Button("Požiadať klienta o podpis…", systemImage: "person.badge.shield.checkmark", action: requestClient)
-                        .disabled(!store.canSignNearby)
+                        .disabled(!store.canSignRemotely)
                 }
             }
             Section("Cez QR kód") { otherApps }
@@ -1048,7 +1068,8 @@ struct MobileSignButton: View {
     }
 
     private var help: String {
-        if store.sourceSignatureKind == .asicContainer { return "Do kontajnera ASiC-E sa podpis mobilom pridať nedá." }
+        if nearbyAvailable, let refusal = store.nearbyRefusal { return refusal }
+        if !prefersNearby, store.sourceSignatureKind == .asicContainer { return "Do kontajnera ASiC-E sa podpis mobilom pridať nedá." }
         if !prefersNearby, store.preservesSourceBytes, store.includeVisibleSignature {
             return "Mobilom sa do podpísaného PDF pečiatka vložiť nedá. Vypnite pečiatku alebo podpíšte kartou."
         }
@@ -1118,6 +1139,7 @@ struct SigningDoneView: View {
             .inspectorColumnWidth(min: 300, ideal: MacOS27Layout.inspectorIdealWidth, max: 480)
         }
         .toolbar {
+            if let url = store.signedOutputURL { SendToolbarItem(files: [url]) }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     isInspectorPresented.toggle()
@@ -1154,9 +1176,12 @@ struct SigningDoneView: View {
             .glassCard(cornerRadius: 12, padding: 6)
 
             if let url = store.signedOutputURL {
-                Text(url.lastPathComponent)
+                Label(url.lastPathComponent, systemImage: "doc")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                    .fileDrag(url)
+                    .help("Potiahnite súbor do e-mailu alebo do Findera")
             }
         }
         .padding(14)
@@ -1173,8 +1198,8 @@ struct SigningDoneView: View {
                     Text("Podpis je úspešne uložený")
                         .font(.headline)
                     if let method = store.lastMobileSigningMethod, method.usesChevron7 {
-                        Text(method == .chevron7 ? "Podpis z iPhonu s časovou pečiatkou BOSA"
-                             : "Podpis klienta s časovou pečiatkou BOSA").font(.caption)
+                        Text(method == .chevron7 ? "Podpis z iPhonu s časovou pečiatkou"
+                             : "Podpis klienta s časovou pečiatkou").font(.caption)
                         if store.clientMissedReceipt {
                             Text("Spojenie sa skončilo skôr, než klient dostal potvrdenie. Dajte mu vedieť, že podpis máte.")
                                 .foregroundStyle(.orange).font(.caption).fixedSize(horizontal: false, vertical: true)
@@ -1239,6 +1264,7 @@ struct SigningDoneView: View {
                         let signature = store.resultAddedSignature
                         ForEach(SigningTimestampPresentation.authorityRows(
                             mobileMethod: store.lastMobileSigningMethod,
+                            container: store.sourceSignatureKind == .asicContainer,
                             settingsAuthorityName: (store.lastTimestampAuthority ?? store.settings.activeTSA).name,
                             settingsAuthorityURL: (store.lastTimestampAuthority ?? store.settings.activeTSA).url,
                             validatedAuthority: store.resultSignatureState.phase == .validated
@@ -1356,6 +1382,11 @@ struct SigningBatchView: View {
 
             StickyActionBar {
                 actionBar
+            }
+        }
+        .toolbar {
+            if store.batchPhase == .completed || store.batchPhase == .cancelled, !store.batchOutputs.isEmpty {
+                SendToolbarItem(files: store.batchOutputs)
             }
         }
         .alert(item: $store.batchErrorDecisionRequest) { request in
@@ -1716,6 +1747,8 @@ struct SigningBatchView: View {
                         .truncationMode(.middle)
                     }
                 }
+                .contentShape(Rectangle())
+                .fileDrag(item.state == .signed ? item.outputURL : nil)
 
                 Spacer(minLength: 0)
 
@@ -2113,7 +2146,7 @@ struct SigningBatchView: View {
     }
 
     private func revealOutputs() {
-        let outputs = store.batchItems.compactMap(\.outputURL)
+        let outputs = store.batchOutputs
         guard !outputs.isEmpty else { return }
         NSWorkspace.shared.activateFileViewerSelecting(outputs)
     }

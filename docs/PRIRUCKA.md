@@ -42,8 +42,26 @@ Nástroje Chevron7 v tomto režime pracujú so spoločným priečinkom `~/Chevro
 1. Otvorte PDF cez `⌘O`, potiahnutím do okna, dvojklikom alebo cez **Otvoriť v** vo Finderi. Vo Finderi môžete použiť aj samostatnú rýchlu akciu. Pri podpise v okne aplikácie sa výsledok uloží vedľa pôvodného súboru s príponou `_podpisane`. Ak tam už taký súbor je, nový dostane číslo, napríklad `zmluva_podpisane (2).pdf`. Ak do priečinka nemožno zapisovať alebo ak z inej aplikácie potiahnete obrázok či dokument bez pôvodnej cesty, výsledok nájdete vo výstupnom priečinku aplikácie.
 2. Ak vyberiete alebo potiahnete do okna viac PDF naraz, otvorí sa [kontrola dávky](#dávkové-podpisovanie). Ak ste ich pridávali po jednom, použite vo fronte **Podpísať všetky**. Kontajner ASiC-E otvorte samostatne.
 3. Vyberte formát, certifikát a voliteľne vizuálny podpis a kvalifikovanú časovú pečiatku.
-4. Podpíšte cez **Podpísať KEP** (karta v čítačke) alebo **Podpísať mobilom** (občiansky preukaz s NFC cez iPhone).
+4. Podpíšte cez **Podpísať KEP** (karta v čítačke) alebo telefónom (občiansky preukaz s NFC). Tlačidlo sa volá **Podpísať na iPhone**, ak dokument vie prevziať váš iPhone s Chevron7, inak **Podpísať mobilom**.
 5. Skontrolujte výsledok. Obrazovka po podpise ukáže podpisy dokumentu a ich overenie.
+
+### Sken z iPhonu na podpis
+
+Na prvej obrazovke Podpisovania kliknite na **Naskenovať iPhonom…** a zvoľte **Skenovať dokumenty**. iPhone alebo iPad musí byť prihlásený do toho istého Apple účtu. Po naskenovaní vyberiete, kam sa sken uloží, a uložené PDF sa otvorí na podpis. Podpísaný súbor vznikne vedľa neho. Ak ukladanie zrušíte, Chevron7 sa opýta, či má sken zahodiť. V **Dokumentoch** sa sken pridá rovno do spoločného priečinka. Uložiť ho inam ponúkne aplikácia iba vtedy, keď sa pridať nedá.
+
+### Poslanie dokumentu
+
+Tlačidlo **Poslať** hore v okne odovzdá súbor do Mailu, cez AirDrop alebo inej aplikácii. Nájdete ho po podpise, po dokončenej alebo zrušenej dávke, v **Dokumentoch** pri vybranom dokumente a po zaručenej konverzii. Z dávky pošle všetky podpísané súbory, spoločný kontajner iba raz. Z konverzie pošle iba súbor pre klienta, nie záznam o konverzii. V ponuke dokumentu v **Dokumentoch** a v zozname podpísaných dokumentov v bočnom paneli je **Poslať…**. Dokument, ktorý je iba v iCloude, najprv stiahnite.
+
+Súbor môžete aj potiahnuť do e-mailu alebo do Findera: v Dokumentoch za ikonu alebo názov, po podpise za názov pod náhľadom a v dávke za názov podpísaného dokumentu. Vždy vznikne kópia a originál zostane na mieste.
+
+### Dokumenty z iného zariadenia
+
+V **Dokumentoch** sú PDF a kontajnery .asice, ktoré máte spoločné na Macu, iPade a iPhone. Keď tam z iného zariadenia pribudne nepodpísané PDF, pri **Dokumentoch** v bočnom paneli sa zobrazí počet a v zozname má riadok označenie **Nový**. Počet zmizne, keď Dokumenty otvoríte. Dokumenty, ktoré pridáte priamo v Chevron7 na tomto Macu, sa nepočítajú. Podpísané súbory a súbory .asice tiež nie.
+
+Ak je Chevron7 spustený a pracujete v inej aplikácii, Mac vás na nové dokumenty upozorní jedným oznámením. Je v ňom iba počet, nikdy názov. Kliknutím otvoríte Dokumenty, nič sa tým nepodpisuje. O povolenie sa Chevron7 opýta raz, keď Dokumenty otvoríte. Rozhodnutie platí aj pre oznámenia o konverziách a podpisoch z Findera a zmeníte ho v Nastaveniach systému v časti Oznámenia.
+
+Dokument otvorený na podpis môžete nechať na iné zariadenie: hore v okne alebo v ponuke Súbor zvoľte **Uložiť bez podpisu do Dokumentov**. Kópia si ponechá názov, nič neprepíše a otvorený dokument sa nezmení. Voľba sa ponúka, keď máte pripojený priečinok a otvorené PDF nie je podpísané ani uložené v Dokumentoch.
 
 ### Podpísané dokumenty a ich overenie
 
@@ -51,7 +69,7 @@ Ak sa súbor po otvorení alebo kontrole dávky zmenil, Chevron7 ho nepodpíše.
 
 Podpísané PDF aj kontajner `.asice` alebo `.sce` otvoríte z Findera dvojklikom, cez **Otvoriť v** alebo potiahnutím na ikonu v Docku. Chevron7 sa v ponuke **Otvoriť v** ponúka aj vtedy, keď kontajnery `.asice` má na Macu na starosti iná aplikácia. Dokument sa otvorí na obrazovke podpisovania so stromom podpisov: pri každom podpise je podpisujúci, druh podpisu (KEP, kvalifikovaná pečať, nekvalifikovaný) a výsledok overenia, a to aj pri podpisoch vnorených v dokumentoch vnútri kontajnera. Najprv sa ukáže rýchle čítanie, overenie voči európskym zoznamom dôveryhodných služieb dobehne na pozadí. **Overiť znova** overenie zopakuje, **Overiť aj na slovensko.sk** otvorí štátnu overovaciu službu v prehliadači. Overenie v aplikácii je informatívne.
 
-K už podpísanému dokumentu pridáte ďalší podpis tlačidlom **Pridať ďalší podpis**. Podpísané PDF ani kontajner sa pritom nemenia: PDF sa nekonvertuje do PDF/A ani sa doň nevpaľuje pečiatka a kontajner sa rozšíri o nový podpis, aby pôvodné podpisy ostali platné. Kontajner rozšíri iba podpis kartou, nie mobilom.
+K už podpísanému dokumentu pridáte ďalší podpis tlačidlom **Pridať ďalší podpis**. Podpísané PDF ani kontajner sa pritom nemenia: PDF sa nekonvertuje do PDF/A ani sa doň nevpaľuje pečiatka a kontajner sa rozšíri o nový podpis, aby pôvodné podpisy ostali platné. Kontajner rozšíri podpis kartou alebo váš iPhone s aplikáciou Chevron7. Aplikácie cez QR kód to nevedia.
 
 ### Autorizácia SAK
 
@@ -84,7 +102,7 @@ Pri občianskom preukaze sa BOK zadáva v okne eID klienta; pri ostatných kart�
 
 ### Časová pečiatka
 
-Obrázky vlastnoručného podpisu spravujete v **Nastavenia ▸ Podpisovanie ▸ Grafické podpisy**, aj bez otvoreného dokumentu. Pridáte tam PNG, JPEG alebo prvú stranu PDF. Odstránený obrázok sa presunie do priečinka, ktorý otvoríte cez **Odstránené vo Finderi**. Pri podpisovaní PDF potom vyberiete, ktorý obrázok sa na stranu umiestni. Obrázok nenahrádza elektronický podpis.
+Obrázky vlastnoručného podpisu spravujete v **Nastavenia ▸ Podpisovanie ▸ Grafické podpisy**, aj bez otvoreného dokumentu. Otvoríte ich aj cez **Súbor ▸ Grafické podpisy…** alebo pri podpisovaní cez **Spravovať grafické podpisy…**. Pridáte tam PNG, JPEG alebo prvú stranu PDF. Ceruzkou obrázok pomenujete, názov sa ukladá už počas písania. Odstránený obrázok sa presunie do priečinka, ktorý otvoríte cez **Odstránené vo Finderi**. Vrátite ho cez **Pridať podpis…**. Pri podpisovaní PDF potom vyberiete, ktorý obrázok sa na stranu umiestni. Obrázok nenahrádza elektronický podpis.
 
 Kvalifikovanú časovú pečiatku zapnete prepínačom pri podpise, v dávke aj v Nastaveniach (Podpisovanie). Ponuka obsahuje iba kvalifikované služby (predvolené Sectigo Qualified, BOSA, ktorá vo svojich podmienkach uvádza nekomerčné použitie, a CA Disig, ktorá vyžaduje zmluvu s Disigom) a vlastné adresy; pri vlastnej adrese aplikácia upozorní, že jej kvalifikáciu nevie overiť. Bez pečiatky sa podpisuje úrovňou B, rovnako ako v aplikácii Autogram. Pri podpise mobilom pridáva pečiatku služba v telefóne a obrazovka po podpise ukáže autoritu, ktorú overenie v pečiatke našlo.
 
@@ -105,7 +123,9 @@ Riadok **Výstup** vždy povie, čo vznikne, napríklad „3 kontajnery, každý
 
 ### Podpis mobilom
 
-Bez čítačky podpíšete dokument občianskym preukazom s NFC a iPhonom. Tlačidlo **Podpísať mobilom** ponúka dve cesty.
+Bez čítačky podpíšete dokument občianskym preukazom s NFC a iPhonom. Tlačidlo **Podpísať na iPhone** alebo **Podpísať mobilom** má šípku, pod ktorou sú tieto cesty.
+
+**Chevron7 na iPhone.** Ak ju vaša verzia ponúka, dokument prejde priamo na váš spárovaný iPhone, bez QR kódu a servera. Pošlete tak PDF aj podpísaný súbor `.asice` alebo `.sce` do 32 MB. Na iPhone si otvorte každý súbor v ňom a potvrďte podpis občianskym preukazom. Nový podpis zahŕňa všetky súbory a vždy má časovú pečiatku Sectigo. Mac pred uložením skontroluje, že sa okrem neho nič nezmenilo, a výsledok uloží vedľa pôvodného súboru. Ak iPhone súbor podpísať nevie, napríklad preto, že je v ňom elektronický formulár, Chevron7 to povie hneď po otvorení. Doložku autorizácie pridáte iba podpisom kartou.
 
 **Autogram v mobile.** Mac dokument zašifruje kľúčom, ktorý pozná len on, nahrá ho na server autogram.slovensko.digital, zobrazí QR kód a čaká. Po naskenovaní kódu aplikáciou [Autogram v mobile](https://sluzby.slovensko.digital/autogram-v-mobile/) telefón dokument podpíše a Mac si podpísaný súbor stiahne, overí a uloží rovnako ako pri karte. Server dokument dešifruje len v pamäti pri podpise a zmaže ho do 24 hodín. Netreba registráciu.
 
@@ -185,7 +205,7 @@ Rozšírenie je pribalené aj v aplikácii, ak ho chcete pridať ručne cez **Pr
   <img src="diagrams/process-zako.svg" alt="Proces zaručenej konverzie" width="100%">
 </p>
 
-Listinu môžete naskenovať aj iPhonom alebo iPadom prihláseným do toho istého Apple účtu: pri listinnom origináli kliknite na **Z iPhonu…** a zvoľte **Naskenovať dokumenty**. Sken sa otvorí ako vybraný PDF súbor. Na zaručenú konverziu ho skenujte farebne a v dostatočnom rozlíšení, aby boli pečiatky a podpisy čitateľné.
+Listinu môžete naskenovať aj iPhonom alebo iPadom prihláseným do toho istého Apple účtu: pri listinnom origináli kliknite na **Z iPhonu…** a zvoľte **Skenovať dokumenty**. Sken sa otvorí ako vybraný PDF súbor. Na zaručenú konverziu ho skenujte farebne a v dostatočnom rozlíšení, aby boli pečiatky a podpisy čitateľné.
 
 ### Bezpečnostné prvky
 

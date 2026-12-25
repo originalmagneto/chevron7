@@ -497,6 +497,7 @@ enum ValidationEvidenceExport {
             guard response == .OK, let url = panel.url else { return }
             do {
                 try data.write(to: url, options: [.atomic])
+                DocumentLibrary.noteOwn(url)
             } catch {
                 onError("Správu o overení sa nepodarilo uložiť: \(error.localizedDescription)")
             }

@@ -30,7 +30,7 @@ struct PDFReview: Sendable {
                 guard plan.previousSignatureCount == info.entries.count else { throw LocalPDF.Failure.changed }
                 restriction = nil
             } catch {
-                restriction = "Štruktúra alebo obmedzenia tohto PDF neumožňujú pridať podpis v iPhone."
+                restriction = "Štruktúra alebo obmedzenia tohto PDF neumožňujú pridať ďalší podpis."
             }
         }
         return PDFReview(inspection: info, restriction: restriction)

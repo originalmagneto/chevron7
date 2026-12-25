@@ -55,8 +55,32 @@ public enum DocumentLibrary {
     private struct Look { let modified: Date; let size: Int; let signed: Bool? }
     private static let seen = OSAllocatedUnfairLock<[URL: Look]>(initialState: [:])
 
-    /// The newest first. Reads file bytes, so call it off the main thread.
-    public static func list(_ grant: Data) throws -> [Item] {
+    /// Files that this app put into a folder and no `DocumentInbox` has heard of yet.
+    private static let own = OSAllocatedUnfairLock<Set<URL>>(initialState: [])
+
+    /// For a file that this app saved past `add`, wherever that is.
+    public static func noteOwn(_ file: URL) {
+        let file = resolved(file.deletingLastPathComponent()).appendingPathComponent(file.lastPathComponent)
+        own.withLock { _ = $0.insert(file) }
+    }
+
+    /// Hands over the names once.
+    static func takeOwn(in grant: Data) -> [String] {
+        guard own.withLock({ !$0.isEmpty }), let folder = try? resolved(PhoneOutputFolder.resolve(grant)) else { return [] }
+        return own.withLock { files in
+            let here = files.filter { $0.deletingLastPathComponent().path == folder.path }
+            files.subtract(here)
+            return here.map(\.lastPathComponent)
+        }
+    }
+
+    private static func resolved(_ folder: URL) -> URL {
+        URL(fileURLWithPath: folder.resolvingSymlinksInPath().path, isDirectory: true)
+    }
+
+    /// The newest first. Reads file bytes, so call it off the main thread. A few of the files that are only
+    /// in iCloud and that `downloads` accepts start arriving.
+    public static func list(_ grant: Data, downloads: (Item) -> Bool = { _ in true }) throws -> [Item] {
         try inFolder(grant) { folder in
             let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey,
                                              .fileSizeKey, .ubiquitousItemDownloadingStatusKey]
@@ -75,7 +99,7 @@ public enum DocumentLibrary {
                             isSigned: local ? isSigned(url, modified: modified, size: size) : nil)
             }
             items.sort { ($0.modified, $1.name) > ($1.modified, $0.name) }
-            for item in items.filter({ !$0.isLocal && $0.size <= maxBytes }).prefix(automaticDownloads) {
+            for item in items.filter({ !$0.isLocal && $0.size <= maxBytes && downloads($0) }).prefix(automaticDownloads) {
                 try? FileManager.default.startDownloadingUbiquitousItem(at: item.url)
             }
             return items
@@ -105,7 +129,10 @@ public enum DocumentLibrary {
                     catch let error as CocoaError where error.code == .fileWriteFileExists { return false }
                     return true
                 }
-                if stored { return name }
+                if stored {
+                    noteOwn(url)
+                    return name
+                }
             }
             throw CocoaError(.fileWriteFileExists)
         }
@@ -115,6 +142,26 @@ public enum DocumentLibrary {
     public static func read(_ name: String, from grant: Data) throws -> Data {
         try inFolder(grant) { folder in
             try snapshot(try child(name, of: folder))
+        }
+    }
+
+    /// Copies the document out of the folder, of any size. Never replaces a file.
+    public static func copy(_ name: String, to file: URL, from grant: Data) throws {
+        try inFolder(grant) { folder in
+            try coordinateReading(try child(name, of: folder)) { source in
+                try checkFile(source)
+                guard !exists(file) else { throw CocoaError(.fileWriteFileExists) }
+                let manager = FileManager.default
+                do {
+                    try manager.copyItem(at: source, to: file)
+                    #if os(iOS)
+                    try manager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
+                    #endif
+                } catch {
+                    try? manager.removeItem(at: file)
+                    throw error
+                }
+            }
         }
     }
 
@@ -187,20 +234,14 @@ public enum DocumentLibrary {
     }
 
     private static func snapshot(_ url: URL) throws -> Data {
-        var result: Result<Data, Error> = .failure(Failure.missing)
-        var problem: NSError?
-        NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &problem) { file in
-            result = Result {
-                try checkFile(file)
-                guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                      (1...maxBytes).contains(size) else { throw Failure.size }
-                let bytes = try Data(contentsOf: file)
-                guard bytes.count == size else { throw CocoaError(.fileReadUnknown) }
-                return bytes
-            }
+        try coordinateReading(url) { file in
+            try checkFile(file)
+            guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  (1...maxBytes).contains(size) else { throw Failure.size }
+            let bytes = try Data(contentsOf: file)
+            guard bytes.count == size else { throw CocoaError(.fileReadUnknown) }
+            return bytes
         }
-        if let problem { throw problem }
-        return try result.get()
     }
 
     private static func inFolder<T>(_ grant: Data, _ work: (URL) throws -> T) throws -> T {
@@ -229,6 +270,16 @@ public enum DocumentLibrary {
         guard exists(url) else { throw Failure.missing }
         let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard info.isRegularFile == true, info.isSymbolicLink != true else { throw CocoaError(.fileReadInvalidFileName) }
+    }
+
+    private static func coordinateReading<T>(_ url: URL, _ work: (URL) throws -> T) throws -> T {
+        var problem: NSError?
+        var result: Result<T, Error> = .failure(Failure.missing)
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &problem) { file in
+            result = Result { try work(file) }
+        }
+        if let problem { throw problem }
+        return try result.get()
     }
 
     private static func coordinate<T>(_ url: URL, _ options: NSFileCoordinator.WritingOptions,

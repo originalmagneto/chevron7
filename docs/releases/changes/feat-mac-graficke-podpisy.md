@@ -1,0 +1,1 @@
+- **Grafické podpisy majú na Macu jedno miesto a vlastné názvy.** V časti Nastavenia › Podpisovanie › Grafické podpisy obrázky svojho podpisu pridáte, premenujete a odstránite. Dostanete sa tam aj cez Súbor › Grafické podpisy… alebo pri podpisovaní cez **Spravovať grafické podpisy…**. Názov sa uloží už počas písania.

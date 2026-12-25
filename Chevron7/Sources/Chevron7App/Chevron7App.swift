@@ -27,6 +27,8 @@ final class Chevron7AppModel {
     let onboarding = OnboardingPresenter()
     /// Polls EZZK for record-first conversions waiting in the background and notifies.
     let recordFirstWatcher: RecordFirstWatcher
+    /// Counts and announces unsigned documents from another device.
+    let documentWatcher: DocumentWatcher
     private let recordFirstNotifier: RecordFirstNotifier
 
     init() {
@@ -106,6 +108,11 @@ final class Chevron7AppModel {
                 || browserSigning.pending != nil
                 || integrations.isBusy
         }
+        let documents = DocumentWatcher(notifier: notifier, isBusy: {
+            cardWorkInProgress() || browserSigning.isWorking || browserSigning.isReadingCertificates || files.isBusy
+        })
+        documentWatcher = documents
+        notifier.openDocuments = { [weak documents] in documents?.requestOpen() }
         // An update found in the background waits while a signature, a ZaKo
         // authorization, a browser request or an EZZK submission is under way.
         updater = AppUpdater(isBusy: { cardWorkInProgress() || checker.hasWorkInFlight })
@@ -157,6 +164,7 @@ final class Chevron7AppModel {
         if EZZKStatusChecker.shouldRun(launchMode: AppLaunchMode.current, isRegularApp: false) {
             watcher.start()
         }
+        documents.startIfAllowed(launchMode: AppLaunchMode.current, isRegularApp: false)
         if AppLaunchMode.current != .webSigning {
             appUpdater.startIfNeeded()
         }
@@ -165,6 +173,7 @@ final class Chevron7AppModel {
         AppDelegate.onBecomeRegular = {
             checker.startIfAllowed(launchMode: AppLaunchMode.current, isRegularApp: true)
             watcher.start()
+            documents.startIfAllowed(launchMode: AppLaunchMode.current, isRegularApp: true)
             appUpdater.startIfNeeded()
         }
 
@@ -196,6 +205,10 @@ private struct Chevron7CommandActionsKey: FocusedValueKey {
     typealias Value = Chevron7CommandActions
 }
 
+private struct SaveUnsignedKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
 extension FocusedValues {
     var chevron7CommandActions: Chevron7CommandActions? {
         get { self[Chevron7CommandActionsKey.self] }
@@ -204,6 +217,12 @@ extension FocusedValues {
 
     /// Opens the sheet in the window in front. Nil when its document cannot go to a client.
     @Entry var requestClientSignature: (() -> Void)?
+
+    /// Stores the document of the window in front in Dokumenty. Nil when it cannot go there.
+    var saveUnsigned: (() -> Void)? {
+        get { self[SaveUnsignedKey.self] }
+        set { self[SaveUnsignedKey.self] = newValue }
+    }
 }
 
 @main
@@ -235,23 +254,13 @@ struct Chevron7App: App {
             Chevron7Commands(updater: model.updater)
         }
 
-        Window("Moje podpisy", id: MacInkLibraryView.windowID) {
-            MacInkLibraryView()
-                .modifier(MacInkSyncService())
-        }
-        .defaultSize(width: 640, height: 500)
-        .windowResizability(.contentMinSize)
-        .restorationBehavior(.disabled)
-        .handlesExternalEvents(matching: [])
-        // SwiftUI would list this window in the Window menu even while the feature is hidden.
-        .commandsRemoved()
-
         // A regular window instead of the Settings scene: the Settings scene sizes
         // its window from the hosting view's preferred size and cannot be resized.
         Window("Nastavenia", id: SettingsWindow.id) {
             SettingsView(settingsStore: model.settingsStore, waitForLearningWrites: { await model.zakoStore.waitForBankWrites() })
                 .environment(model.ezzkAccountController)
                 .environment(\.checkForUpdates, model.updater.manualCheck)
+                .modifier(MacInkSyncService())
                 .frame(minWidth: 760, minHeight: 560)
         }
         .defaultSize(width: 900, height: 640)
@@ -287,6 +296,7 @@ struct Chevron7App: App {
 private struct Chevron7Commands: Commands {
     @FocusedValue(\.chevron7CommandActions) private var actions
     @FocusedValue(\.requestClientSignature) private var requestClientSignature
+    @FocusedValue(\.saveUnsigned) private var saveUnsigned
     @Environment(\.openWindow) private var openWindow
     let updater: AppUpdater
 
@@ -317,13 +327,17 @@ private struct Chevron7Commands: Commands {
                 .disabled(requestClientSignature == nil)
             }
 
-            if PhoneSync.isAvailable {
-                Button {
-                    openWindow(id: MacInkLibraryView.windowID)
-                } label: {
-                    Label("Moje podpisy…", systemImage: "signature")
-                }.accessibilityIdentifier("mac.ink.open")
+            Button {
+                saveUnsigned?()
+            } label: {
+                Label("Uložiť bez podpisu do Dokumentov", systemImage: "folder.badge.plus")
             }
+            .disabled(saveUnsigned == nil)
+
+            OpenSettingsButton(section: .signatures) {
+                Label("Grafické podpisy…", systemImage: SettingsSection.signatures.symbol)
+            }
+            .accessibilityIdentifier("mac.ink.open")
 
             Menu("Otvoriť nedávne") {
                 let recents = actions?.recentDocuments ?? []
@@ -516,7 +530,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     static func isMainWindow(_ window: NSWindow) -> Bool {
         guard let identifier = window.identifier?.rawValue, !(window is NSPanel) else { return false }
-        return ![MacInkLibraryView.windowID, SettingsWindow.id, DetectorTrainingWindow.id, OnboardingWindow.id]
+        return ![SettingsWindow.id, DetectorTrainingWindow.id, OnboardingWindow.id]
             .contains(identifier)
     }
 

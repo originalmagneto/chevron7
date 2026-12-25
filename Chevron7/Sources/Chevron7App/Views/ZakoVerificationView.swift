@@ -100,6 +100,7 @@ struct ZakoVerificationView: View {
             guard response == .OK, let url = panel.url else { return }
             do {
                 try report.data.write(to: url, options: [.atomic])
+                DocumentLibrary.noteOwn(url)
             } catch {
                 store.verificationError = "Správu o overení sa nepodarilo uložiť: \(error.localizedDescription)"
             }

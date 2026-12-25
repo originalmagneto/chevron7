@@ -3,6 +3,23 @@ import CryptoKit
 import Foundation
 import Security
 
+/// The device that sends a document to the iPhone. The iPhone remembers one of each kind.
+/// Separate services and Keychain items keep a search for one from ever meeting the other.
+public enum NearbyDesk: Sendable, CaseIterable {
+    case mac, pad
+
+    /// Every value must also be listed in NSBonjourServices of the phone app.
+    var service: String { self == .mac ? "_c7sign._tcp" : "_c7pad._tcp" }
+    var account: String { self == .mac ? "personal-pdf" : "personal-pad" }
+
+    public var name: String { self == .mac ? "Mac" : "iPad" }
+    public var from: String { self == .mac ? "z Macu" : "z iPadu" }
+    public var with: String { self == .mac ? "s Macom" : "s iPadom" }
+    public var of: String { self == .mac ? "Macu" : "iPadu" }
+    public var symbol: String { self == .mac ? "laptopcomputer" : "ipad" }
+    public var on: String { self == .mac ? "na Macu" : "na iPade" }
+}
+
 /// One local peer only. Installation and tests never pre-seed a shared secret.
 @MainActor
 public protocol NearbyPairStore {
@@ -12,7 +29,8 @@ public protocol NearbyPairStore {
 }
 
 public struct NearbyPairKeychain: NearbyPairStore {
-    public init() {}
+    private let desk: NearbyDesk
+    public init(_ desk: NearbyDesk = .mac) { self.desk = desk }
 
     // Local Mac test builds have their own bundle ID and must never reuse the
     // installed app's device pairing. Keep the existing iPhone service stable.
@@ -28,7 +46,7 @@ public struct NearbyPairKeychain: NearbyPairStore {
     private var query: [CFString: Any] {
         [kSecClass: kSecClassGenericPassword,
          kSecAttrService: service,
-         kSecAttrAccount: "personal-pdf",
+         kSecAttrAccount: desk.account,
          kSecAttrSynchronizable: false]
     }
 
@@ -63,8 +81,6 @@ public struct NearbyPairKeychain: NearbyPairStore {
 enum NearbyProblem: Error { case storage, invalid }
 
 enum NearbyPair {
-    static let service = "_c7sign._tcp"
-
     static func random() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
 
     // Neither service names nor first-use bootstrap material authenticate a device.
@@ -74,6 +90,36 @@ enum NearbyPair {
         guard let key else { return prefix }
         let tag = HMAC<SHA256>.authenticationCode(for: Data(prefix.utf8), using: SymmetricKey(data: key))
         return prefix + "-" + tag.prefix(10).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The phone's name also says what it can do. UUID version 8 leaves its bytes to the application,
+    /// so older desks read the name as before. Older phones advertise version 4.
+    /// Bit 0 says that it also takes .asice and .sce.
+    static func flagged(_ flags: UInt8) -> UUID {
+        var id = UUID().uuid
+        id.6 = 0x80 | (id.6 & 0x0f)
+        id.7 = flags
+        return UUID(uuid: id)
+    }
+
+    static func flags(_ serviceName: String) -> UInt8? {
+        guard let id = UUID(uuidString: String(serviceName.dropFirst(3).prefix(36)))?.uuid,
+              id.6 >> 4 == 8 else { return nil }
+        return id.7
+    }
+
+    enum Choice: Equatable { case wait, outdated, crowded, connect(String) }
+
+    /// Which of the valid names to call. A container goes only to a phone that says it takes one,
+    /// so an older phone never sees it.
+    static func choice(_ names: [String], tried: Set<String>, paired: Bool, container: Bool) -> Choice {
+        // Only the paired iPhone can derive a matching name. Before pairing, two services
+        // may belong to two people.
+        guard paired || names.count < 2 else { return .crowded }
+        func takes(_ name: String) -> Bool { !container || (flags(name) ?? 0) & 1 == 1 }
+        let able = names.filter(takes)
+        if let name = able.first(where: { !tried.contains($0) }) ?? able.first { return .connect(name) }
+        return names.isEmpty || tried.contains(where: takes) ? .wait : .outdated
     }
 
     static func secret(for serviceName: String, key: Data?) -> Data? {
@@ -108,22 +154,26 @@ enum NearbyPair {
 enum NearbyPayload {
     static let maxOriginal = 32 * 1_048_576
     static let maxSigned = 34 * 1_048_576
-    static func document(name: String, bytes: Data) throws -> Data {
-        guard (1...maxOriginal).contains(bytes.count), (5...255).contains(name.utf8.count),
-              name.lowercased().hasSuffix(".pdf"), !name.contains("/"), !name.contains("\\"),
+    static let containers = ["asice", "sce"]
+    /// What the person's own devices exchange. Remote signing keeps the default.
+    static let kinds = ["pdf"] + containers
+
+    static func document(name: String, bytes: Data, extensions: [String] = ["pdf"]) throws -> Data {
+        guard (1...maxOriginal).contains(bytes.count), name.utf8.count <= 255,
+              extensions.contains(where: { name.lowercased().hasSuffix("." + $0) && name.utf8.count > $0.utf8.count + 1 }), !name.contains("/"), !name.contains("\\"),
               !name.contains(":"), !name.unicodeScalars.contains(where: {
                   CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
               }) else { throw NearbyProblem.invalid }
         return Data([UInt8(name.utf8.count)]) + Data(name.utf8) + bytes
     }
 
-    static func unpack(_ payload: Data) throws -> (String, Data) {
+    static func unpack(_ payload: Data, extensions: [String] = ["pdf"]) throws -> (String, Data) {
         guard let first = payload.first, payload.count > Int(first) + 1,
               let name = String(data: payload.dropFirst().prefix(Int(first)), encoding: .utf8) else {
             throw NearbyProblem.invalid
         }
         let original = Data(payload.dropFirst(Int(first) + 1))
-        guard try document(name: name, bytes: original) == payload else { throw NearbyProblem.invalid }
+        guard try document(name: name, bytes: original, extensions: extensions) == payload else { throw NearbyProblem.invalid }
         return (name, original)
     }
 }

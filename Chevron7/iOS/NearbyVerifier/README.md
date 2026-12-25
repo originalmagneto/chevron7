@@ -1,4 +1,4 @@
-# Nearby PDF verifier for the Mac app
+# Nearby verifier for the Mac app
 
 This repository holds the parts of the iPhone project that the Mac app needs. The iPhone app itself and its tests are not published here. `CHEVRON7_NEARBY=1 ./build_app.sh --release package` builds and bundles this helper.
 
@@ -6,11 +6,11 @@ The Mac invokes a fresh arm64 helper for one operation. Build from
 `Chevron7/` with release Xcode 27 and CMake after the
 [iOS parser prerequisites](../PDF/README.md) have populated the archive
 cache. The helper build verifies both source archives offline. It links
-qpdf and libjpeg-turbo statically and uses the system cryptography APIs.
+qpdf and libjpeg-turbo statically and uses the system cryptography APIs and libxml2.
 Package [the notices](../PDF/Notices.txt) with the helper.
 
 ```sh
-bash iOS/PDF/prepare.sh iphoneos
+bash iOS/PDF/prepare.sh sources
 bash iOS/NearbyVerifier/build.sh iOS/.build/mac-nearby-verifier
 ```
 
@@ -20,17 +20,21 @@ Write an unsigned four-byte big-endian source length to stdin, followed by
 the exact reviewed PDF (1 byte to 32 MiB). For `--preflight`, close stdin
 there. The helper runs the iPhone's own review (`PDFReview`) and requires that
 a signature may be added. An existing signature or document timestamp must
-match its own revision. In the default verification mode, append the signed PDF
-(up to 34 MiB) before closing stdin. Missing returns always fail. Use no
+match its own revision. In the default verification mode, append the framed Sectigo
+revocation list (0 bytes to 16 KiB) and the signed PDF (up to 34 MiB) before
+closing stdin. Missing returns always fail. Use no
 file paths or document metadata in the arguments. Require a normal exit
 with status zero. Treat every error, timeout or signal as a failed check.
 Only acknowledge delivery after writing the verified bytes successfully.
 
-Two modes serve remote signing. A length is always four bytes, big-endian.
+More modes. A length is always four bytes, big-endian. The last two serve remote signing.
 
 | Mode | Input |
 | --- | --- |
-| `--remote` | length and source, length and access certificate, signed PDF |
+| `--time-evidence` | Sectigo revocation list |
+| `--container-check` | `.asice` or `.sce`, no length |
+| `--container` | length and source, length and revocation list, signed container |
+| `--remote` | length and source, length and access certificate, length and revocation list, signed PDF |
 | `--access` | length and issuer, length and message, length and signature, access certificate |
 
 `--remote` does everything the default mode does and also requires the same holder
@@ -38,13 +42,31 @@ name in the access and signing certificates. Exit status 3 reports a valid
 signature of another person. Treat it as a failure too. `--access` accepts only
 the pinned SVK eID PCA issuer and does not check revocation.
 
+`--container-check` applies the iPhone's own rules without a network, when the Mac opens
+the file. Exit status 10 and above is the reason from `Restriction`: 11 a signature
+that does not match, 12 content the iPhone cannot show, 10 anything else. `--container`
+accepts only the source with one more signature over every file and its Sectigo stamp.
+It reads the untrusted parts of the last archive entry, builds the whole file again with
+the phone's `ContainerSignature` and requires equal bytes. The certificate must come from
+the pinned SVK eID ACA2, the stamp must cover this signature, and the claimed signing time
+may be at most 30 minutes before the stamp and 60 seconds after it. Changing how the phone
+writes a signature breaks this check in older desks, so it needs a new flag in the phone's name.
+The iPad calls the same function in its own process.
+
+The helper never downloads the Sectigo list. The Mac app loads it before the document
+leaves and asks `--time-evidence` whether it can be used now. Only then does it tell
+the iPhone that it reads Sectigo stamps. A final check of a Sectigo stamp without a
+usable list ends with exit status 4: the document is not refused, only not checked.
+The app then loads a fresh list and tries once more. A BOSA stamp needs no list,
+send an empty one.
+
 Verification repeats that review of the source, so a changed earlier
 signature fails. It binds the entire source prefix and length, reconstructs the
 incremental revision, checks the detached signature using the embedded
 leaf and pinned SVK eID ACA2 issuer, and compares the complete rebuilt CMS.
-The embedded BOSA token must cover the signature value and pass the shared
-trust checks, including the 30-minute age limit. Expired CRL evidence
-triggers a bounded HTTPS refresh of the two fixed Belgian public CRLs.
+The embedded token from Sectigo or BOSA must cover the signature value and pass the
+shared trust checks, including the 30-minute age limit. For a BOSA token, expired CRL
+evidence triggers a bounded HTTPS refresh of the two fixed Belgian public CRLs.
 No PDF or digest goes to that service. Stale trust lists fail closed.
 
 This narrow return check does not perform online signer revocation checks,
@@ -59,6 +81,13 @@ a visible stamp, and with a document timestamp under the signature. Each
 document goes to the phone peer, gets a second signature and returns. DSS
 then confirms both signatures and their timestamps. The parameters are
 copied into `MacSignature.java`. The test does not run the engine itself.
+
+## Containers
+
+In the private iPhone project `ContainerReturns.swift` writes synthetic returns: good ones, and changed ones that every
+reader still opens. It checks them in two processes, the second one in another time zone.
+Checked with a container near 32 MiB on an Apple silicon Mac: the whole check took 0.6 s and 343 MB
+for one large PDF, 1.2 s and 518 MB for 101 files of 60 MB unpacked. The limit in the Mac app is 30 s.
 
 ## Local regression checks
 

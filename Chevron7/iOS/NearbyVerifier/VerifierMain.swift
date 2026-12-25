@@ -8,10 +8,17 @@ enum VerifierMain {
     private enum Mode: String {
         /// original
         case preflight = "--preflight"
-        /// original, signed
+        /// Sectigo revocation list. Success means that a final check can use it now.
+        case timeEvidence = "--time-evidence"
+        /// original, revocation list or an empty frame, signed. Exit 4 means a Sectigo time stamp without a usable list.
         case nearby = ""
-        /// original, access certificate, signed. Exit 3 means a valid signature of another person.
+        /// original, access certificate, revocation list or an empty frame, signed. Exit 3 means a valid
+        /// signature of another person, exit 4 as above.
         case remote = "--remote"
+        /// container. Exit 10 and above names the reason why the iPhone would refuse it, see Restriction.
+        case containerCheck = "--container-check"
+        /// container, revocation list or an empty frame, signed container. Exit 4 as above.
+        case container = "--container"
         /// issuer, message, signature, access certificate. The issuer must match the built-in pin.
         case access = "--access"
     }
@@ -25,23 +32,33 @@ enum VerifierMain {
                 let original = try frame(NearbyVerification.maxOriginal)
                 guard try FileHandle.standardInput.read(upToCount: 1) == nil else { exit(1) }
                 try NearbyVerification.preflight(original)
+            case .timeEvidence:
+                try SectigoTimestamp.use(rest(SectigoTimestamp.maxReply))
             case .nearby:
-                let original = try frame(NearbyVerification.maxOriginal)
-                try await NearbyVerification.verify(original: original, signed: rest(NearbyVerification.maxSigned))
+                let original = try frame(NearbyVerification.maxOriginal), list = try frame(SectigoTimestamp.maxReply, mayBeEmpty: true)
+                try await NearbyVerification.verify(original: original, signed: rest(NearbyVerification.maxSigned), list: list)
             case .remote:
                 let original = try frame(NearbyVerification.maxOriginal), access = try frame(65_535)
-                try await NearbyVerification.verify(original: original, signed: rest(NearbyVerification.maxSigned), access: access)
+                let list = try frame(SectigoTimestamp.maxReply, mayBeEmpty: true)
+                try await NearbyVerification.verify(original: original, signed: rest(NearbyVerification.maxSigned), access: access, list: list)
+            case .containerCheck:
+                if let found = try NearbyVerification.restriction(rest(NearbyVerification.maxOriginal)) { exit(found.reason.rawValue) }
+            case .container:
+                let original = try frame(NearbyVerification.maxOriginal), list = try frame(SectigoTimestamp.maxReply, mayBeEmpty: true)
+                _ = try await NearbyVerification.verify(container: original, signed: rest(NearbyVerification.maxSigned), list: list)
             case .access:
                 let issuer = try frame(65_535), message = try frame(4_096), signature = try frame(512)
                 try PCAVerifier.verify(signature: signature, message: message, leaf: rest(65_535), issuer: issuer)
             }
-        } catch NearbyVerification.Failure.otherPerson { exit(3) } catch { exit(1) }
+        } catch NearbyVerification.Failure.otherPerson { exit(3)
+        } catch NearbyVerification.Failure.evidence { exit(4)
+        } catch { exit(1) }
     }
 
     /// A big-endian UInt32 length and that many bytes.
-    private static func frame(_ limit: Int) throws -> Data {
+    private static func frame(_ limit: Int, mayBeEmpty: Bool = false) throws -> Data {
         let count = try readExactly(4).reduce(0) { ($0 << 8) | Int($1) }
-        guard (1...limit).contains(count) else { throw NearbyVerification.Failure.input }
+        guard ((mayBeEmpty ? 0 : 1)...limit).contains(count) else { throw NearbyVerification.Failure.input }
         return try readExactly(count)
     }
 
