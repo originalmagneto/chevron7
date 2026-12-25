@@ -1,0 +1,1 @@
+- **Ručné overenie záznamu v EZZK sa už hneď nezopakuje na pozadí.** Keď sa pravidelná kontrola zastaví, nezačnú sa odosielať ďalšie záznamy.

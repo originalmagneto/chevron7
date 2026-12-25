@@ -166,9 +166,20 @@ struct AnalysisCanvasView: View {
     }
 
     // MARK: - Left Page Thumbnail Strip
+    /// The lazy stack already draws about eight rows on opening. For short documents
+    /// drawing them directly avoids the extra layout work on each selection.
+    @ViewBuilder
+    private func thumbnailStack<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
+        if store.analysis.totalPages <= 8 {
+            VStack(spacing: 8, content: rows)
+        } else {
+            LazyVStack(spacing: 8, content: rows)
+        }
+    }
+
     private var pageThumbnailStrip: some View {
         ScrollView(.vertical, showsIndicators: true) {
-            LazyVStack(spacing: 8) {
+            thumbnailStack {
                 ForEach(0..<store.analysis.totalPages, id: \.self) { pageIndex in
                     let isSelected = store.previewPageIndex == pageIndex
                     let countOnPage = store.securityElements.filter {

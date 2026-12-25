@@ -1165,16 +1165,36 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
 
     static func visibleSignatureFieldCount(in pdf: Data) -> Int {
         // ISO Latin 1 maps every byte to one character, so offsets stay byte offsets.
-        guard let text = String(data: pdf, encoding: .isoLatin1) as NSString?,
+        guard let first = pdf.range(of: Data("/FT".utf8)),
               let fieldType = try? NSRegularExpression(pattern: "/FT\\s*/Sig\\b"),
               let header = try? NSRegularExpression(pattern: "(\\d+)\\s+(\\d+)\\s+obj\\b"),
               let rect = try? NSRegularExpression(
                 pattern: "/Rect\\s*\\[\\s*([-+0-9.]+)\\s+([-+0-9.]+)\\s+([-+0-9.]+)\\s+([-+0-9.]+)\\s*\\]")
         else { return 0 }
+        // The first field is commonly appended after a large scan. Skip that prefix only
+        // when a complete header is already present just before the first possible field.
+        // At the left boundary a number could be cut in two, so keep the full input there.
+        let lower = max(pdf.startIndex, first.lowerBound - 4096)
+        var start = pdf.startIndex
+        if lower > start,
+           let prefix = String(data: pdf[lower..<first.lowerBound], encoding: .isoLatin1),
+           let match = header.matches(in: prefix, range: NSRange(location: 0, length: (prefix as NSString).length)).last,
+           match.range.location > 0 {
+            start = lower + match.range.location
+        }
+        guard let string = String(data: pdf[start...], encoding: .isoLatin1) else { return 0 }
+        let text = string as NSString
+        let firstOffset = first.lowerBound - start
+        let fields = NSRange(location: firstOffset, length: text.length - firstOffset)
         var visibleByObject: [String: Bool] = [:]
-        for match in fieldType.matches(in: text as String, range: NSRange(location: 0, length: text.length)) {
-            let before = NSRange(location: 0, length: match.range.location)
-            guard let objectHeader = header.matches(in: text as String, range: before).last else { continue }
+        var lastHeader: NSTextCheckingResult?
+        var scanned = 0
+        for match in fieldType.matches(in: string, range: fields) {
+            // An object declaration cannot straddle a /FT /Sig marker. Scan only the new prefix.
+            let before = NSRange(location: scanned, length: match.range.location - scanned)
+            lastHeader = header.matches(in: string, range: before).last ?? lastHeader
+            scanned = NSMaxRange(match.range)
+            guard let objectHeader = lastHeader else { continue }
             let objectStart = objectHeader.range.location
             let endRange = text.range(of: "endobj", range: NSRange(location: match.range.location,
                                                                    length: text.length - match.range.location))
@@ -1182,7 +1202,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             let body = NSRange(location: objectStart, length: objectEnd - objectStart)
             let key = text.substring(with: objectHeader.range(at: 1)) + " " + text.substring(with: objectHeader.range(at: 2))
             var visible = false
-            if let found = rect.firstMatch(in: text as String, range: body) {
+            if let found = rect.firstMatch(in: string, range: body) {
                 let values = (1...4).compactMap { Double(text.substring(with: found.range(at: $0))) }
                 if values.count == 4 {
                     visible = abs(values[2] - values[0]) > 1 && abs(values[3] - values[1]) > 1

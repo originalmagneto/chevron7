@@ -146,6 +146,67 @@ final class IntegrationReadServiceTests: XCTestCase {
         XCTAssertEqual(remaining["nextCursor"], .null)
     }
 
+    func testRegisterPageOrderAndValuesAreFreshEvenWhenTimestampsAreReused() async throws {
+        let settings = makeSettingsStore()
+        let store = settings.evidenceStore
+        var oldest = record("oldest", time: 10)
+        let newest = record("newest", time: 30)
+        store.upsert(oldest)
+        store.upsert(newest)
+        let service = IntegrationReadService(settingsStore: settings)
+        let first = try await service.execute(method: "register.list", arguments: ["limit": .number(1)])
+        let cursor = try XCTUnwrap(first["nextCursor"]?.string)
+
+        // The v1 fingerprint covers IDs and update times, not individual field values.
+        oldest.status = .processed
+        store.upsert(oldest)
+        let next = try await service.execute(method: "register.list", arguments: ["cursor": .string(cursor)])
+        XCTAssertEqual(next["records"]?.array?.first?["status"], .string("processed"))
+
+        oldest.conversionTime = Date(timeIntervalSince1970: 40)
+        store.upsert(oldest)
+        do {
+            _ = try await service.execute(method: "register.list", arguments: ["cursor": .string(cursor)])
+            XCTFail("Reordering rows invalidates the cursor even at the same row count")
+        } catch let error as IntegrationError {
+            XCTAssertEqual(error.code, "CURSOR_EXPIRED")
+        }
+        let fresh = try await service.execute(method: "register.list", arguments: [:])
+        XCTAssertEqual(fresh["records"]?.array?.compactMap { $0["id"]?.string },
+                       [oldest.id.uuidString, newest.id.uuidString])
+    }
+
+    func testRegisterCursorExpiresWhenDeletionsMoveItsOffsetPastTheEnd() async throws {
+        let settings = makeSettingsStore()
+        let store = settings.evidenceStore
+        let rows = (0..<3).map { record("Row \($0)", time: Double($0)) }
+        for row in rows { store.upsert(row) }
+        let service = IntegrationReadService(settingsStore: settings)
+        let first = try await service.execute(method: "register.list", arguments: ["limit": .number(2)])
+        let cursor = try XCTUnwrap(first["nextCursor"]?.string)
+        let data = try XCTUnwrap(Data(base64Encoded: cursor))
+        var invalid = try JSONDecoder().decode([String: JSONValue].self, from: data)
+        invalid["offset"] = .number(4)
+        let badCursor = try JSONEncoder().encode(invalid).base64EncodedString()
+        do {
+            _ = try await service.execute(method: "register.list", arguments: ["cursor": .string(badCursor)])
+            XCTFail("An out-of-bounds offset for the current register is invalid")
+        } catch let error as IntegrationError {
+            XCTAssertEqual(error.code, "INVALID_ARGUMENTS")
+            XCTAssertFalse(error.retryable)
+        }
+
+        for row in rows.prefix(2) { store.delete(id: row.id) }
+
+        do {
+            _ = try await service.execute(method: "register.list", arguments: ["cursor": .string(cursor)])
+            XCTFail("The caller needs to restart pagination after the register shrinks")
+        } catch let error as IntegrationError {
+            XCTAssertEqual(error.code, "CURSOR_EXPIRED")
+            XCTAssertTrue(error.retryable)
+        }
+    }
+
     /// A one-PDF row says what the client received and how many bytes its fingerprint covers;
     /// a row from before the one PDF carries both as null.
     func testRegisterRowCarriesClientOutputAndFirstRevisionLength() {

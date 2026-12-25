@@ -52,6 +52,45 @@ final class EngineVisibleFieldTests: XCTestCase {
         XCTAssertEqual(EngineBridgeSigningProvider.visibleSignatureFieldCount(in: hidden), 0)
     }
 
+    func testReplacingAVisibleFieldInALaterRevisionDoesNotIncreaseTheCount() {
+        let prefix = String(repeating: "% scan data\n", count: 512)
+        let original = field(16, rect: visible)
+        let earlier = pdf(prefix, original)
+        let replaced = pdf(prefix, original, field(16, rect: zero), field(20, rect: visible))
+        XCTAssertFalse(EngineBridgeSigningProvider.addsVisibleSignatureField(signed: replaced, source: earlier))
+    }
+
+    func testFieldsAfterABinaryScanKeepRevisionAndGenerationIdentity() {
+        var data = Data(repeating: 0xFE, count: 16_384)
+        data.append(Data(field(16, rect: visible, rectFirst: true).utf8))
+        data.append(Data(field(16, rect: zero).utf8))
+        data.append(Data("16 1 obj\n<< /FT/Sig /Rect [\(visible)] >>\nendobj\n".utf8))
+        data.append(Data("17 0 obj\n<< /FT /Tx /Rect [\(visible)] >>\nendobj\n".utf8))
+        data.append(Data(field(20, rect: visible).utf8))
+        XCTAssertEqual(EngineBridgeSigningProvider.visibleSignatureFieldCount(in: data.dropFirst(7)), 2)
+    }
+
+    func testHeaderCutByTheLookbackOrFartherAwayKeepsTheWholeObjectNumber() {
+        let header = "123456 0 obj\n<< "
+        for distance in [4095, 4096, 4097, 8192] {
+            var data = Data(repeating: 0xFF, count: 8192)
+            data.append(Data(header.utf8))
+            data.append(Data(repeating: 32, count: distance - header.utf8.count))
+            data.append(Data("/FT /Sig /Rect [\(visible)] >>\nendobj\n".utf8))
+            XCTAssertEqual(EngineBridgeSigningProvider.visibleSignatureFieldCount(in: data), 1)
+            data.append(Data(field(123456, rect: zero).utf8))
+            XCTAssertEqual(EngineBridgeSigningProvider.visibleSignatureFieldCount(in: data), 0)
+        }
+    }
+
+    func testAnEarlyNonSignatureFieldDoesNotHideLaterWidgetsOrInventOne() {
+        var bytes = Data("4 0 obj << /FT /Tx /Rect [\(visible)] >> endobj\n".utf8)
+        bytes.append(Data(repeating: 0x80, count: 8192))
+        XCTAssertEqual(EngineBridgeSigningProvider.visibleSignatureFieldCount(in: bytes), 0)
+        bytes.append(Data("\n21 0 obj\n<< /FT /Sig /FT /Sig /Rect [\(visible)] >> endobj".utf8))
+        XCTAssertEqual(EngineBridgeSigningProvider.visibleSignatureFieldCount(in: bytes), 1)
+    }
+
     func testPDFKitSeesASignatureWidget() throws {
         let document = PDFDocument()
         document.insert(PDFPage(), at: 0)

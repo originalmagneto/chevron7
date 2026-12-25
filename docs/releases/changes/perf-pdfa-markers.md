@@ -1,0 +1,1 @@
+- **Kontrola PDF/A po podpísaní a pri konverzii je rýchlejšia.** Pri dokumentoch s veľkými naskenovanými stranami sa výsledok zobrazí skôr.
