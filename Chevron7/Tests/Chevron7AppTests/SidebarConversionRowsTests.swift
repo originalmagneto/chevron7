@@ -66,6 +66,38 @@ final class SidebarConversionRowsTests: XCTestCase {
         XCTAssertEqual(section.total, 6)
     }
 
+    func testPreviewMatchesStableRegisterOrderWithTiesAndOlderPendingRows() {
+        // Conversion time can differ from insertion order. Several rows share both sort keys.
+        var records = (0..<120).map { index in
+            record(name: "Dokument \(index)", status: .processed,
+                   createdAt: now.addingTimeInterval(-Double(index % 3)),
+                   conversionTime: now.addingTimeInterval(-Double((index * 7) % 13)))
+        }
+        var duplicate = records[0]
+        duplicate.conversionTime = now.addingTimeInterval(-3600)
+        records.append(duplicate)
+        let stages: [UUID: RecordFirstPending.Stage] = [
+            records[0].id: .signingClientContainer, records[11].id: .signingClientContainer,
+            records[42].id: .awaitingEZZK, UUID(): .awaitingEZZK
+        ]
+        let sorted = records.sorted {
+            $0.conversionTime != $1.conversionTime
+                ? $0.conversionTime > $1.conversionTime
+                : $0.createdAt > $1.createdAt
+        }
+        for limit in [-1, 0, 1, 4, 5, 6, 75, 200] {
+            let shown = Array(sorted.prefix(max(0, limit)))
+            let ids = Set(shown.map(\.id))
+            let waiting = sorted.filter { stages[$0.id] != nil && !ids.contains($0.id) }
+            let expected = (shown + waiting).map {
+                SidebarConversionRows.row(for: $0, now: now, pendingStage: stages[$0.id])
+            }
+            let section = SidebarConversionRows.section(from: records, limit: limit, now: now, pendingStages: stages)
+            XCTAssertEqual(section.rows, expected, "Limit \(limit)")
+            XCTAssertEqual(section.total, records.count)
+        }
+    }
+
     func testEmptyRegisterHidesTheSection() {
         let section = SidebarConversionRows.section(from: [], now: now)
         XCTAssertTrue(section.isEmpty)

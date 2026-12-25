@@ -1,0 +1,1 @@
+- **Bočný panel rýchlejšie zobrazí posledné zaručené konverzie.** Aj pri veľkom registri v ňom naďalej uvidíte staršie konverzie, ktoré čakajú na dokončenie.
