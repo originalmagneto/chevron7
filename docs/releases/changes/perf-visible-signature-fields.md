@@ -1,0 +1,1 @@
+- **Po podpise veľkého skenu sa výsledok zobrazí rýchlejšie.** Kontrola, či v PDF pribudla viditeľná pečiatka podpisu, trvá kratšie najmä pri dokumentoch s viacerými podpismi.
