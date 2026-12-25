@@ -1,0 +1,1 @@
+- **Náhľad veľkého elektronického formulára sa otvorí rýchlejšie.** Pri podpisovaní na portáli sa aj rozsiahly formulár načíta na kontrolu s kratším čakaním.
