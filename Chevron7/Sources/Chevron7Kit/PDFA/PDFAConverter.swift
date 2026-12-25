@@ -378,8 +378,8 @@ public struct PDFAConverter: Sendable {
             xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"
             pdfaid:part="2"
             pdfaid:conformance="B">
-           <dc:title><rdf:Alt><rdf:li xml:lang="x-default">\(xmlEscape(title))</rdf:li></rdf:Alt></dc:title>
-           <pdf:Producer>\(xmlEscape(producer))</pdf:Producer>
+           <dc:title><rdf:Alt><rdf:li xml:lang="x-default">\(XMLText.escape(title))</rdf:li></rdf:Alt></dc:title>
+           <pdf:Producer>\(XMLText.escape(producer))</pdf:Producer>
            <xmp:CreateDate>\(iso)</xmp:CreateDate>
            <xmp:ModifyDate>\(iso)</xmp:ModifyDate>
           </rdf:Description>
@@ -387,12 +387,6 @@ public struct PDFAConverter: Sendable {
         </x:xmpmeta>
         <?xpacket end="w"?>
         """
-    }
-
-    static func xmlEscape(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
     }
 }
 

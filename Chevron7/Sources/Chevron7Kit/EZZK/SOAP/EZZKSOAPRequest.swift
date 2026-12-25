@@ -82,8 +82,8 @@ extension EZZKSOAPRequest {
             "<core:Content i:type=\"core:LogInInputAuthentication\">",
             "<core:InputData i:type=\"core:TokenInputData\"><core:ApplicationId>EZZK</core:ApplicationId></core:InputData>",
             "<core:AuthenticationInput i:type=\"core:PasswordInput\">",
-            "<core:Login>\(EZZKXML.escape(login))</core:Login>",
-            "<core:Password>\(EZZKXML.escape(password))</core:Password>",
+            "<core:Login>\(XMLText.escape(login))</core:Login>",
+            "<core:Password>\(XMLText.escape(password))</core:Password>",
             "</core:AuthenticationInput>",
             "</core:Content>",
             "</core:InputMessageOf_LogInInput>"
@@ -117,7 +117,7 @@ extension EZZKSOAPRequest {
     public static func consume(evidenceNumber: String?, person: EZZKPerson, messageID: UUID = UUID(),
                                objectID: UUID = UUID()) -> EZZKSOAPRequest {
         let number = evidenceNumber.map {
-            "<d:ConversionRecordEvidenceNumber>\(EZZKXML.escape($0))</d:ConversionRecordEvidenceNumber>"
+            "<d:ConversionRecordEvidenceNumber>\(XMLText.escape($0))</d:ConversionRecordEvidenceNumber>"
         } ?? "<d:ConversionRecordEvidenceNumber i:nil=\"true\"/>"
         let body = [
             "<iez:ConsumeConversionRecordEvidenceNumber xmlns:iez=\"\(EZZKSOAPNamespace.service)\" xmlns:w=\"\(EZZKSOAPNamespace.consume)\" xmlns:d=\"\(EZZKSOAPNamespace.dol)\" xmlns:i=\"\(EZZKSOAPNamespace.instance)\">",
@@ -173,9 +173,9 @@ extension EZZKSOAPRequest {
                 "<d:ObjectOfstring>",
                 "<d:Class>ATTACHMENT</d:Class>",
                 "<d:Encoding>Base64</d:Encoding>",
-                "<d:Id>\(EZZKXML.escape(record.evidenceNumber))</d:Id>",
+                "<d:Id>\(XMLText.escape(record.evidenceNumber))</d:Id>",
                 "<d:IsSigned>true</d:IsSigned>",
-                "<d:Mimetype>\(EZZKXML.escape(record.mimeType))</d:Mimetype>",
+                "<d:Mimetype>\(XMLText.escape(record.mimeType))</d:Mimetype>",
                 "<d:Data>\(record.data.base64EncodedString())</d:Data>",
                 "</d:ObjectOfstring>"
             ].joined()
@@ -187,7 +187,7 @@ extension EZZKSOAPRequest {
             "<w:MessageId>\(messageID.uuidString.lowercased())</w:MessageId>",
             "<w:Object>", formObjectHeader(id: objectID), personData(person), "</w:Object>",
             "<w:ObjectDataList>", attachments, "</w:ObjectDataList>",
-            "<w:SenderId>ico://sk/\(EZZKXML.escape(ico))</w:SenderId>",
+            "<w:SenderId>ico://sk/\(XMLText.escape(ico))</w:SenderId>",
             "</w:Container></iez:request>",
             "</iez:ReceiveConversionRecord>"
         ].joined()
@@ -212,7 +212,7 @@ extension EZZKSOAPRequest {
             "<d:ConversionExecutionDateTime>\(EZZKSOAPDate.string(from: $0))</d:ConversionExecutionDateTime>"
         } ?? ""
         return execution
-            + "<d:ConversionRecordEvidenceNumber>\(EZZKXML.escape(evidenceNumber))</d:ConversionRecordEvidenceNumber>"
+            + "<d:ConversionRecordEvidenceNumber>\(XMLText.escape(evidenceNumber))</d:ConversionRecordEvidenceNumber>"
             + "<d:TimeStamp>\(EZZKSOAPDate.string(from: timestamp))</d:TimeStamp>"
     }
 
@@ -221,11 +221,11 @@ extension EZZKSOAPRequest {
         let ico = person.ico.trimmingCharacters(in: .whitespacesAndNewlines)
         return [
             "<d:Data><d:PersonData>",
-            "<d:CorporateBody><d:CorporateBodyFullName>\(EZZKXML.escape(name))</d:CorporateBodyFullName></d:CorporateBody>",
+            "<d:CorporateBody><d:CorporateBodyFullName>\(XMLText.escape(name))</d:CorporateBodyFullName></d:CorporateBody>",
             "<d:ID><d:IdentifierType><d:Codelist><d:CodelistCode>4001</d:CodelistCode>",
             "<d:CodelistItem><d:ItemCode>7</d:ItemCode><d:ItemName><d:ItemName>ICO</d:ItemName><d:Language>sk</d:Language></d:ItemName></d:CodelistItem>",
             "</d:Codelist></d:IdentifierType>",
-            "<d:IdentifierValue>\(EZZKXML.escape(ico))</d:IdentifierValue></d:ID>",
+            "<d:IdentifierValue>\(XMLText.escape(ico))</d:IdentifierValue></d:ID>",
             "</d:PersonData></d:Data>"
         ].joined()
     }

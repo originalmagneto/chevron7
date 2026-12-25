@@ -49,8 +49,8 @@ public struct ConversionRecordRenderer: Sendable {
         x += "<LegalSubject>\(element("Name", m.person.legalSubjectName))</LegalSubject>"
         if let uri = m.person.legalSubjectURI, Self.recordAcceptsIdentifier(uri) {
             x += "<ID><IdentifierType><Codelist><CodelistCode>\(ZakoCodelists.identifierType)</CodelistCode><CodelistItem>"
-            x += "<ItemCode>\(AttestationClauseGenerator.escape(ZakoCodelists.icoIdentifierItem.code))</ItemCode>"
-            x += "<ItemName Language=\"sk\">\(AttestationClauseGenerator.escape(ZakoCodelists.icoIdentifierItem.skName))</ItemName>"
+            x += "<ItemCode>\(XMLText.escape(ZakoCodelists.icoIdentifierItem.code))</ItemCode>"
+            x += "<ItemName Language=\"sk\">\(XMLText.escape(ZakoCodelists.icoIdentifierItem.skName))</ItemName>"
             x += "</CodelistItem></Codelist></IdentifierType>"
             x += element("IdentifierValue", uri) + "</ID>"
         }
@@ -65,6 +65,6 @@ public struct ConversionRecordRenderer: Sendable {
     }
 
     private func element(_ name: String, _ value: String) -> String {
-        "<\(name)>\(AttestationClauseGenerator.escape(value))</\(name)>"
+        "<\(name)>\(XMLText.escape(value))</\(name)>"
     }
 }
