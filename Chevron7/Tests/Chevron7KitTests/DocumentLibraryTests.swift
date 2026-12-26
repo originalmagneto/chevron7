@@ -58,6 +58,33 @@ final class DocumentLibraryTests: XCTestCase {
         XCTAssertEqual(try DocumentLibrary.list(grant).first { $0.title == "a" }?.isSigned, true, "stale look")
     }
 
+    func testMixedFolderChecksMetadataAndDownloadsOnlyForEligibleDocuments() throws {
+        for name in ["notes.txt", "a.pdf.bak", ".hidden.pdf", ".notes.txt.icloud"] {
+            try plain.write(to: root.appendingPathComponent(name))
+        }
+        try manager.createDirectory(at: root.appendingPathComponent("folder.asice"), withIntermediateDirectories: false)
+        let local = root.appendingPathComponent("Žiadosť.PDF")
+        try signed.write(to: local)
+        try manager.createSymbolicLink(at: root.appendingPathComponent("alias.pdf"), withDestinationURL: local)
+        let placeholder = root.appendingPathComponent(".Návrh.pdf.icloud")
+        try plain.write(to: placeholder)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try manager.setAttributes([.modificationDate: date], ofItemAtPath: local.path)
+        try manager.setAttributes([.modificationDate: date.addingTimeInterval(10)], ofItemAtPath: placeholder.path)
+
+        var candidates: [String] = []
+        let listed = try DocumentLibrary.list(grant) { item in
+            candidates.append(item.name)
+            return false
+        }
+        XCTAssertEqual(listed.map(\.name), ["Návrh.pdf", "Žiadosť.PDF"])
+        XCTAssertEqual(listed.map(\.isLocal), [false, true])
+        XCTAssertEqual(listed.map(\.isSigned), [nil, true])
+        XCTAssertEqual(listed.map(\.size), [plain.count, signed.count])
+        XCTAssertEqual(listed.map(\.modified), [date.addingTimeInterval(10), date])
+        XCTAssertEqual(candidates, ["Návrh.pdf"])
+    }
+
     func testContainersKeepTheirKindAndShowTheirSignatures() throws {
         let xades = container("mimetype", "Zmluva.pdf", "META-INF/manifest.xml", "META-INF/signatures001.xml")
         let cades = container("a.txt", "META-INF/signature1.p7s")
