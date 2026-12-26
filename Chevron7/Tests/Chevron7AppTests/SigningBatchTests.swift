@@ -855,6 +855,34 @@ final class SigningBatchTests: XCTestCase {
     }
 
 
+    func testPreflightChecksEvenTheLastDocumentInALongBatch() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let root = makeTemporaryDirectory("batch-preflight")
+        let pdf = TestPDFBuilderApp.typicalContractPDF()
+        let urls = try (1...64).map { index in
+            let url = root.appending(path: "Document-\(index).pdf")
+            try pdf.write(to: url)
+            return url
+        }
+        await store.addDocuments(at: urls, selectLast: false)
+        store.selectedIdentityID = "identity"
+        store.includeQualifiedTimestamp = false
+        store.outputFormat = .embeddedPAdES
+        let last = try XCTUnwrap(store.queue.last)
+        try FileManager.default.removeItem(at: last.url)
+
+        await store.prepareBatch(ids: store.queue.map(\.id))
+
+        XCTAssertEqual(store.batchItems.count, urls.count)
+        XCTAssertEqual(store.batchItems.compactMap(\.reviewedDigest).count, urls.count - 1)
+        XCTAssertEqual(store.batchItems.last?.id, last.id)
+        XCTAssertEqual(store.batchItems.last?.state, .failed)
+        XCTAssertFalse(store.batchCanStart)
+        let requests = await provider.signCount()
+        XCTAssertEqual(requests, 0)
+    }
+
     func testUnreadablePDFBlocksBatchBeforeProviderSign() async {
         let provider = RecordingSigningProvider()
         let store = makeStore(provider: provider)

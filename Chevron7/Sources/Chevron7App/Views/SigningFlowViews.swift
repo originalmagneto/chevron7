@@ -1701,8 +1701,14 @@ struct SigningBatchView: View {
                     .foregroundStyle(.secondary)
             }
 
-            ForEach(store.batchItems) { item in
+            let rows = ForEach(store.batchItems) { item in
                 batchItemRow(item)
+            }
+            // Keep short batches eager. Preflight still checks every document independently of the visible rows.
+            if store.batchItems.count > 20 {
+                LazyVStack(alignment: .leading, spacing: 10) { rows }
+            } else {
+                rows
             }
         }
         .glassCard(padding: 14)
