@@ -1,0 +1,1 @@
+- **Po chybe pri podpisovaní PDF/A Chevron7 počká na vaše rozhodnutie.** Pri jednom dokumente aj v dávke už automaticky neskúsi podpísať pôvodné PDF bez konverzie. Pred ďalším pokusom môžete skontrolovať dokument aj nastavenia.

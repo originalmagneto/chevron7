@@ -1,0 +1,1 @@
+- **Výsledok aj história podpisov odkazujú na súbor vo formáte zvolenom pri spustení podpisu.** Ak počas podpisovania zmeníte formát z ASiC-E na PAdES, vo výsledku nájdete podpísaný kontajner. Aj po výmene karty zostanú pri výsledku údaje o certifikáte použitom na podpis.

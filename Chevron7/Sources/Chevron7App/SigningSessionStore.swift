@@ -59,7 +59,8 @@ final class SigningSessionStore {
     @ObservationIgnored private var appliesSourceConstraint = false
     var signingPIN = "" {
         didSet {
-            guard oldValue != signingPIN, batchPhase == .ready else { return }
+            guard oldValue != signingPIN, batchPhase == .ready || batchPhase == .preflighting else { return }
+            invalidateBatchWork()
             batchSettingsSnapshot = nil
             batchOptionsError = nil
             batchPIN = nil
@@ -73,6 +74,8 @@ final class SigningSessionStore {
     var isSigning = false
     var statusText = ""
     var result: SignedConversionResult?
+    /// The completed operation must not start describing the next card in the reader.
+    private(set) var resultIdentity: SigningIdentityInfo?
     var outputDirectory: URL?
     var lastError: String?
     let mobileSigning: MobileSigningCoordinator
@@ -464,19 +467,23 @@ final class SigningSessionStore {
         }
     }
 
+    private var cardSelectionInUse: Bool {
+        isSigning || batchPhase == .preflighting || batchPhase == .signing
+    }
+
     /// The certificate picked by hand in the signing window, remembered for the next time
     /// its card is read.
     func chooseIdentity(_ id: String) {
+        guard !cardSelectionInUse else { return }
         selectedIdentityID = id
         rememberPreferences { $0.certificateID = id }
     }
 
     /// The remembered certificate when the card offers it, else the mandate certificate,
     /// else the first one.
-    func defaultIdentityID(in identities: [SigningIdentityInfo]) -> String? {
-        if let remembered = settings.signingPreferences.certificateID,
-           identities.contains(where: { $0.id == remembered }) {
-            return remembered
+    private func defaultIdentityID(in identities: [SigningIdentityInfo], preferred: String?) -> String? {
+        if let preferred, identities.contains(where: { $0.id == preferred }) {
+            return preferred
         }
         return identities.first(where: { $0.isMandateCertificate })?.id ?? identities.first?.id
     }
@@ -742,7 +749,7 @@ final class SigningSessionStore {
 
     var hasResolvedCertificate: Bool {
         signingProviderIsDemo || identities.contains {
-            $0.id.hasPrefix(EngineBridgeSigningProvider.certificateIdentityPrefix)
+            $0.id == selectedIdentityID && $0.id.hasPrefix(EngineBridgeSigningProvider.certificateIdentityPrefix)
         }
     }
 
@@ -750,32 +757,55 @@ final class SigningSessionStore {
     /// An eID reads its certificates with an empty PIN: the engine asks the eID client
     /// for the BOK in its own window.
     func resolveCertificateForPreview(force: Bool = false) async {
-        guard !externalSigningIsBusy() else { return }
-        guard !signingProviderIsDemo, !signingPIN.isEmpty || selectedCardAsksForBOK,
-              !isResolvingCertificate else { return }
+        guard !externalSigningIsBusy(), !cardSelectionInUse else { return }
         guard force || !hasResolvedCertificate else { return }
         guard force || lastCertificateLoadPIN != signingPIN else { return }
+        let requestedID = batchPhase == .ready ? batchSettingsSnapshot?.selectedIdentityID : selectedIdentityID
+        _ = await resolveCertificate(pin: signingPIN, requestedID: requestedID)
+    }
 
+    /// Only signing itself may initiate a certificate read while its request is in flight.
+    private func resolveCertificate(pin: String, requestedID: String?) async -> String? {
+        let handsKeyboardToEID = asksEIDForBOK(requestedID)
+        guard !signingProviderIsDemo, !pin.isEmpty || handsKeyboardToEID,
+              !isResolvingCertificate else { return nil }
+        let preferred = settings.signingPreferences.certificateID
+        let previousSelection = selectedIdentityID
         isResolvingCertificate = true
-        lastCertificateLoadPIN = signingPIN
+        lastCertificateLoadPIN = pin
         defer { isResolvingCertificate = false }
 
-        let resolved = await middlewareInput.during(asksEIDForBOK(selectedIdentityID)) {
-            await signingProvider.resolveIdentities(pin: signingPIN)
+        let resolved = await middlewareInput.during(handsKeyboardToEID) {
+            await signingProvider.resolveIdentities(pin: pin)
         }
-        if let resolved, !resolved.isEmpty {
-            identities = resolved
-            selectedIdentityID = defaultIdentityID(in: resolved)
-            certificateLoadError = nil
-        } else {
+        guard !Task.isCancelled,
+              isSigning || (signingPIN == pin && selectedIdentityID == previousSelection) else { return nil }
+        guard let resolved, !resolved.isEmpty else {
             certificateLoadError = (signingProvider as? EngineBridgeSigningProvider)?.lastResolveError
                 ?? "Načítanie certifikátu zlyhalo."
+            return nil
         }
+        identities = resolved
+        if let requestedID, requestedID.hasPrefix(EngineBridgeSigningProvider.certificateIdentityPrefix) {
+            // A concrete serial is binding even if discovery now lists a different default.
+            guard resolved.contains(where: { $0.id == requestedID }) else {
+                selectedIdentityID = nil
+                let message = "Vybraný certifikát sa na karte nenašiel. Skontrolujte kartu a výber certifikátu."
+                certificateLoadError = message
+                if batchPhase == .ready { finishBatchPreflight(blockingErrors: [message]) }
+                return nil
+            }
+            selectedIdentityID = requestedID
+        } else {
+            selectedIdentityID = defaultIdentityID(in: resolved, preferred: preferred)
+        }
+        certificateLoadError = nil
+        return selectedIdentityID
     }
 
     func refreshIdentities() async {
         guard !externalSigningIsBusy() else { return }
-        guard !isSigning, !isRefreshingIdentities else { return }
+        guard !cardSelectionInUse, !isRefreshingIdentities else { return }
         isRefreshingIdentities = true
         defer { isRefreshingIdentities = false }
         applyReaderIdentities(await signingProvider.availableIdentities())
@@ -784,7 +814,7 @@ final class SigningSessionStore {
     /// Takes what the reader reports: from `refreshIdentities` or from the shared
     /// `CardReaderStatus` poll, so the store never polls the reader on its own.
     func applyReaderIdentities(_ discovered: [SigningIdentityInfo]) {
-        guard !isSigning else { return }
+        guard !cardSelectionInUse else { return }
         if identities != discovered { identities = discovered }
         // Karta vybratá → vynúť nové overenie PIN (každá karta má iný PIN).
         if identities.isEmpty {
@@ -795,7 +825,7 @@ final class SigningSessionStore {
             return
         }
         if selectedIdentityID == nil || !identities.contains(where: { $0.id == selectedIdentityID }) {
-            selectedIdentityID = defaultIdentityID(in: identities)
+            selectedIdentityID = defaultIdentityID(in: identities, preferred: settings.signingPreferences.certificateID)
         }
     }
 
@@ -1023,6 +1053,7 @@ final class SigningSessionStore {
             isAskingForSigningPIN = true
             return
         }
+        if sourceSignatureKind == .asicContainer { applySourceConstraint { outputFormat = .attachedASIC } }
         // The panel switches this off too; a stamp that cannot be drawn must not
         // make signing wait for the card's certificate.
         if bakedVisualStampIsBlocked { applySourceConstraint { includeVisibleSignature = false } }
@@ -1036,30 +1067,51 @@ final class SigningSessionStore {
         lastMobileSigningMethod = viaMobile ? mobileMethod : nil
         clientMissedReceipt = false
         lastTimestampQualification = nil
-        let authorityURL = signatureTSAURL
-        lastTimestampAuthority = viaMobile ? nil : timestampAuthority(for: outputFormat)
+        // Keep the confirmed settings through certificate resolution, stamping, signing and saving.
+        // In particular, an ASiC-E result's PDF is the input, not a signed PAdES output.
+        let format = resultFormat(for: lastMobileSigningMethod)
+        let authority = timestampAuthority(for: format)
+        let authorityURL = authority.url
+        lastTimestampAuthority = viaMobile ? nil : authority
+        let stampAuthority = stampTimestampAuthorityName(viaMobile: viaMobile, timestamped: timestamped)
+        let preparePDFA = convertToPDFA
+        let conversionMode = pdfaMode
+        let includeStamp = includeVisibleSignature
+        let placement = visualPlacement
+        let stampPage = placement?.pageIndex ?? min(signaturePage, analysis.totalPages - 1)
+        let stampRect = signatureRect
+        let stampLayout = visualSignatureLayout
+        let artworkPNG = visualArtworkOverride
+            ?? VisualSignatureStore.imageData(for: selectedVisualAppearanceID, in: settingsStore.signaturesDirectory)
+        let pin = viaMobile || signingPIN.isEmpty ? nil : signingPIN
+        let requestedIdentityID = selectedIdentityID
+        let authorization = sourceSignatureKind == .asicContainer ? authorizationClause : nil
         statusText = phone != nil ? (mobileMethod == .chevron7 ? "Čakám na iPhone…" : "Čakám na klienta…") :
-            (includeVisibleSignature ? "Pripravujem vizuálny podpis…" : "Podpisujem…")
+            (includeStamp ? "Pripravujem vizuálny podpis…" : "Podpisujem…")
 
         do {
-            if !viaMobile, includeVisibleSignature, !signingProviderIsDemo, !hasResolvedCertificate {
+            var signingIdentityID = requestedIdentityID
+            if !viaMobile, includeStamp, !signingProviderIsDemo, !hasResolvedCertificate {
                 statusText = "Načítavam certifikát pre vizuálny podpis…"
-                await resolveCertificateForPreview(force: true)
-                guard hasResolvedCertificate else {
+                signingIdentityID = await resolveCertificate(pin: pin ?? "", requestedID: requestedIdentityID)
+                try Task.checkCancellation()
+                guard signingIdentityID != nil, hasResolvedCertificate else {
                     throw SigningError.signingFailed(
                         certificateLoadError ?? "Pred vizuálnym podpisom sa nepodarilo načítať certifikát.")
                 }
             }
+            let signingIdentity = viaMobile ? nil : identities.first { $0.id == signingIdentityID }
+            let handsKeyboardToEID = asksEIDForBOK(signingIdentityID)
             let secured = inputURL.startAccessingSecurityScopedResource()
             defer { if secured { inputURL.stopAccessingSecurityScopedResource() } }
-            var pdfData = try Self.reviewedBytes(at: inputURL, matching: reviewedDigest)
+            var pdfData = try Self.reviewedBytes(at: inputURL, matching: expectedDigest)
             let originalPdfData = pdfData
             pdfaPrepared = false
             pdfaAfterSign = false
             // A document that already carries a signature is signed exactly as it is:
             // every rewrite below goes through PDFKit and would drop that signature.
             let sourceKind = ExistingSignatureGuard.classify(
-                fileName: sourceURL?.lastPathComponent ?? "", data: pdfData)
+                fileName: inputURL.lastPathComponent, data: pdfData)
             // The iPhone sheets confirm their own per-operation profile. Never rewrite its input.
             let preservesSourceBytes = sourceKind != .unsignedPDF || phone != nil
             if sourceKind == .asicContainer {
@@ -1069,11 +1121,9 @@ final class SigningSessionStore {
                 guard viaMobile || signingProvider.addsSignatureToExistingContainer else {
                     throw SigningError.signingFailed(Self.containerNeedsEngineMessage)
                 }
-                applySourceConstraint { outputFormat = .attachedASIC }
             }
             // The clause joins the container here, after the client's bytes were checked
             // against the reviewed ones; the PDF/A and stamp steps below never touch a container.
-            let authorization = sourceKind == .asicContainer ? authorizationClause : nil
             if let authorization {
                 pdfData = try AuthorizationContainer.adding(authorization, to: pdfData)
             }
@@ -1082,20 +1132,18 @@ final class SigningSessionStore {
             // The card path lets the Java engine draw the PAdES appearance; the AVM server
             // cannot, so signing with mobile bakes the stamp into the PDF like the ASiC-E path.
             let preappliesVisualStamp = !preservesSourceBytes
-                && (outputFormat == .attachedASIC || (viaMobile && outputFormat == .embeddedPAdES))
-            if convertToPDFA, includeVisibleSignature, preappliesVisualStamp {
-                let imageData = visualArtworkOverride
-                    ?? VisualSignatureStore.imageData(for: selectedVisualAppearanceID, in: settingsStore.signaturesDirectory)
+                && (format == .attachedASIC || viaMobile)
+            if includeStamp, preappliesVisualStamp {
                 let stamp = VisibleSignatureStamper.StampData(
                     fullName: displayName(),
                     timestamp: Date(),
-                    pageIndex: visualPlacement?.pageIndex ?? min(signaturePage, analysis.totalPages - 1),
-                    normalizedRect: signatureRect,
-                    imagePNG: imageData,
+                    pageIndex: stampPage,
+                    normalizedRect: stampRect,
+                    imagePNG: artworkPNG,
                     certificateName: stampCertificateName(viaMobile: viaMobile, mobileMethod: mobileMethod),
                     certificateQualification: stampQualification(viaMobile: viaMobile),
-                    timestampAuthorityName: stampTimestampAuthorityName(viaMobile: viaMobile, timestamped: timestamped),
-                    layout: visualSignatureLayout)
+                    timestampAuthorityName: stampAuthority,
+                    layout: stampLayout)
                 let stampedData = await Self.stampPDFData(
                     pdfData,
                     stamp: stamp,
@@ -1106,15 +1154,14 @@ final class SigningSessionStore {
                 pdfData = stampedData
             }
 
-
-            if convertToPDFA, !preservesSourceBytes, !pdfData.isEmpty {
+            if preparePDFA, !preservesSourceBytes, !pdfData.isEmpty {
                 statusText = "Konvertujem do PDF/A…"
-                let title = sourceURL?.deletingPathExtension().lastPathComponent ?? ""
+                let title = inputURL.deletingPathExtension().lastPathComponent
                 // PAdES DSS rozbije vektorový incremental PDF/A: raster je jediný spoľahlivý vstup.
                 let mode: PDFAConversionMode =
-                    outputFormat == .embeddedPAdES || visualStampWasPreapplied
+                    format == .embeddedPAdES || visualStampWasPreapplied
                     ? .rasterGuaranteed
-                    : pdfaMode
+                    : conversionMode
                 let pdfaDocument = PDFDocument(data: pdfData) ?? document
                 pdfData = try PDFAConverter().convert(document: pdfaDocument, mode: mode, title: title)
                 var pdfaCheck = PDFAValidator().validate(pdfData)
@@ -1132,51 +1179,29 @@ final class SigningSessionStore {
                 pdfaPrepared = true
                 statusText = "PDF/A je pripravené, podpisujem…"
             }
-            if !convertToPDFA, includeVisibleSignature, preappliesVisualStamp {
-                let imageData = visualArtworkOverride
-                    ?? VisualSignatureStore.imageData(for: selectedVisualAppearanceID, in: settingsStore.signaturesDirectory)
-                let stamp = VisibleSignatureStamper.StampData(
-                    fullName: displayName(),
-                    timestamp: Date(),
-                    pageIndex: visualPlacement?.pageIndex ?? min(signaturePage, analysis.totalPages - 1),
-                    normalizedRect: signatureRect,
-                    imagePNG: imageData,
-                    certificateName: stampCertificateName(viaMobile: viaMobile, mobileMethod: mobileMethod),
-                    certificateQualification: stampQualification(viaMobile: viaMobile),
-                    timestampAuthorityName: stampTimestampAuthorityName(viaMobile: viaMobile, timestamped: timestamped),
-                    layout: visualSignatureLayout)
-                pdfData = await Self.stampPDFData(
-                    pdfData,
-                    stamp: stamp,
-                    includeTimestamp: timestamped,
-                    stamper: stamper,
-                    flattenAnnotations: true)
-            }
-
-            
 
             statusText = viaMobile ? "Čakám na podpis z mobilu…" : "Podpisujem kvalifikovaným podpisom…"
-            let pdfName = sourceURL?.lastPathComponent ?? "dokument.pdf"
-            let artworkPNG = visualArtworkOverride ?? VisualSignatureStore.imageData(for: selectedVisualAppearanceID, in: settingsStore.signaturesDirectory)
+            let pdfName = inputURL.lastPathComponent
             let visualStamp: VisualStampSpec?
-            if phone == nil, includeVisibleSignature, outputFormat == .embeddedPAdES {
+            if phone == nil, includeStamp, format == .embeddedPAdES {
                 visualStamp = VisualStampSpec(
                     fullName: displayName(),
                     timestamp: Date(),
-                    pageIndex: visualPlacement?.pageIndex ?? min(signaturePage, analysis.totalPages - 1),
-                    normalizedRect: signatureRect,
+                    pageIndex: stampPage,
+                    normalizedRect: stampRect,
                     imagePNG: artworkPNG,
                     // Po PDF/A rasteri sú iné rozmery strany: vždy mapovať z normalizovaného rectu na aktuálne PDF.
-                    pdfPageRect: convertToPDFA ? nil : visualPlacement?.pageRect,
-                    rotationDegrees: visualPlacement?.rotationDegrees ?? 0,
-                    qualification: identities.first(where: { $0.id == selectedIdentityID })?.isQualified == true
+                    pdfPageRect: preparePDFA ? nil : placement?.pageRect,
+                    rotationDegrees: placement?.rotationDegrees ?? 0,
+                    qualification: signingIdentity?.isQualified == true
                         ? "Kvalifikovaný elektronický podpis" : nil,
-                    certificateName: identities.first(where: { $0.id == selectedIdentityID })?.label,
-                    timestampAuthorityName: timestamped ? timestampAuthority(for: outputFormat).name : nil,
-                    layout: visualSignatureLayout)
+                    certificateName: signingIdentity?.label,
+                    timestampAuthorityName: stampAuthority,
+                    layout: stampLayout)
             } else {
                 visualStamp = nil
             }
+            try Task.checkCancellation()
             let signed: SignedConversionResult
             if viaMobile {
                 switch mobileMethod {
@@ -1189,29 +1214,29 @@ final class SigningSessionStore {
                     }
                 case .autogramMobile:
                     // The phone signs on the AVM server; only the final step differs from the card path.
-                    let level: AVMSignatureLevel = outputFormat == .embeddedPAdES
+                    let level: AVMSignatureLevel = format == .embeddedPAdES
                         ? .pades(timestamp: timestamped)
                         : .xades(timestamp: timestamped)
                     let upload = AVMUploadRequest(filename: pdfName,
                                                   data: pdfData,
                                                   mimeType: AVMUploadRequest.pdfMimeType,
                                                   level: level,
-                                                  container: outputFormat == .attachedASIC ? .asicE : nil)
+                                                  container: format == .attachedASIC ? .asicE : nil)
                     let document = try await mobileSigning.sign(upload)
                     signed = try AVMResultMapper.conversionResult(from: document,
-                                                                  outputFormat: outputFormat,
+                                                                  outputFormat: format,
                                                                   uploadedPDF: pdfData)
                 case .eidentita:
                     // The phone signs on the portal; the QR comes from its eIdentita session page.
                     let request = AGPSigningRequest(filename: pdfName,
                                                     data: pdfData,
                                                     mimeType: AVMUploadRequest.pdfMimeType,
-                                                    format: outputFormat == .embeddedPAdES ? .pades : .xades,
+                                                    format: format == .embeddedPAdES ? .pades : .xades,
                                                     level: timestamped ? .baselineT : .baselineB)
                     let file = try await mobileSigning.signViaEidentita(request, client: eidentitaClient())
                     // The portal validates the upload, so a returned file is a qualified signature.
                     // No mandate check here: this is ordinary mobile signing, ZaKo keeps its own.
-                    switch outputFormat {
+                    switch format {
                     case .embeddedPAdES:
                         signed = SignedConversionResult(pdfData: file.data, asicData: nil, signedAt: Date(),
                                                         signatureLabel: Self.eidentitaSignatureLabel,
@@ -1223,37 +1248,25 @@ final class SigningSessionStore {
                     }
                 }
             } else {
-                guard let identityID = selectedIdentityID else {
+                guard let identityID = signingIdentityID else {
                     throw SigningError.identityUnavailable
                 }
-                func makeRequest(with data: Data) -> SigningRequest {
-                    SigningRequest(pdfData: data,
-                                   identityID: identityID,
-                                   includeTimestamp: timestamped,
-                                   tsaURL: timestamped || contentTimestamped ? authorityURL : nil,
-                                   outputFormat: outputFormat,
-                                   pin: signingPIN.isEmpty ? nil : signingPIN,
-                                   extraFiles: [ASiCEPackager.Entry(path: pdfName, data: data)],
-                                   visualStamp: visualStamp,
-                                   filename: pdfName,
-                                   // The engine builds the ASiC-E around the document itself;
-                                   // a container packaged here ended up nested in the signed one.
-                                   signsExtraFilesAsDataObjects: true,
-                                   includeContentTimestamp: contentTimestamped)
-                }
-                signed = try await middlewareInput.during(asksEIDForBOK(identityID)) {
-                    do {
-                        return try await signingProvider.sign(makeRequest(with: pdfData))
-                    } catch {
-                        let text = error.localizedDescription
-                        if convertToPDFA, pdfaPrepared,
-                           text.contains("SIGNING_UNAVAILABLE") || text.contains("SIGNING_FAILED") {
-                            statusText = "PDF/A sa nepodarilo podpísať, skúšam pôvodný dokument…"
-                            pdfaPrepared = false
-                            return try await signingProvider.sign(makeRequest(with: originalPdfData))
-                        }
-                        throw error
-                    }
+                let request = SigningRequest(
+                    pdfData: pdfData,
+                    identityID: identityID,
+                    includeTimestamp: timestamped,
+                    tsaURL: timestamped || contentTimestamped ? authorityURL : nil,
+                    outputFormat: format,
+                    pin: pin,
+                    extraFiles: [ASiCEPackager.Entry(path: pdfName, data: pdfData)],
+                    visualStamp: visualStamp,
+                    filename: pdfName,
+                    // The engine builds the ASiC-E around the document itself.
+                    signsExtraFilesAsDataObjects: true,
+                    includeContentTimestamp: contentTimestamped)
+                // A failed call may already have reached the card. Only the person can start another.
+                signed = try await middlewareInput.during(handsKeyboardToEID) {
+                    try await signingProvider.sign(request)
                 }
             }
 
@@ -1272,7 +1285,6 @@ final class SigningSessionStore {
                 }
             }
             statusText = "Ukladám…"
-            let format = resultFormat(for: lastMobileSigningMethod)
             let saved = try saveOutput(
                 signed, for: inputURL, format: format,
                 stem: authorization == nil ? nil : inputURL.deletingPathExtension().lastPathComponent + "_autorizovane")
@@ -1306,6 +1318,7 @@ final class SigningSessionStore {
                     || (signed.asicData != nil && pdfaPrepared)
             }
 
+            resultIdentity = signingIdentity
             result = signed
             statusText = ""
             step = .done
@@ -1349,7 +1362,10 @@ final class SigningSessionStore {
 
     func prepareBatch(ids: [UUID]) async {
         guard !externalSigningIsBusy() else { return }
-        guard !isLoadingDrop, !isSigning, batchPhase != .preflighting, batchPhase != .signing else { return }
+        guard !isLoadingDrop, !cardSelectionInUse, !isResolvingCertificate else { return }
+        let requestedIdentityID = selectedIdentityID
+        let preferredIdentityID = settings.signingPreferences.certificateID
+        let pin = signingPIN
         invalidateBatchWork()
         let generation = batchGeneration
         batchPhase = .preflighting
@@ -1436,9 +1452,7 @@ final class SigningSessionStore {
         let discovered = await signingProvider.availableIdentities()
         guard batchGeneration == generation else { return }
         identities = discovered
-        if selectedIdentityID == nil {
-            selectedIdentityID = defaultIdentityID(in: discovered)
-        }
+        selectedIdentityID = requestedIdentityID ?? defaultIdentityID(in: discovered, preferred: preferredIdentityID)
         guard batchGeneration == generation else { return }
         guard let discoveredIdentityID = selectedIdentityID,
               var identity = discovered.first(where: { $0.id == discoveredIdentityID }) else {
@@ -1470,7 +1484,6 @@ final class SigningSessionStore {
             batchItems[batchIndex].errorMessage = inspection.detail
         }
 
-        let pin = signingPIN
         // An eID's certificates are read again too, with its BOK instead of a PIN.
         let requiresCertificateResolution = identity.requiresPIN
             || identity.usesProtectedAuthenticationPath
@@ -1491,7 +1504,7 @@ final class SigningSessionStore {
                     identity = matching
                 } else if discoveredIdentityID.hasPrefix(
                     EngineBridgeSigningProvider.syntheticIdentityIDPrefix) {
-                    guard let authoritativeID = defaultIdentityID(in: resolved),
+                    guard let authoritativeID = defaultIdentityID(in: resolved, preferred: preferredIdentityID),
                           let authoritative = resolved.first(where: { $0.id == authoritativeID }) else {
                         blockingErrors.append("Po overení PIN nie je dostupný podpisový certifikát.")
                         finishBatchPreflight(blockingErrors: blockingErrors)
@@ -1710,7 +1723,7 @@ final class SigningSessionStore {
 
     func startBatch() async {
         guard !externalSigningIsBusy() else { lastError = "Chevron7 už spracúva inú požiadavku na podpis."; return }
-        guard batchPhase == .ready,
+        guard batchPhase == .ready, !isResolvingCertificate,
               batchOptionsError == nil,
               let snapshot = batchSettingsSnapshot,
               !batchItems.isEmpty else { return }
@@ -1756,6 +1769,7 @@ final class SigningSessionStore {
                 return
             } catch {
                 guard batchGeneration == generation, batchPhase == .signing else { return }
+                if error is CancellationError { cancelBatch(); return }
                 let message = error.localizedDescription
                 let unconfirmed = (error as? SigningError) == .signatureOutcomeUnknown
                 batchItems[index].signatureUnconfirmed = unconfirmed
@@ -1931,6 +1945,8 @@ final class SigningSessionStore {
             guard let firstData = entries.first?.data else {
                 throw SigningError.signingFailed("Dávka neobsahuje žiadne PDF dáta.")
             }
+            try checkBatchGeneration(generation)
+            try Task.checkCancellation()
             let signed = try await middlewareInput.during(asksEIDForBOK(snapshot.selectedIdentityID)) {
                 try checkBatchDispatch(generation)
                 return try await signingProvider.sign(SigningRequest(
@@ -1969,6 +1985,7 @@ final class SigningSessionStore {
             return
         } catch {
             guard batchGeneration == generation, batchPhase == .signing else { return }
+            if error is CancellationError { cancelBatch(); return }
             let message = error.localizedDescription
             let unconfirmed = (error as? SigningError) == .signatureOutcomeUnknown
             for index in batchItems.indices where batchItems[index].state == .pending {
@@ -2043,21 +2060,17 @@ final class SigningSessionStore {
         _ item: BatchItem,
         snapshot: BatchSettingsSnapshot,
         pin: String?,
-
         generation: UUID
     ) async throws -> BatchSigningOutput {
         try checkBatchGeneration(generation)
-        let (originalPDFData, document) = try Self.reviewedPDF(item)
-        var pdfData = originalPDFData
+        let (original, document) = try Self.reviewedPDF(item)
+        var pdfData = original
         // A signed PDF goes in untouched: the stamp and PDF/A rewrite would drop its signature.
         let rewritesPDF = !ExistingSignatureGuard.pdfContainsSignature(pdfData)
         var didPreparePDFA = false
-        var didFallbackToOriginal = false
         var visualStampWasPreapplied = false
-        var attachedStamp: VisibleSignatureStamper.StampData?
         let stampPage = Self.batchStampPage(for: item, snapshot: snapshot)
         if rewritesPDF,
-           snapshot.convertToPDFA,
            let stampPage,
            snapshot.outputFormat == .attachedASIC {
             let stamp = VisibleSignatureStamper.StampData(
@@ -2082,12 +2095,8 @@ final class SigningSessionStore {
                 stamper: stamper,
                 flattenAnnotations: true)
             visualStampWasPreapplied = stampedData != pdfData
-            if snapshot.outputFormat == .attachedASIC {
-                attachedStamp = stamp
-            }
             pdfData = stampedData
         }
-        
 
         if rewritesPDF, snapshot.convertToPDFA {
             let mode: PDFAConversionMode =
@@ -2111,34 +2120,6 @@ final class SigningSessionStore {
                     "Konverzia do PDF/A zlyhala: \(check.issues.joined(separator: "; ")).")
             }
             didPreparePDFA = true
-        }
-        if rewritesPDF,
-           !snapshot.convertToPDFA,
-           let stampPage,
-           snapshot.outputFormat == .attachedASIC {
-            let imageData = snapshot.visualArtworkOverride
-                ?? VisualSignatureStore.imageData(for: snapshot.selectedVisualAppearanceID, in: settingsStore.signaturesDirectory)
-            let stamp = VisibleSignatureStamper.StampData(
-                fullName: snapshot.identityLabel,
-                timestamp: Date(),
-                pageIndex: stampPage,
-                normalizedRect: snapshot.signatureRect,
-                imagePNG: imageData,
-                certificateName: snapshot.identityLabel,
-                certificateQualification: snapshot.identityIsQualified
-                    ? "Kvalifikovaný elektronický podpis" : nil,
-                timestampAuthorityName: snapshot.includeQualifiedTimestamp
-                    ? (settings.availableTSAServers.first { $0.url == snapshot.tsaURL }?.name ?? snapshot.tsaURL)
-                    : nil,
-                layout: snapshot.visualSignatureLayout)
-            attachedStamp = stamp
-            try checkBatchGeneration(generation)
-            pdfData = await Self.stampPDFData(
-                pdfData,
-                stamp: stamp,
-                includeTimestamp: snapshot.includeQualifiedTimestamp,
-                stamper: stamper,
-                flattenAnnotations: true)
         }
 
         let visualStamp: VisualStampSpec?
@@ -2176,58 +2157,21 @@ final class SigningSessionStore {
             filename: item.url.lastPathComponent,
             signsExtraFilesAsDataObjects: true,
             includeContentTimestamp: snapshot.includeContentTimestamp)
-        var signed: SignedConversionResult
-        do {
-            let handsKeyboardToEID = asksEIDForBOK(snapshot.selectedIdentityID)
-            if handsKeyboardToEID { middlewareInput.begin() }
-            defer { if handsKeyboardToEID { middlewareInput.end() } }
-            do {
-                try checkBatchDispatch(generation)
-                signed = try await signingProvider.sign(request)
-                try checkBatchGeneration(generation)
-            } catch {
-                let text = error.localizedDescription
-                if !batchStopsAfterCurrent, snapshot.convertToPDFA, didPreparePDFA,
-                   text.contains("SIGNING_UNAVAILABLE") || text.contains("SIGNING_FAILED") {
-                    didFallbackToOriginal = true
-                    var fallbackPDFData = originalPDFData
-                    if let attachedStamp {
-                        try checkBatchGeneration(generation)
-                        fallbackPDFData = await Self.stampPDFData(
-                            fallbackPDFData, stamp: attachedStamp,
-                            includeTimestamp: snapshot.includeQualifiedTimestamp,
-                            stamper: stamper)
-                    }
-                    try checkBatchDispatch(generation)
-                    signed = try await signingProvider.sign(SigningRequest(
-                        pdfData: fallbackPDFData,
-                        identityID: snapshot.selectedIdentityID,
-                        includeTimestamp: snapshot.includeQualifiedTimestamp,
-                        tsaURL: snapshot.tsaURL,
-                        outputFormat: snapshot.outputFormat,
-                        pin: pin,
-                        extraFiles: [ASiCEPackager.Entry(
-                            path: item.url.lastPathComponent, data: fallbackPDFData)],
-                        visualStamp: visualStamp,
-                        filename: item.url.lastPathComponent,
-                        signsExtraFilesAsDataObjects: true,
-                        includeContentTimestamp: snapshot.includeContentTimestamp))
-                    try checkBatchGeneration(generation)
-                } else {
-                    throw error
-                }
-            }
+        try checkBatchGeneration(generation)
+        try Task.checkCancellation()
+        let signed = try await middlewareInput.during(asksEIDForBOK(snapshot.selectedIdentityID)) {
+            try checkBatchDispatch(generation)
+            return try await signingProvider.sign(request)
         }
-
         try checkBatchGeneration(generation)
         let saved = try saveOutput(signed, for: item.url, format: snapshot.outputFormat)
         return BatchSigningOutput(
             result: signed,
             outputURL: saved,
             outputDirectory: saved.deletingLastPathComponent(),
-            pdfaPrepared: didPreparePDFA && !didFallbackToOriginal,
+            pdfaPrepared: didPreparePDFA,
             pdfaAfterSign: PDFAValidator().validate(signed.pdfData).isValid
-                || (signed.asicData != nil && didPreparePDFA && !didFallbackToOriginal))
+                || (signed.asicData != nil && didPreparePDFA))
     }
 
     /// The page of a batch document that takes the stamp chosen on page `chosenPageIndex`
@@ -2406,6 +2350,7 @@ final class SigningSessionStore {
     /// A reopened output gets its evidence from its own signature tree.
     private func clearSignatureDetails() {
         result = nil
+        resultIdentity = nil
         lastMobileSigningMethod = nil
         clientMissedReceipt = false
         lastSignatureTimestamped = false
