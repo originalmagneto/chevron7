@@ -280,14 +280,15 @@ struct ZakoVerificationInspector: View {
     /// The files of a container with several files, in the order the new document joins them.
     /// The advocate reorders them by dragging or with the buttons (keyboard and VoiceOver).
     private func filesSection(_ original: ElectronicOriginal) -> some View {
-        ZakoSection(title: "Súbory v kontajneri", symbol: "doc.on.doc") {
+        let rows = ZakoVerificationPresentation.FileRows(original)
+        return ZakoSection(title: "Súbory v kontajneri", symbol: "doc.on.doc") {
             Text("V tomto poradí sa súbory spoja do nového dokumentu a v tomto poradí ich uvedie doložka aj záznam.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             List {
                 ForEach(Array(original.files.enumerated()), id: \.element.entryName) { index, file in
-                    fileRow(file, index: index, original: original)
+                    fileRow(file, index: index, count: original.files.count, rows: rows)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                             fileRowHeights[file.entryName] = height
                         }
@@ -312,11 +313,10 @@ struct ZakoVerificationInspector: View {
     private static let fileRowPadding: CGFloat = 6
     private static let estimatedFileRowHeight: CGFloat = 110
 
-    private func fileRow(_ file: ElectronicOriginal.File, index: Int, original: ElectronicOriginal) -> some View {
-        let containerSigners = original.authorizations
-            .filter { $0.fileEntryName == nil && file.documentNames.last.map($0.documentNames.contains) == true }
-            .map(\.signerName)
-        let nested = original.authorizations.filter { $0.fileEntryName == file.entryName }
+    private func fileRow(_ file: ElectronicOriginal.File, index: Int, count: Int,
+                         rows: ZakoVerificationPresentation.FileRows) -> some View {
+        let containerSigners = rows.containerSigners(for: file)
+        let nested = rows.nestedSignatures(for: file)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\(index + 1).")
@@ -346,12 +346,12 @@ struct ZakoVerificationInspector: View {
                     Image(systemName: "chevron.down")
                 }
                 .buttonStyle(.borderless)
-                .disabled(index == original.files.count - 1 || store.isAuthorizing)
+                .disabled(index == count - 1 || store.isAuthorizing)
                 .help("Posunúť nižšie")
                 .accessibilityLabel("Posunúť nižšie")
             }
             Group {
-                Text(ZakoVerificationPresentation.fileFacts(file, original: original))
+                Text(rows.facts(for: file))
                 if !containerSigners.isEmpty {
                     Text("Podpis kontajnera: \(containerSigners.joined(separator: ", "))")
                 }
@@ -879,16 +879,55 @@ struct E2EAttestationFormView: View {
 /// becomes a new PDF/A-3 with the clause attached; with the container a valid PDF/A original stays
 /// unchanged and any other becomes a PDF/A-2b.
 enum ZakoVerificationPresentation {
-    /// A file of a container with several files: its format and its page count, or "Obrázok".
-    static func fileFacts(_ file: ElectronicOriginal.File, original: ElectronicOriginal) -> String {
-        let document = original.documents.last { $0.fileEntryName == file.entryName }
-        let format = document.map { $0.formatOther ?? $0.format.skName } ?? "PDF"
-        switch file.kind {
-        case .png, .jpeg:
-            return "\(format) · Obrázok"
-        default:
-            let pages = original.evidence.pdf?.dataObjects.first { $0.name == file.entryName }?.pages
-            return pages.map { "\(format) · \(pageCount($0))" } ?? format
+    /// One display snapshot for the current verification, rebuilt when the inspector changes.
+    struct FileRows {
+        private var coverage: [(names: Set<String>, signers: [String])] = []
+        private var nestedByEntry: [String: [ElectronicOriginal.Authorization]] = [:]
+        private var formatByEntry: [String: String] = [:]
+        private var pagesByEntry: [String: Int] = [:]
+
+        init(_ original: ElectronicOriginal) {
+            // Adjacent container signatures often cover exactly the same files. Share
+            // their membership set but keep each signer in the original display order.
+            var previous: [String]?
+            for authorization in original.authorizations {
+                if let entry = authorization.fileEntryName {
+                    nestedByEntry[entry, default: []].append(authorization)
+                } else if let last = coverage.indices.last, previous == authorization.documentNames {
+                    coverage[last].signers.append(authorization.signerName)
+                } else {
+                    previous = authorization.documentNames
+                    coverage.append((Set(authorization.documentNames), [authorization.signerName]))
+                }
+            }
+            // Use the last revision's format and the first matching object's page count, even if nil.
+            for document in original.documents {
+                if let entry = document.fileEntryName {
+                    formatByEntry[entry] = document.formatOther ?? document.format.skName
+                }
+            }
+            for object in (original.evidence.pdf?.dataObjects ?? []).reversed() {
+                pagesByEntry[object.name] = object.pages
+            }
+        }
+
+        func containerSigners(for file: ElectronicOriginal.File) -> [String] {
+            guard let name = file.documentNames.last else { return [] }
+            return coverage.flatMap { $0.names.contains(name) ? $0.signers : [] }
+        }
+
+        func nestedSignatures(for file: ElectronicOriginal.File) -> [ElectronicOriginal.Authorization] {
+            nestedByEntry[file.entryName] ?? []
+        }
+
+        func facts(for file: ElectronicOriginal.File) -> String {
+            let format = formatByEntry[file.entryName] ?? "PDF"
+            switch file.kind {
+            case .png, .jpeg:
+                return "\(format) · Obrázok"
+            default:
+                return pagesByEntry[file.entryName].map { "\(format) · \(pageCount($0))" } ?? format
+            }
         }
     }
 
