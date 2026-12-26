@@ -95,8 +95,9 @@ struct EvidenceDashboardView: View {
                     }
                     .width(min: 80, ideal: 120)
 
+                    let dateLabel = LocalEvidenceStore.registerDateLabel()
                     TableColumn("Dátum konverzie") { record in
-                        Text(LocalEvidenceStore.csvDate(record.conversionTime))
+                        Text(dateLabel(record.conversionTime))
                             .font(.caption.monospacedDigit())
                             .contextMenu { recordContextMenu(for: record) }
                     }

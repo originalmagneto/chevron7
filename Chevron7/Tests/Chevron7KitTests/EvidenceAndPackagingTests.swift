@@ -6,6 +6,22 @@ import XCTest
 @testable import Chevron7Kit
 
 final class EvidenceAndPackagingTests: XCTestCase {
+    func testRegisterDateLabelsAgreeWithDetailsAcrossClockChanges() throws {
+        let dates = try [
+            "1963-06-01T10:00:00Z", "2000-02-29T23:59:59Z",
+            "2026-03-29T00:59:59Z", "2026-03-29T01:00:00Z",
+            "2026-10-25T00:59:59Z", "2026-10-25T01:00:00Z",
+            "2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z"
+        ].map { try XCTUnwrap(ISO8601DateFormatter().date(from: $0)) }
+        let label = LocalEvidenceStore.registerDateLabel()
+        let otherTable = LocalEvidenceStore.registerDateLabel()
+        for date in dates + dates.reversed() {
+            let expected = LocalEvidenceStore.csvDate(date)
+            XCTAssertEqual(label(date), expected)
+            XCTAssertEqual(otherTable(date), expected)
+        }
+    }
+
     func testEvidenceStorePersistsAndExportsCSV() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("zako-test-\(UUID().uuidString)", isDirectory: true)

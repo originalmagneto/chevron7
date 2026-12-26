@@ -1,0 +1,1 @@
+- **Register konverzií rýchlejšie zobrazuje dátumy.** Pri posúvaní dlhého zoznamu sa dátumy konverzií zobrazia v rovnakom formáte ako v detaile záznamu.
