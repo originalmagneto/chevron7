@@ -251,13 +251,15 @@ final class ZakoSessionStore {
     /// a file holds it, and never replaces an existing file: the bytes go to a temporary file in
     /// the same folder first, which is then moved, and a move never overwrites.
     static func writeWithoutOverwriting(_ data: Data, preferred: URL,
-                                        fileManager: FileManager = .default) throws -> URL {
+                                        fileManager: FileManager = .default,
+                                        beforeMove: (URL) throws -> Void = { _ in }) throws -> URL {
         let directory = preferred.deletingLastPathComponent()
         let staging = directory.appendingPathComponent(".\(UUID().uuidString).chevron7-tmp")
         try data.write(to: staging, options: [.withoutOverwriting])
         defer { try? fileManager.removeItem(at: staging) }
         var target = preferred
         for _ in 0..<8 {
+            try beforeMove(target)
             do {
                 try fileManager.moveItem(at: staging, to: target)
                 return target
@@ -2106,8 +2108,9 @@ final class ZakoSessionStore {
     }
 
     /// The client file is already on disk. Keep it accessible even if the register rejects the write.
-    func saveDeliveredRecord(_ record: EvidenceRecord, signed: SignedConversionResult, deliveredTarget: URL) -> Bool {
-        guard evidenceStore.upsert(record) else {
+    func saveDeliveredRecord(_ record: EvidenceRecord, signed: SignedConversionResult, deliveredTarget: URL,
+                             canRegister: Bool = true) -> Bool {
+        guard canRegister, evidenceStore.upsert(record) else {
             unregisteredDelivery = deliveredTarget
             let stored = evidenceStore.record(id: record.id)
             submissionStatus = stored?.status

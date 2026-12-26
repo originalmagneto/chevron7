@@ -3,6 +3,8 @@
 
 import Chevron7Identity
 import Chevron7Kit
+import CryptoKit
+import Darwin
 import Foundation
 import OSLog
 
@@ -55,16 +57,51 @@ final class RecordFirstPendingStore {
         return removeFile(for: id)
     }
 
+    /// Publish this receipt before the signed file becomes visible. A stale copy of the
+    /// pending plist must never erase the receipt, so the two live in separate files.
+    func saveDelivery(_ delivery: RecordFirstDelivery, id: UUID) throws {
+        try PropertyListEncoder().encode(delivery).write(to: deliveryURL(for: id), options: .atomic)
+    }
+
+    private func deliveryURL(for id: UUID) -> URL {
+        directory.appendingPathComponent("\(id.uuidString).delivery")
+    }
+
+    /// Only a definite absence allows a new signature. A broken link or denied read
+    /// must keep the original pending work and block both signing and resubmission.
+    func hasDelivery(id: UUID) -> Bool {
+        var info = stat()
+        return lstat(deliveryURL(for: id).path, &info) == 0 || errno != ENOENT
+    }
+
+    func delivery(id: UUID) throws -> RecordFirstDelivery {
+        let url = deliveryURL(for: id)
+        var info = stat()
+        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size <= 64 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
+        return try PropertyListDecoder().decode(RecordFirstDelivery.self, from: Data(contentsOf: url))
+    }
+
+    private func canRetire(_ pending: RecordFirstPending, row: EvidenceRecord) -> Bool {
+        guard row.deliveredFileName?.isEmpty == false else { return false }
+        // Old versions recorded delivery without a receipt. A newer interrupted
+        // delivery can be retired only if both the register and the file agree.
+        guard hasDelivery(id: pending.recordID) else { return true }
+        guard let receipt = try? delivery(id: pending.recordID),
+              (try? receipt.deliveredRow(row, pending: pending)) != nil else { return false }
+        return (try? receipt.verifiesFile(in: pending.directory)) == true
+    }
+
     private func removeFile(for id: UUID) -> Bool {
         do {
             try FileManager.default.removeItem(at: fileURL(for: id))
-            return true
         } catch CocoaError.fileNoSuchFile {
-            return true
+            // A previous cleanup may already have removed the plist.
         } catch {
             log.error("A pending conversion file could not be removed.")
             return false
         }
+        return unlink(deliveryURL(for: id).path) == 0 || errno == ENOENT
     }
 
     /// Reads every file again. A file that cannot be decoded is left where it is and logged.
@@ -78,7 +115,8 @@ final class RecordFirstPendingStore {
                 let pending = try decoder.decode(RecordFirstPending.self, from: Data(contentsOf: file))
                 // Delivery is recorded before cleanup. A crash or failed unlink can leave
                 // either pending stage on disk. A processed record alone still needs signing.
-                if evidenceStore?.recordIfCurrent(id: pending.recordID)?.deliveredFileName?.isEmpty == false {
+                if let row = evidenceStore?.recordIfCurrent(id: pending.recordID),
+                   canRetire(pending, row: row) {
                     if file.lastPathComponent == fileURL(for: pending.recordID).lastPathComponent {
                         _ = removeFile(for: pending.recordID)
                     }
@@ -94,5 +132,83 @@ final class RecordFirstPendingStore {
 
     private func fileURL(for id: UUID) -> URL {
         directory.appendingPathComponent("\(id.uuidString).plist")
+    }
+}
+
+/// Write-ahead receipt for the two separate files involved in delivery. It contains
+/// neither the signed document nor a credential. Only its original processed row and
+/// the exact bytes at the chosen collision-free name can complete a pending delivery.
+struct RecordFirstDelivery: Codable {
+    let fileName: String
+    private let directory: String
+    private let fileSize: Int
+    private let fileDigest: Data
+    private let originalRowDigest: Data
+    private let deliveredRowDigest: Data
+    private let fallback: Bool
+    private let timestamp: Date
+
+    init(row: EvidenceRecord, pending: RecordFirstPending, target: URL, bytes: Data, fallback: Bool) throws {
+        guard target.deletingLastPathComponent().standardizedFileURL.path == pending.directory.standardizedFileURL.path
+        else { throw CocoaError(.fileWriteInvalidFileName) }
+        fileName = target.lastPathComponent
+        directory = pending.directory.standardizedFileURL.path
+        fileSize = bytes.count
+        fileDigest = Data(SHA256.hash(data: bytes))
+        self.fallback = fallback
+        timestamp = Date()
+        originalRowDigest = try Self.digest(row)
+        var delivered = row
+        delivered.pdfFileName = pending.containerDocumentName
+        delivered.deliveredFileName = fileName
+        delivered.deliveredToFallbackFolder = fallback
+        delivered.updatedAt = timestamp
+        deliveredRowDigest = try Self.digest(delivered)
+    }
+
+    // Use the register's own date precision and sorted keys, including after a restart.
+    private static func digest(_ row: EvidenceRecord) throws -> Data {
+        try Data(SHA256.hash(data: JSONEncoder.pretty.encode(row)))
+    }
+
+    func deliveredRow(_ current: EvidenceRecord, pending: RecordFirstPending) throws -> EvidenceRecord {
+        guard current.id == pending.recordID, current.status == .processed,
+              current.ezzkMode == pending.mode, current.evidenceNumber == pending.evidenceNumber,
+              current.direction == pending.direction, current.fingerprintSHA256Hex == pending.fingerprint,
+              current.clientOutput == nil || current.clientOutput == pending.clientOutput,
+              directory == pending.directory.standardizedFileURL.path, !fileName.isEmpty,
+              fileName != ".", fileName != "..", !fileName.contains("/") else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        var row = current
+        if row.deliveredFileName?.isEmpty != false {
+            guard try Self.digest(current) == originalRowDigest else { throw CocoaError(.fileReadCorruptFile) }
+            row.pdfFileName = pending.containerDocumentName
+            row.deliveredFileName = fileName
+            row.deliveredToFallbackFolder = fallback
+            row.updatedAt = timestamp
+        }
+        guard row.deliveredFileName == fileName, row.pdfFileName == pending.containerDocumentName,
+              try Self.digest(row) == deliveredRowDigest else { throw CocoaError(.fileReadCorruptFile) }
+        return row
+    }
+
+    /// Read only a regular file, without following a replacement symlink. Stream large
+    /// client outputs and check that the path still points to the file just verified.
+    func verifiesFile(in folder: URL) throws -> Bool {
+        let path = folder.appendingPathComponent(fileName).path
+        let fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return false }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var before = stat(), after = stat()
+        guard fstat(fd, &before) == 0, before.st_mode & S_IFMT == S_IFREG,
+              before.st_size == fileSize else { return false }
+        var hash = SHA256()
+        while let chunk = try file.read(upToCount: 1024 * 1024), !chunk.isEmpty { hash.update(data: chunk) }
+        return Data(hash.finalize()) == fileDigest && lstat(path, &after) == 0
+            && before.st_dev == after.st_dev && before.st_ino == after.st_ino
+            && before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec
+            && before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec
     }
 }

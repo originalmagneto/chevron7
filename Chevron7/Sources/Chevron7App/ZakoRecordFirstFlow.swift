@@ -269,7 +269,7 @@ extension ZakoSessionStore {
 
     private func continueRecordFirst() async throws {
         guard var pending = recordFirstPending else { return }
-        if pending.stage == .awaitingEZZK {
+        if pending.stage == .awaitingEZZK, !settingsStore.recordFirstPendingStore.hasDelivery(id: pending.recordID) {
             switch await checkEZZKOnce(pending) {
             case .processed:
                 pending.stage = .signingClientContainer
@@ -381,8 +381,10 @@ extension ZakoSessionStore {
     private static let clientLockFailure =
         "Výstup pre klienta sa nepodpísal. Skontrolujte prístup k priečinku evidencie a či už výstup nevznikol."
 
+    static let recordFirstDeliveryUncertainMessage =
+        "Uložený výstup alebo jeho záznam sa nepodarilo overiť. Podpis sa nezopakoval. Skontrolujte pôvodný súbor a register konverzií."
+
     private func signClientContainer(_ pending: RecordFirstPending) async throws {
-        guard let identityID = selectedIdentityID else { throw SigningError.identityUnavailable }
         guard settingsStore.statusChecker.hold(pending.recordID) else {
             lastError = EZZKStatusChecker.rowBusyMessage
             return
@@ -416,6 +418,24 @@ extension ZakoSessionStore {
             lastError = "Podpisovanie bolo zrušené."
             return
         }
+        let pendingStore = settingsStore.recordFirstPendingStore
+        if pendingStore.hasDelivery(id: pending.recordID) {
+            // Crash or failed register write. Never call the signer again, even if the
+            // file disappeared, its bytes changed or another writer modified this row.
+            guard let current = evidenceStore.recordIfCurrent(id: pending.recordID),
+                  let receipt = try? pendingStore.delivery(id: pending.recordID),
+                  let row = try? receipt.deliveredRow(current, pending: pending),
+                  (try? receipt.verifiesFile(in: pending.directory)) == true,
+                  current.deliveredFileName?.isEmpty == false || evidenceStore.upsert(row) else {
+                lastError = evidenceStore.loadError ?? Self.recordFirstDeliveryUncertainMessage
+                return
+            }
+            outputDirectory = pending.directory
+            submissionStatus = row.status
+            lastError = discardRecordFirstPending() ? nil : Self.recordFirstCleanupFailedMessage
+            step = .done
+            return
+        }
         guard let record = evidenceStore.recordIfCurrent(id: pending.recordID) else {
             if let error = evidenceStore.loadError {
                 lastError = error
@@ -431,18 +451,31 @@ extension ZakoSessionStore {
             step = .done
             return
         }
+        guard let identityID = selectedIdentityID else { throw SigningError.identityUnavailable }
+        guard record.status == .processed, record.ezzkMode == pending.mode,
+              record.evidenceNumber == pending.evidenceNumber, record.direction == pending.direction,
+              record.fingerprintSHA256Hex == pending.fingerprint,
+              record.clientOutput == nil || record.clientOutput == pending.clientOutput else {
+            lastError = Self.recordFirstRowMismatchMessage
+            return
+        }
+        if recordFirstPersistWarning != nil {
+            attachRecordFirstPending(pending)
+            guard recordFirstPersistWarning == nil else {
+                lastError = Self.clientLockFailure
+                return
+            }
+        }
         analysisProgressText = "Autorizujem kvalifikovaným podpisom…"
         let signed: SignedConversionResult
-        let deliveredTarget: URL
         if pending.direction == .electronicToElectronic {
             // E→E signs exactly what its order of today signs (`signE2EClientOutput`): the new
             // document with the clause XDCF in an ASiC-E (a kept PDF/A through the engine's
             // signed-source wrapping), or the one PDF with the clause appended.
             let appendedClause: AppendedClause?
-            let fixedTarget: URL?
             if pending.clientOutput == .singlePDF {
                 // Never the container instead: the record already names the one PDF.
-                guard let clause = pending.appendedClause, let target = pending.fixedTarget else {
+                guard let clause = pending.appendedClause, pending.fixedTarget != nil else {
                     throw SigningError.signingFailed(Self.recordFirstSinglePDFIncompleteMessage)
                 }
                 // A resume may run with another signer than the one the conversion started with.
@@ -450,10 +483,8 @@ extension ZakoSessionStore {
                     throw SigningError.signingFailed(ZakoSinglePDFDelivery.engineRefusal)
                 }
                 appendedClause = clause
-                fixedTarget = target
             } else {
                 appendedClause = nil
-                fixedTarget = nil
             }
             let output = try await signE2EClientOutput(
                 newDocument: pending.finalPDF,
@@ -466,14 +497,9 @@ extension ZakoSessionStore {
                 timestampServers: pending.clientTimestampURL.map { [$0] },
                 prefixChangedMessage: Self.recordFirstSinglePDFPrefixChangedMessage)
             signed = output.signed
-            analysisProgressText = "Ukladám a zapisujem do evidencie…"
-            try FileManager.default.createDirectory(at: pending.directory, withIntermediateDirectories: true)
-            deliveredTarget = try Self.deliverE2EClientOutput(output, singlePDFTarget: fixedTarget,
-                                                              directory: pending.directory,
-                                                              containerDocumentName: pending.containerDocumentName)
         } else if pending.clientOutput == .singlePDF {
             // Never the container instead: the record already names the one PDF.
-            guard let appendedClause = pending.appendedClause, let fixedTarget = pending.fixedTarget else {
+            guard let appendedClause = pending.appendedClause, pending.fixedTarget != nil else {
                 throw SigningError.signingFailed(Self.recordFirstSinglePDFIncompleteMessage)
             }
             // A resume may run with another signer than the one the conversion started with.
@@ -496,11 +522,6 @@ extension ZakoSessionStore {
             guard Self.singlePDFKeepsSource(signed, source: pending.finalPDF) else {
                 throw SigningError.signingFailed(Self.recordFirstSinglePDFPrefixChangedMessage)
             }
-            analysisProgressText = "Ukladám a zapisujem do evidencie…"
-            try FileManager.default.createDirectory(at: pending.directory, withIntermediateDirectories: true)
-            // The record names the fixed file; should a file have taken it meanwhile, the PDF goes
-            // beside it under a unique name and never replaces it.
-            deliveredTarget = try Self.writeWithoutOverwriting(signed.pdfData, preferred: fixedTarget)
         } else {
             signed = try await middlewareInput.during(asksEIDForBOK) {
                 try await signingProvider.sign(SigningRequest(
@@ -521,31 +542,56 @@ extension ZakoSessionStore {
             guard containerCheck.isValid else {
                 throw ComplianceValidationError(domain: "ASiC-E kontajner", issues: containerCheck.issues)
             }
+        }
 
-            analysisProgressText = "Ukladám a zapisujem do evidencie…"
-            try FileManager.default.createDirectory(at: pending.directory, withIntermediateDirectories: true)
-            deliveredTarget = ConversionOutputNaming.uniqueURL(
+        analysisProgressText = "Ukladám a zapisujem do evidencie…"
+        try FileManager.default.createDirectory(at: pending.directory, withIntermediateDirectories: true)
+        let preferred: URL
+        let bytes: Data
+        if pending.clientOutput == .singlePDF, let target = pending.fixedTarget {
+            preferred = target
+            bytes = signed.pdfData
+        } else {
+            guard let asic = signed.asicData else {
+                throw SigningError.signingFailed("Podpis nevrátil kontajner ASiC-E.")
+            }
+            preferred = ConversionOutputNaming.uniqueURL(
                 in: pending.directory,
                 fileName: ConversionOutputNaming.asicFileName(pdfFileName: pending.containerDocumentName))
-            try asic.write(to: deliveredTarget, options: [.atomic])
+            bytes = asic
         }
-        outputDirectory = pending.directory
-
-        if var row = evidenceStore.record(id: pending.recordID) {
-            row.pdfFileName = pending.containerDocumentName
-            row.deliveredFileName = deliveredTarget.lastPathComponent
-            row.deliveredToFallbackFolder = ConversionOutputNaming.deliveredToFallback(
-                outputDirectory: pending.directory, fallback: settingsStore.outputDirectory, sourceURL: sourceURL)
-            row.updatedAt = Date()
-            guard saveDeliveredRecord(row, signed: signed, deliveredTarget: deliveredTarget) else {
-                // A delivered file must not prompt another client signature after a restart.
-                if !discardRecordFirstPending() {
-                    lastError = [lastError, Self.recordFirstCleanupFailedMessage].compactMap { $0 }.joined(separator: " ")
-                }
+        let fallback = ConversionOutputNaming.deliveredToFallback(
+            outputDirectory: pending.directory, fallback: settingsStore.outputDirectory, sourceURL: sourceURL)
+        let deliveredTarget: URL
+        do {
+            // Both PDFs and containers use a no-replace move. If the name was taken,
+            // persist the new destination before attempting the next move.
+            deliveredTarget = try Self.writeWithoutOverwriting(bytes, preferred: preferred) { target in
+                let receipt = try RecordFirstDelivery(row: record, pending: pending, target: target,
+                                                      bytes: bytes, fallback: fallback)
+                try pendingStore.saveDelivery(receipt, id: record.id)
+            }
+        } catch {
+            if pendingStore.hasDelivery(id: record.id) {
+                lastError = Self.recordFirstDeliveryUncertainMessage
                 return
             }
-            submissionStatus = row.status
+            throw error
         }
+        outputDirectory = pending.directory
+        let current = evidenceStore.record(id: record.id)
+        let receipt = try? pendingStore.delivery(id: record.id)
+        let row = current.flatMap { try? receipt?.deliveredRow($0, pending: pending) }
+        guard saveDeliveredRecord(row ?? record, signed: signed, deliveredTarget: deliveredTarget,
+                                  canRegister: row != nil) else {
+            // Keep the durable pending conversion and receipt for explicit reconciliation.
+            // The done screen still links to the successfully delivered client file.
+            detachRecordFirstPending()
+            lastError = [lastError, "Po opätovnom spustení zvoľte Dokončiť konverziu. Chevron7 overí uložený výstup bez nového podpisu."]
+                .compactMap { $0 }.joined(separator: " ")
+            return
+        }
+        submissionStatus = record.status
         lastError = discardRecordFirstPending() ? nil : Self.recordFirstCleanupFailedMessage
         result = signed
         step = .done

@@ -134,6 +134,9 @@ final class RecordFirstWatcher {
     /// Continue only if the register is current and the conversion still needs work.
     private func reconcile(_ pending: RecordFirstPending) -> Bool {
         let id = pending.recordID
+        // A possibly delivered client file needs explicit local reconciliation, never
+        // background submission, automatic rejection cleanup or a new signature.
+        guard !pendingStore.hasDelivery(id: id) else { return false }
         guard let row = evidenceStore.recordIfCurrent(id: id) else {
             guard evidenceStore.loadError == nil else { return false }
             // The row was deleted in the Register: nothing is left to finish.
