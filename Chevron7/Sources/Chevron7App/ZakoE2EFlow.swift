@@ -526,7 +526,7 @@ extension ZakoSessionStore {
                 prefixChangedMessage: Self.singlePDFPrefixChangedMessage)
             let signed = output.signed
             if let number = signedAttestation.evidenceNumber {
-                evidenceNumberPool.remove(number)
+                evidenceNumberPool.remove(number, mode: signedAttestation.evidenceNumberMode)
             }
             saveProfileFromForm()
 

@@ -392,7 +392,7 @@ final class EZZKStatusChecker {
         defer { changeCount += 1 }
         guard let record = evidenceStore.recordForDeletion(id: id) else { return false }
         // A crash between the writes must never leave a reusable number without a row.
-        if let number = record.evidenceNumber, !numberPool.remove(number) { return false }
+        if let number = record.evidenceNumber, !numberPool.remove(number, mode: record.ezzkMode) { return false }
         return evidenceStore.delete(id: id)
     }
 
@@ -429,7 +429,7 @@ final class EZZKStatusChecker {
            let number = updated.evidenceNumber {
             // EZZK consumed the number with the record, so it is never offered again, even
             // when the row was deleted meanwhile.
-            numberPool.remove(number)
+            numberPool.remove(number, mode: updated.ezzkMode)
         }
         // Even a pre-dispatch cancellation that returned the original row must clear
         // the conservative checkpoint. Never recreate a row deleted during the call.

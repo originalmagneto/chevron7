@@ -1973,7 +1973,7 @@ final class ZakoSessionStore {
             // The signed client documents carry the number in their clause from here on, so
             // it is used whatever happens to the record: the pool never offers it again.
             if let number = attestation.evidenceNumber {
-                evidenceNumberPool.remove(number)
+                evidenceNumberPool.remove(number, mode: attestation.evidenceNumberMode)
             }
             // The details just signed into the clause become the active profile, so the next
             // conversion starts with them instead of asking for them again.

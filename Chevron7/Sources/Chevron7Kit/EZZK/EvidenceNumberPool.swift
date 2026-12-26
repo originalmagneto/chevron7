@@ -50,11 +50,13 @@ public final class EvidenceNumberPool: @unchecked Sendable {
         _ = update { $0.append(entry) }
     }
 
-    /// Drops a number once its record has been accepted (EZZK consumed it) or it should
-    /// otherwise no longer be offered for reuse.
+    /// The same number can be allocated independently in different environments.
+    /// As in EvidenceRecord.usedEvidenceNumbers, legacy records without a mode count everywhere.
     @discardableResult
-    public func remove(_ number: String) -> Bool {
-        update { $0.removeAll { $0.number == number } }
+    public func remove(_ number: String, mode: AppSettings.EZZKMode? = nil) -> Bool {
+        update { entries in
+            entries.removeAll { $0.number == number && (mode == nil || $0.mode == mode) }
+        }
     }
 
     /// The first pooled number from `mode`, allocated on the same Bratislava day as `now`,
@@ -126,7 +128,7 @@ public final class EvidenceNumberPool: @unchecked Sendable {
 public extension EZZKError {
     /// Shown when EZZK refuses allocation with code 113: the account already holds an
     /// unconsumed number, and this build's pool did not know about it (allocated before
-    /// the pool existed, from another device, or already spent by `remove(_:)` locally
+    /// the pool existed, from another device, or already spent by `remove(_:mode:)` locally
     /// while EZZK itself still counts it until midnight).
     static let numberLimitMessage =
         "EZZK vám už pridelilo evidenčné číslo, na ktoré ešte neprišiel záznam. Dokončite rozpracovanú konverziu alebo počkajte do polnoci."

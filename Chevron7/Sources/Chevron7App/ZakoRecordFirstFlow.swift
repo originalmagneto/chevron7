@@ -136,7 +136,7 @@ extension ZakoSessionStore {
             let path = try evidenceStore.storeRecordContainer(asic, for: record.id)
             record.recordContainerPath = path
             // The signed file carries this number even if the register cannot save its row.
-            evidenceNumberPool.remove(pending.evidenceNumber)
+            evidenceNumberPool.remove(pending.evidenceNumber, mode: pending.mode)
             guard evidenceStore.upsert(record) else {
                 let reason = evidenceStore.loadError ?? "Zmenu sa nepodarilo uložiť do registra konverzií."
                 lastError = "Podpísaný záznam sa neodoslal. Je uložený v priečinku aplikácie ako Evidence/\(path). \(reason)"

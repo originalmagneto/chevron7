@@ -285,6 +285,8 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         let lookup = ScriptedLookup([.success(EZZKRecordLookup(isProcessed: true, info: nil))])
         let (checker, store) = makeChecker(mode: .demo, submitter: ScriptedSubmitter([]), lookup: lookup,
                                            clock: clock, sendsInProduction: true)
+        pool.add(.init(number: "1563-260924-2", mode: .test, allocatedAt: clock.now))
+        pool.add(.init(number: "1563-260924-2", mode: .production, allocatedAt: clock.now))
         var accepted = try addRow(.acceptedForProcessing, number: "1563-260924-2", mode: .production, to: store, clock: clock)
         accepted.submittedAt = clock.now.addingTimeInterval(-97 * 60)
         accepted.lastLookupAt = clock.now.addingTimeInterval(-97 * 60 + 6)
@@ -294,6 +296,8 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
 
         XCTAssertEqual(store.record(id: accepted.id)?.status, .processed)
         XCTAssertEqual(coordinatorModes, [.production])
+        XCTAssertNil(pool.reusable(mode: .production, at: clock.now, excluding: []))
+        XCTAssertEqual(pool.reusable(mode: .test, at: clock.now, excluding: [])?.number, accepted.evidenceNumber)
     }
 
     /// "Overiť v EZZK" on a row of another mode looks it up in its own mode's EZZK;
@@ -629,6 +633,28 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
 
         let reopened = LocalEvidenceStore(directory: storeRoot)
         XCTAssertEqual(reopened.record(id: row.id)?.status, .queuedForSubmission)
+    }
+
+    func testDeletionRetiresMatchingNumbersOnlyInTheRecordedModeUnlessItIsUnknown() throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let number = "1563-260924-5"
+        let modes: [AppSettings.EZZKMode] = [.test, .production, .demo]
+        for rowMode: AppSettings.EZZKMode? in [.test, .production, .demo, nil] {
+            let (checker, store) = makeChecker(mode: .demo, submitter: ScriptedSubmitter([]),
+                                               lookup: ScriptedLookup([]), clock: clock)
+            for mode in modes {
+                pool.add(.init(number: number, mode: mode, allocatedAt: clock.now))
+            }
+            let row = try addRow(.recordUnsigned, number: number, mode: rowMode, to: store, clock: clock)
+
+            XCTAssertTrue(checker.delete(id: row.id))
+
+            let reopened = EvidenceNumberPool(directory: storeRoot)
+            for mode in modes {
+                let remaining = reopened.reusable(mode: mode, at: clock.now, excluding: [])
+                XCTAssertEqual(remaining?.number, rowMode == nil || rowMode == mode ? nil : number)
+            }
+        }
     }
 
     func testFailedPoolWritePreservesTheRowAndReportsTheDeletionFailure() throws {
