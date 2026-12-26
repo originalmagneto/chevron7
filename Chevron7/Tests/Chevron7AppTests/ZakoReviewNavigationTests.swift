@@ -56,6 +56,54 @@ final class ZakoReviewNavigationTests: XCTestCase {
         }
     }
 
+    func testSheetCountsStayConsistentWithNonblankSizesAndManualEdits() throws {
+        let store = try makeTwoPageStore()
+        store.analysis.pageAnalyses[0].sizeClass = .a4Portrait
+        store.analysis.pageAnalyses[1].sizeClass = .a3Portrait
+        var blank = store.analysis.pageAnalyses[0]
+        blank.pageIndex = 2
+        blank.isEmpty = true
+        store.analysis.pageAnalyses.append(blank)
+        store.analysis.totalPages = 3
+        store.prepareAttestationPrefill()
+
+        func check(_ a3: Int, _ a4: Int) {
+            XCTAssertEqual(store.effectiveSheetCount, a3 + a4)
+            XCTAssertEqual(store.attestation.numberOfSheets, a3 + a4)
+            XCTAssertEqual(store.attestation.sheetCountingMethod, store.sheetMethod)
+            XCTAssertEqual(store.attestation.paperSizeBreakdown, [
+                .init(sizeClass: .a3Portrait, sheets: a3), .init(sizeClass: .a4Portrait, sheets: a4)])
+        }
+        check(1, 1)
+        store.sheetMethod = .oneSheetPerPage
+        check(1, 1)
+        store.sheetMethod = .manual
+        check(1, 1)
+        store.setManualSheetCount(2, for: .a4Portrait)
+        check(1, 2)
+        store.setManualSheetCount(0, for: .a4Portrait)
+        store.setManualSheetCount(3, for: .unknown)
+        store.applySheetMethodChange()
+        check(1, 2)
+        store.sheetMethod = .duplexEstimate
+        check(1, 1)
+        store.resetSession(keepingProfile: false)
+        XCTAssertTrue(store.attestation.paperSizeBreakdown.isEmpty)
+    }
+
+    func testManualSheetsStartWithTheVisibleEstimate() throws {
+        let store = try makeTwoPageStore()
+        store.prepareAttestationPrefill()
+        XCTAssertEqual(store.effectiveSheetCount, 1)
+        store.sheetMethod = .oneSheetPerPage
+        store.sheetMethod = .manual
+        XCTAssertEqual(store.effectiveSheetCount, 2)
+        let size = try XCTUnwrap(store.attestation.paperSizeBreakdown.first?.sizeClass)
+        store.setManualSheetCount(4, for: size)
+        XCTAssertEqual(store.effectiveSheetCount, 4)
+        XCTAssertEqual(store.attestation.paperSizeBreakdown.first?.sheets, 4)
+    }
+
     func testConfirmedPhysicalFindingOverridesBlankDetectionUntilRejected() throws {
         let store = try makeTwoPageStore()
         store.analysis.pageAnalyses[1].isEmpty = true

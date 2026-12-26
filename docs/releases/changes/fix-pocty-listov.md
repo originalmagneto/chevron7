@@ -1,0 +1,1 @@
+- **Počet listov v doložke zodpovedá súčtu podľa formátov papiera.** Prázdne strany sa do odhadu nezapočítajú. Pri ručnej úprave zadáte počet pre každý formát samostatne.

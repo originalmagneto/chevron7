@@ -63,8 +63,11 @@ final class ZakoSessionStore {
     }
     var reviewedNonEmptyPages: Set<Int> = []
     var attestation = AttestationData()
-    var sheetMethod: SheetCountingMethod = .duplexEstimate
-    var manualSheetCount: Int?
+    var sheetMethod: SheetCountingMethod = .duplexEstimate {
+        didSet {
+            if sheetMethod != oldValue { applySheetMethodChange() }
+        }
+    }
 
     var isAnalyzing = false
     var analysisProgressText = ""
@@ -591,16 +594,7 @@ final class ZakoSessionStore {
         return DetectionPipeline(builtin: layered, llmProvider: llmProvider)
     }
 
-    var effectiveSheetCount: Int {
-        switch sheetMethod {
-        case .manual:
-            return max(manualSheetCount ?? 0, 0)
-        case .oneSheetPerPage:
-            return analysis.nonEmptyPages
-        case .duplexEstimate:
-            return analysis.estimatedSheetsDuplex
-        }
-    }
+    var effectiveSheetCount: Int { attestation.numberOfSheets }
 
     /// A scan from an iPhone or iPad (Continuity Camera): it has no file of its own, so it
     /// is kept as "Sken z iPhonu.pdf" in a temporary folder and opens like a chosen PDF.
@@ -759,7 +753,6 @@ final class ZakoSessionStore {
         reviewedNonEmptyPages = []
         reviewUpdatedAt = nil
         sheetMethod = .duplexEstimate
-        manualSheetCount = nil
         prepareAttestationPrefill()
         await suggestDocumentKindFromScan(document: UncheckedSendable(document), recordID: analysisRecordID)
         // The OCR above suspends: a newer document may have run meanwhile, so
@@ -824,18 +817,11 @@ final class ZakoSessionStore {
             ?? sourceURL?.deletingPathExtension().lastPathComponent
             ?? analysis.suggestedTitle ?? "")
         data.newDocumentName = (data.originalDocumentName.isEmpty ? "dokument" : data.originalDocumentName) + ".pdf"
-        data.numberOfSheets = effectiveSheetCount
-        data.sheetCountingMethod = sheetMethod
-        data.nonEmptyPageCount = analysis.nonEmptyPages
+        updateSheetCounts(in: &data)
         data.originalDocumentTypeLabel = "Iný dokument"
         suggestedDocumentKind = document.flatMap(DocumentKindClassifier.suggestKind(in:))
         data.newDocumentFormatLabel = "PDF/A-2"
         data.usedDeviceDescription = "Skenovanie / import do aplikácie Chevron7"
-        var breakdown: [AttestationData.PaperSizeGroup] = []
-        for (sizeClass, pages) in analysis.paperSizeSummary.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-            breakdown.append(.init(sizeClass: sizeClass, sheets: Int(ceil(Double(pages) / 2.0))))
-        }
-        data.paperSizeBreakdown = breakdown
         attestation = data
     }
 
@@ -851,20 +837,39 @@ final class ZakoSessionStore {
         }
     }
 
-    func applySheetMethodChange() {
-        attestation.numberOfSheets = effectiveSheetCount
-        attestation.sheetCountingMethod = sheetMethod
-        var breakdown: [AttestationData.PaperSizeGroup] = []
-        for (sizeClass, pages) in analysis.paperSizeSummary.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-            let sheets: Int
-            switch sheetMethod {
-            case .manual: sheets = manualSheetCount ?? Int(ceil(Double(pages) / 2.0))
-            case .oneSheetPerPage: sheets = pages
-            case .duplexEstimate: sheets = Int(ceil(Double(pages) / 2.0))
-            }
-            breakdown.append(.init(sizeClass: sizeClass, sheets: sheets))
+    private func updateSheetCounts(in data: inout AttestationData) {
+        // Blank scans do not add sheets. Different sizes cannot share the same duplex sheet.
+        let counts = analysis.pageAnalyses.reduce(into: [PaperClassification: Int]()) { counts, page in
+            if !page.isEmpty { counts[page.sizeClass, default: 0] += 1 }
         }
-        attestation.paperSizeBreakdown = breakdown
+        let previous = data.paperSizeBreakdown
+        data.paperSizeBreakdown = counts.keys.sorted { $0.rawValue < $1.rawValue }.map { size in
+            let pages = counts[size, default: 0]
+            let sheets = switch sheetMethod {
+            case .oneSheetPerPage: pages
+            case .duplexEstimate: (pages + 1) / 2
+            case .manual: previous.first { $0.sizeClass == size }?.sheets ?? (pages + 1) / 2
+            }
+            return .init(sizeClass: size, sheets: sheets)
+        }
+        data.numberOfSheets = data.paperSizeBreakdown.reduce(0) { $0 + $1.sheets }
+        data.sheetCountingMethod = sheetMethod
+        data.nonEmptyPageCount = analysis.nonEmptyPages
+    }
+
+    func applySheetMethodChange() {
+        var data = attestation
+        updateSheetCounts(in: &data)
+        attestation = data
+    }
+
+    func setManualSheetCount(_ count: Int, for size: PaperClassification) {
+        guard sheetMethod == .manual, (1...999).contains(count),
+              let index = attestation.paperSizeBreakdown.firstIndex(where: { $0.sizeClass == size }) else { return }
+        var data = attestation
+        data.paperSizeBreakdown[index].sheets = count
+        data.numberOfSheets = data.paperSizeBreakdown.reduce(0) { $0 + $1.sheets }
+        attestation = data
     }
 
     func addSecurityElement(kind: SecurityElement.Kind, pageIndex: Int, rect: NormalizedRect) {
@@ -2400,7 +2405,6 @@ func resetSession(keepingProfile: Bool) {
         selectedElementID = nil
         attestation = AttestationData(performingPerson: profile)
         sheetMethod = .duplexEstimate
-        manualSheetCount = nil
         identities = []
         readerAnswered = false
         selectedIdentityID = nil

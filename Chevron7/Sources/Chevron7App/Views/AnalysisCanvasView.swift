@@ -582,11 +582,13 @@ struct AnalysisCanvasView: View {
                 }
             }
             if store.sheetMethod == .manual {
-                Stepper("Počet listov: \(store.manualSheetCount ?? store.analysis.estimatedSheetsDuplex)",
-                        value: Binding(
-                            get: { store.manualSheetCount ?? store.analysis.estimatedSheetsDuplex },
-                            set: { store.manualSheetCount = $0 }),
-                        in: 1...999)
+                ForEach(store.attestation.paperSizeBreakdown, id: \.sizeClass) { group in
+                    Stepper("\(group.sizeClass.rawValue): \(group.sheets)",
+                            value: Binding(
+                                get: { store.attestation.paperSizeBreakdown.first { $0.sizeClass == group.sizeClass }?.sheets ?? group.sheets },
+                                set: { store.setManualSheetCount($0, for: group.sizeClass) }),
+                            in: 1...999)
+                }
             }
         } label: {
             HStack(spacing: 2) {
@@ -603,9 +605,6 @@ struct AnalysisCanvasView: View {
         .font(.caption.monospacedDigit())
         .fixedSize()
         .help("Spôsob počítania listov: \(store.sheetMethod.rawValue)")
-        .onChange(of: store.sheetMethod) { _, _ in
-            store.applySheetMethodChange()
-        }
     }
     private var elementsPanel: some View {
         VStack(spacing: 0) {
