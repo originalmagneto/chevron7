@@ -1,0 +1,1 @@
+- **Priebeh podpisovania veľkých dávok sa aktualizuje rýchlejšie.** Počty hotových a neúspešných dokumentov sa zobrazia plynulejšie aj pri stovkách súborov.
