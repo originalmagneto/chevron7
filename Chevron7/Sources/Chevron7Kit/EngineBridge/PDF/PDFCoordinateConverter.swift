@@ -20,6 +20,18 @@ public struct PDFCoordinateConverter {
         pageRect.offsetBy(dx: -cropBox.minX, dy: -cropBox.minY)
     }
 
+    static let minimumPlacementSize = CGSize(width: 48, height: 32)
+
+    /// A dragged stamp is stored in crop-local coordinates, including at the page edges.
+    func clampedPlacement(_ pageRect: CGRect, cropBox: CGRect) -> CGRect {
+        var local = cropBoxLocalRect(pageRect, cropBox: cropBox)
+        local.size.width = min(max(local.width, Self.minimumPlacementSize.width), cropBox.width)
+        local.size.height = min(max(local.height, Self.minimumPlacementSize.height), cropBox.height)
+        local.origin.x = min(max(local.origin.x, 0), cropBox.width - local.width)
+        local.origin.y = min(max(local.origin.y, 0), cropBox.height - local.height)
+        return local
+    }
+
     public func dssField(
         _ placement: VisibleSignaturePlacement,
         cropBox: CGRect,

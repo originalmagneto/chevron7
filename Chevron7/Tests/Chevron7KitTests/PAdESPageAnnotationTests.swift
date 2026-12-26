@@ -10,18 +10,7 @@ final class PAdESPageAnnotationTests: XCTestCase {
         for beforeBox in [true, false] {
             for entry in ["5 0 R", "[6 0 R]"] {
                 let source = fixture(annotations: entry, beforeBox: beforeBox)
-                let name = DER.sequence([DER.tlv(0x31, DER.sequence([
-                    DER.oid("2.5.4.3"), DER.tlv(0x0C, Data("Test".utf8))
-                ]))])
-                let certificate = DER.sequence([DER.sequence([DER.integer(42), name])])
-                let signer = RawSigner(signatureMethodURI: RawSigner.rsaMethod, isRSA: true) { _ in
-                    Data(repeating: 1, count: 256)
-                }
-                let output = try await PAdESSigner().sign(
-                    pdf: source, certificateDER: certificate, signer: signer,
-                    includeTimestamp: false, tsaURL: nil,
-                    stamp: VisualStampSpec(fullName: "Test", timestamp: Date(timeIntervalSince1970: 1_700_000_000),
-                                           pageIndex: 1, normalizedRect: .init(x: 0.1, y: 0.1, width: 0.4, height: 0.2)))
+                let output = try await signed(source, stamp: stamp())
                 XCTAssertTrue(output.starts(with: source))
                 let pdf = try XCTUnwrap(PDFDocument(data: output))
                 for index in 0...1 {
@@ -35,20 +24,65 @@ final class PAdESPageAnnotationTests: XCTestCase {
         }
     }
 
+    func testPlacementUsesTheVisiblePageAndPrefersExplicitCropLocalCoordinates() async throws {
+        let shifted = "/MediaBox [0 0 600 800] /CropBox [40 60 590 780]"
+        let matching = CGRect(x: 55, y: 504, width: 220, height: 144)
+        let moved = CGRect(x: 140.25, y: 250.5, width: 172.5, height: 63.75)
+        let expected = CGRect(x: 95, y: 564, width: 220, height: 144)
+        let cases: [(String, CGRect?, Double, CGRect)] = [
+            (shifted, nil, 0, expected),
+            (shifted, matching, 0, expected),
+            (shifted, CGRect(x: 502, y: 688, width: 48, height: 32), 0,
+             CGRect(x: 542, y: 748, width: 48, height: 32)),
+            (shifted, moved, 0, CGRect(x: 180.25, y: 310.5, width: 172.5, height: 63.75)),
+            (shifted + " /Rotate 90", matching, 360, expected),
+            ("/MediaBox [0 0 600 800] /CropBox [-50 -30 550 720]", matching, 0, matching),
+            ("/MediaBox [-100 -200 500 700] /CropBox [-60 -100 490 620]", nil, 0,
+             CGRect(x: -5, y: 404, width: 220, height: 144))
+        ]
+        for (boxes, explicit, angle, bounds) in cases {
+            let source = fixture(annotations: "[6 0 R]", boxes: boxes)
+            let output = try await signed(source, stamp: stamp(explicit: explicit, rotation: angle))
+            XCTAssertTrue(output.starts(with: source))
+            let pdf = try XCTUnwrap(PDFDocument(data: output))
+            XCTAssertEqual(pdf.page(at: 0)?.annotations.count, 1)
+            let page = try XCTUnwrap(pdf.page(at: 1))
+            XCTAssertEqual(page.annotations.count, 2)
+            let widget = try XCTUnwrap(page.annotations.first { $0.widgetFieldType == .signature })
+            XCTAssertEqual(widget.bounds, bounds, boxes)
+        }
+    }
+
+    func testDraftCheckRejectsAValidWidgetAtAnotherPlacement() async throws {
+        let source = fixture(annotations: "")
+        let requested = stamp(explicit: CGRect(x: 55, y: 504, width: 220, height: 144))
+        let output = try await signed(source, stamp: requested)
+        let start = try XCTUnwrap(PAdESSigner.indexOf(output, ascii: "/Contents <")) + "/Contents ".utf8.count
+        let end = start + PAdESSigner.contentsHexCapacity + 2
+        let range = [0, start, end, output.count - end]
+        try PAdESPageAnnotations.checkPlacement(of: requested, byteRange: range, in: output)
+        let moved = stamp(explicit: CGRect(x: 56, y: 504, width: 220, height: 144))
+        XCTAssertThrowsError(try PAdESPageAnnotations.checkPlacement(of: moved, byteRange: range, in: output))
+    }
+
     func testVisibleStampRequiresTheWidgetOnTheRequestedPageBeforeSigning() async throws {
         let wrongPage = fixture(annotations: "[6 0 R]", kids: "7 0 R")
         let nested = fixture(annotations: "[6 0 R]", nestedKey: true)
         let ordinary = fixture(annotations: "")
-        let clipped = fixture(annotations: "", boxes: "/MediaBox [0 0 595 842] /CropBox [0 0 595 660]")
         let tooSmall = fixture(annotations: "", boxes: "/MediaBox [0 0 80 20]")
         let shifted = fixture(annotations: "", boxes: "/MediaBox [0 0 600 800] /CropBox [40 60 590 780]")
-        let moved = CGRect(x: 140, y: 545, width: 238, height: 168)
-        let cases: [(Data, Int, CGRect?, Double)] = [
-            (wrongPage, 1, nil, 0), (nested, 1, nil, 0), (ordinary, 2, nil, 0),
-            (clipped, 1, nil, 0), (tooSmall, 1, nil, 0), (shifted, 1, nil, 0),
-            (ordinary, 1, moved, 0), (ordinary, 1, nil, 90)
+        let cases: [(Data, VisualStampSpec)] = [
+            (wrongPage, stamp()), (nested, stamp()), (ordinary, stamp(index: 2)),
+            (tooSmall, stamp()), (ordinary, stamp(rotation: 90)), (ordinary, stamp(rotation: -35)),
+            (ordinary, stamp(explicit: .zero)), (ordinary, stamp(explicit: .null)),
+            (ordinary, stamp(explicit: CGRect(x: 10, y: 10, width: -90, height: 40))),
+            (ordinary, stamp(explicit: CGRect(x: 10, y: 10, width: 80, height: 15))),
+            (shifted, stamp(explicit: CGRect(x: 400, y: 20, width: 160, height: 60))),
+            (shifted, stamp(explicit: CGRect(x: -1, y: 20, width: 160, height: 60))),
+            (ordinary, stamp(relative: .zero)),
+            (ordinary, stamp(relative: .init(x: .nan, y: 0.1, width: 0.4, height: 0.2)))
         ]
-        for (pdf, index, explicit, rotation) in cases {
+        for (pdf, request) in cases {
             let signer = RawSigner(signatureMethodURI: RawSigner.rsaMethod, isRSA: true) { _ in
                 XCTFail("Signing must not start when the selected page lacks the new widget")
                 return Data()
@@ -56,14 +90,30 @@ final class PAdESPageAnnotationTests: XCTestCase {
             do {
                 _ = try await PAdESSigner().sign(
                     pdf: pdf, certificateDER: Data(), signer: signer, includeTimestamp: false, tsaURL: nil,
-                    stamp: VisualStampSpec(fullName: "Test", timestamp: Date(timeIntervalSince1970: 1_700_000_000),
-                                           pageIndex: index, normalizedRect: .init(x: 0.1, y: 0.1, width: 0.4, height: 0.2),
-                                           pdfPageRect: explicit, rotationDegrees: rotation))
+                    stamp: request)
                 XCTFail("Expected invalid placement to fail")
             } catch PAdESError.signingFailed(let message) {
                 XCTAssertTrue(message.contains("vybranej strane"))
             }
         }
+    }
+
+    private func stamp(index: Int = 1, explicit: CGRect? = nil, rotation: Double = 0,
+                       relative: NormalizedRect = .init(x: 0.1, y: 0.1, width: 0.4, height: 0.2)) -> VisualStampSpec {
+        VisualStampSpec(fullName: "Test", timestamp: Date(timeIntervalSince1970: 1_700_000_000),
+                        pageIndex: index, normalizedRect: relative, pdfPageRect: explicit, rotationDegrees: rotation)
+    }
+
+    private func signed(_ source: Data, stamp: VisualStampSpec) async throws -> Data {
+        let name = DER.sequence([DER.tlv(0x31, DER.sequence([
+            DER.oid("2.5.4.3"), DER.tlv(0x0C, Data("Test".utf8))
+        ]))])
+        let certificate = DER.sequence([DER.sequence([DER.integer(42), name])])
+        let signer = RawSigner(signatureMethodURI: RawSigner.rsaMethod, isRSA: true) { _ in
+            Data(repeating: 1, count: 256)
+        }
+        return try await PAdESSigner().sign(pdf: source, certificateDER: certificate, signer: signer,
+                                           includeTimestamp: false, tsaURL: nil, stamp: stamp)
     }
 
     func testEmptyArrayGetsOneWidget() throws {

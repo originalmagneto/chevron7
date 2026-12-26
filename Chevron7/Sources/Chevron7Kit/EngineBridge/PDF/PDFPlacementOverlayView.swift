@@ -250,7 +250,7 @@ public final class PDFPlacementOverlayView: NSView {
             rotationDegrees: 0
         )
         updated.pageIndex = pageIndex
-        updated.pageRect = clamped(converter.cropBoxLocalRect(pageRect, cropBox: cropBox), to: cropBox)
+        updated.pageRect = converter.clampedPlacement(pageRect, cropBox: cropBox)
         publish(updated)
     }
 
@@ -345,15 +345,6 @@ public final class PDFPlacementOverlayView: NSView {
 
     private func angle(from center: CGPoint, to point: CGPoint) -> CGFloat {
         atan2(point.y - center.y, point.x - center.x)
-    }
-
-    private func clamped(_ rect: CGRect, to bounds: CGRect) -> CGRect {
-        var result = rect
-        result.size.width = min(max(result.width, 48), bounds.width)
-        result.size.height = min(max(result.height, 32), bounds.height)
-        result.origin.x = min(max(result.origin.x, bounds.minX), bounds.maxX - result.width)
-        result.origin.y = min(max(result.origin.y, bounds.minY), bounds.maxY - result.height)
-        return result
     }
 
     private func publish(_ placement: VisibleSignaturePlacement?) {

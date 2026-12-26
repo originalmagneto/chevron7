@@ -9,6 +9,19 @@ import Chevron7TestSupport
 @testable import Chevron7Kit
 
 final class EngineBridgeGeometryTests: XCTestCase {
+    func testDraggingClampsToCropLocalEdgesRegardlessOfPageOrigin() {
+        let converter = PDFCoordinateConverter()
+        for origin in [CGPoint.zero, CGPoint(x: 40, y: 60), CGPoint(x: -60, y: -100)] {
+            let crop = CGRect(origin: origin, size: CGSize(width: 550, height: 720))
+            let lower = CGRect(x: crop.minX - 10, y: crop.minY - 5, width: 220, height: 144)
+            let upper = CGRect(x: crop.maxX - 20, y: crop.maxY - 10, width: 10, height: 10)
+            XCTAssertEqual(converter.clampedPlacement(lower, cropBox: crop),
+                           CGRect(x: 0, y: 0, width: 220, height: 144))
+            XCTAssertEqual(converter.clampedPlacement(upper, cropBox: crop),
+                           CGRect(x: 502, y: 688, width: 48, height: 32))
+        }
+    }
+
     func testDSSFieldConvertsCropBoxLocalPlacementForPageRotations() {
         let placement = VisibleSignaturePlacement(
             pageIndex: 1,

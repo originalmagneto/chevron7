@@ -82,14 +82,8 @@ public struct PAdESSigner: Sendable {
 
         let pageNumber = stamp.flatMap { Self.pageObjectNumber(for: $0.pageIndex, catalog: catalogDict, in: base) }
             ?? PDFObjectScanner.firstPageObjectNumber(catalog: catalogDict, in: base)
-        let mediaBox = pageNumber.flatMap { PDFObjectScanner.catalogDictionary(number: $0, in: base) }
-            .flatMap(Self.mediaBox(of:)) ?? CGRect(x: 0, y: 0, width: 595, height: 842)
-        let stampRect: CGRect
-        if let stamp {
-            stampRect = PAdESPageAnnotations.widgetRect(stamp.normalizedRect, in: mediaBox)
-        } else {
-            stampRect = CGRect(x: 36, y: 36, width: 180, height: 48)
-        }
+        let stampRect = try stamp.map { try PAdESPageAnnotations.widgetRect(for: $0, in: base) }
+            ?? CGRect(x: 36, y: 36, width: 180, height: 48)
 
         var appearanceRefs = ""
         var extraObjects: [(number: Int, body: Data)] = []
@@ -176,8 +170,8 @@ public struct PAdESSigner: Sendable {
         appearanceBody.append(Data("\nendstream\nendobj\n".utf8))
 
         // A missing stamp means the person chose an invisible signature.
-        let pageRect = stamp == nil ? "[0 0 0 0]" :
-            "[\(Int(stampRect.minX)) \(Int(stampRect.minY)) \(Int(stampRect.maxX)) \(Int(stampRect.maxY))]"
+        let edges = [stampRect.minX, stampRect.minY, stampRect.maxX, stampRect.maxY]
+        let pageRect = stamp == nil ? "[0 0 0 0]" : "[" + edges.map(Self.pdfNumber).joined(separator: " ") + "]"
         var widgetDict = "<< /Type /Annot /Subtype /Widget /FT /Sig /Rect \(pageRect) /F 4 /V \(sigNumber) 0 R"
         if let pageNumber {
             widgetDict += " /P \(pageNumber) 0 R"
@@ -413,19 +407,6 @@ public struct PAdESSigner: Sendable {
         let ns = body as NSString
         return (regex?.matches(in: body, range: NSRange(location: 0, length: ns.length)) ?? [])
             .compactMap { Int(ns.substring(with: $0.range(at: 1))) }
-    }
-
-    static func mediaBox(of pageDict: String) -> CGRect? {
-        let pattern = "/MediaBox\\s*\\[\\s*(-?[\\d.]+)\\s+(-?[\\d.]+)\\s+(-?[\\d.]+)\\s+(-?[\\d.]+)\\s*\\]"
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: pageDict, range: NSRange(pageDict.startIndex..., in: pageDict)),
-              let r0 = Range(match.range(at: 1), in: pageDict),
-              let r1 = Range(match.range(at: 2), in: pageDict),
-              let r2 = Range(match.range(at: 3), in: pageDict),
-              let r3 = Range(match.range(at: 4), in: pageDict),
-              let x = Double(pageDict[r0]), let y = Double(pageDict[r1]),
-              let w = Double(pageDict[r2]), let h = Double(pageDict[r3]) else { return nil }
-        return CGRect(x: x, y: y, width: w - x, height: h - y)
     }
 
     struct RasterImage {

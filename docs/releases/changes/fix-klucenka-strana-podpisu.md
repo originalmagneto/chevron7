@@ -1,1 +1,1 @@
-- **Chevron7 pred podpisom cez Kľúčenku skontroluje umiestnenie viditeľného podpisu.** Ak sa na vybranej strane PDF nepodarí overiť podpisové pole, podpisovanie sa zastaví a aplikácia odporučí použiť podpisový modul.
+- **Pri umiestňovaní viditeľného podpisu Chevron7 zohľadní aj orezanie strany PDF.** Pred podpisom cez Kľúčenku overí polohu podpisového poľa. Ak sa ju nepodarí overiť, podpisovanie zastaví a odporučí použiť podpisový modul.
