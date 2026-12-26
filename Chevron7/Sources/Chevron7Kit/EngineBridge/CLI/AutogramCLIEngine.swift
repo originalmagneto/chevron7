@@ -138,16 +138,22 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
             payload: ["files": .array(machineFiles)]
         )
         let events = try await run(request)
+        // Preserve the last completed inspection per ID, even if a different event follows.
+        var completed: [String: [String: JSONValue]] = [:]
+        completed.reserveCapacity(min(files.count, events.count))
+        for event in events where event.type == .inspectionCompleted {
+            if let id = event.fileID { completed[id] = event.payload }
+        }
         return [PDFInspection(files: files.map { file in
-            guard let event = events.last(where: { $0.type == .inspectionCompleted && $0.fileID == file.id }) else {
+            guard let payload = completed[file.id] else {
                 return InspectedPDF(id: file.id, isSignable: false)
             }
             return InspectedPDF(
                 id: file.id,
                 isSignable: true,
-                signatures: signatures(in: event.payload["signatures"]),
-                documents: documents(in: event.payload["documents"]),
-                tree: SignatureTreeDecoder.tree(from: event.payload)
+                signatures: signatures(in: payload["signatures"]),
+                documents: documents(in: payload["documents"]),
+                tree: SignatureTreeDecoder.tree(from: payload)
             )
         })]
     }

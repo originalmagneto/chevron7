@@ -197,6 +197,60 @@ final class CLIProcessRunnerTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: attempts, encoding: .utf8), "INSPECT\nCAPABILITIES\n")
     }
 
+    func testInspectionUsesLastCompletionPerIDInRequestedOrder() async throws {
+        let files = try await inspect(["b", "missing", "a", "b"], replies: """
+            emit '"type":"inspection.completed","fileId":"a","payload":{"documents":[{"name":"a.pdf"}]}'
+            emit '"type":"inspection.completed","fileId":"b","payload":{"documents":[{"name":"old.pdf"}]}'
+            emit '"type":"file.failed","fileId":"missing","payload":{}'
+            emit '"type":"inspection.completed","fileId":"other","payload":{}'
+            emit '"type":"inspection.completed","fileId":"b","payload":{"signatures":[{"id":"sig"}],"documents":[{"name":"b.pdf"}]}'
+            emit '"type":"file.failed","fileId":"b","payload":{}'
+            """)
+        XCTAssertEqual(files.map(\.id), ["b", "missing", "a", "b"])
+        XCTAssertEqual(files.map(\.isSignable), [true, false, true, true])
+        XCTAssertEqual(files.map(\.documents), [["b.pdf"], [], ["a.pdf"], ["b.pdf"]])
+        XCTAssertEqual(files.map { $0.signatures.map(\.id) }, [["sig"], [], [], ["sig"]])
+    }
+
+    func testInspectionWithNoCompletedFilesDoesNotClaimSuccess() async throws {
+        let missing = try await inspect(["a"], replies: "")
+        XCTAssertEqual(missing, [InspectedPDF(id: "a", isSignable: false)])
+        let empty = try await inspect([], replies: "")
+        XCTAssertTrue(empty.isEmpty)
+    }
+
+    func testMalformedInspectionStillRejectsTheWholeReply() async throws {
+        do {
+            _ = try await inspect(["a"], replies: """
+                emit '"type":"inspection.completed","fileId":"a","payload":{}'
+                emit '"type":"inspection.completed","payload":{}'
+                exit 0
+                """)
+            XCTFail("A missing file ID must fail decoding before matching results")
+        } catch let failure as CLIProcessFailure {
+            XCTAssertEqual(failure, .malformedOutput)
+        }
+    }
+
+    private func inspect(_ ids: [String], replies: String) async throws -> [InspectedPDF] {
+        struct NoTimestampSource: TimestampSourceProviding {
+            func load() -> TimestampSourceConfiguration { .automatic }
+            func credential(for provider: CustomTimestampProviderConfiguration) throws -> Secret? { nil }
+        }
+        let configuration = try makeHelper(script: """
+            IFS= read -r line
+            id=$(printf '%s' "$line" | /usr/bin/sed -E 's/.*"requestId":"([^"]+)".*/\\1/')
+            emit() { printf '{"protocolVersion":1,"sessionId":"%s","emittedAt":"2026-10-07T10:00:00Z",%s}\\n' "$id" "$1"; }
+            \(replies)
+            emit '"type":"session.completed","payload":{}'
+            """)
+        let engine = AutogramCLIEngine(configuration: configuration, timestampSourceProvider: NoTimestampSource())
+        let files = ids.map { PDFItemDescriptor(id: $0, sourceURL: directory.appending(path: "\($0).pdf")) }
+        let results = try await engine.inspect(files: files)
+        XCTAssertEqual(results.count, 1)
+        return try XCTUnwrap(results.first).files
+    }
+
     private static func request(_ id: String, _ operation: MachineOperation) -> MachineRequest {
         MachineRequest(protocolVersion: 1, requestID: id, operation: operation, payload: [:])
     }
