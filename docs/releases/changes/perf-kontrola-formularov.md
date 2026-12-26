@@ -1,0 +1,1 @@
+- **Chevron7 rýchlejšie skontroluje formuláre pri zaručenej konverzii.** Pred podpisom naďalej overí osvedčovaciu doložku aj záznam o konverzii podľa príslušných schém.

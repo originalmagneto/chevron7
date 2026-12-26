@@ -32,6 +32,27 @@ final class FormSchemaValidatorTests: XCTestCase {
         }
     }
 
+    func testClosedErrorPipeStillWaitsForValidatorFailure() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let helper = directory.appendingPathComponent("validator")
+        let script = """
+        #!/bin/sh
+        echo 'invalid document' >&2
+        exec 2>&-
+        /bin/sleep 0.05
+        exit 3
+        """
+        try script.write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+
+        let checker = FormSchemaValidator(xmllintURL: helper)
+        XCTAssertThrowsError(try checker.validate(Data("<a/>".utf8), against: .clause_1_3)) { error in
+            XCTAssertEqual(error as? FormSchemaValidator.Failure, .invalid(details: "invalid document"))
+        }
+    }
+
     func testMissingValidatorIsReported() {
         let missing = FormSchemaValidator(xmllintURL: URL(fileURLWithPath: "/nonexistent/xmllint"))
         XCTAssertThrowsError(try missing.validate(Data("<a/>".utf8), against: .clause_1_3)) { error in
