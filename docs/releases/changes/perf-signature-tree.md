@@ -1,0 +1,1 @@
+- **Prehľad podpisov sa zobrazí rýchlejšie.** Rozdiel pocítite najmä pri PDF dokumentoch, ktoré postupne podpísalo viac ľudí a obsahujú veľa časových pečiatok.
