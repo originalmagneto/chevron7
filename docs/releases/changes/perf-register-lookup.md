@@ -1,0 +1,1 @@
+- **Pri rozpracovaných konverziách zostáva aplikácia plynulejšia.** Kontrola na pozadí rýchlejšie nájde aj staršie záznamy vo veľkom registri.
