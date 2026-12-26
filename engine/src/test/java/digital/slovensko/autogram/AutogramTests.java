@@ -3,10 +3,12 @@ package digital.slovensko.autogram;
 import com.google.gson.Gson;
 import com.sun.net.httpserver.HttpExchange;
 import digital.slovensko.autogram.core.*;
+import digital.slovensko.autogram.core.eforms.EFormResourcesBuilder;
 import digital.slovensko.autogram.core.errors.AutogramException;
 import digital.slovensko.autogram.core.errors.CertificatesReadingConsentRejectedException;
 import digital.slovensko.autogram.core.errors.NoDriversDetectedException;
 import digital.slovensko.autogram.core.errors.UnknownEformException;
+import digital.slovensko.autogram.core.errors.XMLValidationException;
 import digital.slovensko.autogram.core.visualization.Visualization;
 import digital.slovensko.autogram.drivers.TokenDriver;
 import digital.slovensko.autogram.server.CertificatesResponder;
@@ -14,7 +16,9 @@ import digital.slovensko.autogram.server.dto.CertificatesResponse;
 import digital.slovensko.autogram.ui.BatchUiResult;
 import digital.slovensko.autogram.ui.UI;
 import digital.slovensko.autogram.ui.gui.IgnorableException;
+import eu.europa.esig.dss.enumerations.MimeTypeEnum;
 import eu.europa.esig.dss.enumerations.SignatureLevel;
+import eu.europa.esig.dss.service.http.commons.FileCacheDataLoader;
 import eu.europa.esig.dss.model.InMemoryDocument;
 import eu.europa.esig.dss.token.AbstractKeyStoreTokenConnection;
 import eu.europa.esig.dss.token.DSSPrivateKeyEntry;
@@ -22,13 +26,17 @@ import eu.europa.esig.dss.token.Pkcs12SignatureToken;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.util.List;
@@ -36,26 +44,114 @@ import java.util.Objects;
 import java.util.Timer;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
+import java.util.zip.GZIPInputStream;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class AutogramTests {
+    private static final String ORSR_BASE = "http://eformulare.justice.sk/schemasAndTransformations/";
     private static final Path tempTestsPath = Path.of(System.getProperty("java.io.tmpdir"), "autogram-tests");
 
     @ParameterizedTest
     @MethodSource({ "digital.slovensko.autogram.TestMethodSources#generalAgendaProvider",
             "digital.slovensko.autogram.TestMethodSources#unsetXdcfMimetypeProvider",
-            "digital.slovensko.autogram.TestMethodSources#orsrDocumentsProvider",
+            "digital.slovensko.autogram.TestMethodSources#embeddedOrsrXmlProvider",
             "digital.slovensko.autogram.TestMethodSources#validOtherDocumentsProvider",
             "digital.slovensko.autogram.TestMethodSources#validXadesDocumentsProvider",
             "digital.slovensko.autogram.TestMethodSources#fsDPFOProvider" })
     void testSignAsiceXadesHappyScenario(InMemoryDocument document) {
-        var settings = new TestSettings();
-        var newUI = new FakeUI();
-        var autogram = new Autogram(newUI, settings);
-
         var parameters = SigningParameters.buildForASiCWithXAdES(document, false, false, null, false);
+        assertSignedAsiceXades(document, parameters);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "orsr/FUPA.2023.08.21.xml, FUPA.2023.08.21",
+            "FUPS.xml, FUPS.2023.06.09",
+            "fuzs_new.xml, FUZS.2023.08.21"
+    })
+    void testSignRawOrsrForm(String file, String version) throws IOException {
+        var document = rawForm(file);
+        var parameters = loadOrsrParameters(document, version);
+        Assertions.assertTrue(parameters.shouldEmbedSchemas());
+        assertSignedAsiceXades(document, parameters);
+    }
+
+    // Only the HTTP/cache boundary is replaced. Form detection, URL selection, schema
+    // validation, XMLDataContainer construction and signing all use the real implementation.
+    private SigningParameters loadOrsrParameters(InMemoryDocument document, String version) throws IOException {
+        byte[] schema;
+        byte[] transformation;
+        if (version.equals("FUPS.2023.06.09")) {
+            var embedded = EFormResourcesBuilder.tryToBuildFromEmbeddedXdc(rawForm("FUPS.xdc.xml"));
+            schema = Objects.requireNonNull(embedded).getSchema().getBytes(StandardCharsets.UTF_8);
+            transformation = embedded.getTransformation().getBytes(StandardCharsets.UTF_8);
+        } else {
+            schema = archivedResource(version + ".xsd");
+            transformation = archivedResource(version + ".xslt");
+        }
+
+        var url = ORSR_BASE + version;
+        try (var caches = mockConstruction(FileCacheDataLoader.class, (cache, context) -> {
+            when(cache.getDocument(url + ".xsd")).thenReturn(new InMemoryDocument(schema));
+            when(cache.getDocument(url + ".xslt")).thenReturn(new InMemoryDocument(transformation));
+        })) {
+            var parameters = SigningParameters.buildForASiCWithXAdES(document, false, false, null, false);
+            var cache = caches.constructed().getFirst();
+            verify(cache).getDocument(url + ".xsd");
+            verify(cache).getDocument(url + ".xslt");
+            return parameters;
+        }
+    }
+
+    @Test
+    void testWrongOrsrRootFailsSchemaValidation() throws IOException {
+        var xml = new String(rawForm("FUPS.xml").getBytes(), StandardCharsets.UTF_8);
+        var wrongRoot = xml.replace("ns1:FUPS", "ns1:FUPA");
+        var document = new InMemoryDocument(wrongRoot.getBytes(StandardCharsets.UTF_8), "wrong.xml", MimeTypeEnum.XML);
+        var failure = Assertions.assertThrows(XMLValidationException.class,
+                () -> loadOrsrParameters(document, "FUPS.2023.06.09"));
+        Assertions.assertEquals("XMLValidationException.XSD_VIOLATION", failure.getHeading());
+    }
+
+    @Test
+    void testMissingHistoricalFupaSchemaDoesNotFallBackToAnotherVersion() throws IOException {
+        var document = rawForm("FUPA.xml");
+        try (var caches = mockConstruction(FileCacheDataLoader.class)) {
+            var failure = Assertions.assertThrows(XMLValidationException.class,
+                    () -> SigningParameters.buildForASiCWithXAdES(document, false, false, null, false));
+            Assertions.assertEquals("XMLValidationException.XSD_NOT_FOUND", failure.getHeading());
+            var cache = caches.constructed().getFirst();
+            verify(cache).getDocument(ORSR_BASE + "FUPA.2023.06.09.xsd");
+            verify(cache, times(1)).getDocument(anyString());
+        }
+    }
+
+    @Tag("HttpSmokeTest")
+    @ParameterizedTest
+    @ValueSource(strings = {"FUPA.xml", "FUPS.xml", "fuzs_new.xml"})
+    void testSignOrsrWithLiveMinistryResources(String file) throws IOException {
+        var document = rawForm(file);
+        var parameters = SigningParameters.buildForASiCWithXAdES(document, false, false, null, false);
+        assertSignedAsiceXades(document, parameters);
+    }
+
+    private InMemoryDocument rawForm(String file) throws IOException {
+        try (var input = Objects.requireNonNull(getClass().getResourceAsStream(file))) {
+            return new InMemoryDocument(input.readAllBytes(), Path.of(file).getFileName().toString(), MimeTypeEnum.XML);
+        }
+    }
+
+    private byte[] archivedResource(String file) throws IOException {
+        try (var input = new GZIPInputStream(Objects.requireNonNull(
+                getClass().getResourceAsStream("orsr/" + file + ".gz")))) {
+            return input.readAllBytes();
+        }
+    }
+
+    private void assertSignedAsiceXades(InMemoryDocument document, SigningParameters parameters) {
+        var autogram = new Autogram(new FakeUI(), new TestSettings());
         var responder = mock(Responder.class);
 
         autogram.pickSigningKeyAndThen(
