@@ -648,27 +648,15 @@ struct FileSigningPanel: View {
     private var actions: some View {
         switch coordinator.phase {
         case .idle, .loadingCard, .confirming:
-            Button("Otvoriť v Chevron7") { coordinator.openInChevron7() }
-                .help("Otvorí dokumenty v hlavnom okne, kde zvolíte miesto pečiatky alebo podpis mobilom.")
-            Spacer(minLength: 8)
-            if coordinator.phase == .confirming, coordinator.selectedIdentity == nil {
-                Button("Skúsiť znova") { Task { await coordinator.loadCard() } }
-            }
-            Button("Zrušiť", role: .cancel) { coordinator.cancel() }
-                .keyboardShortcut(.cancelAction)
-            if coordinator.canSetAsideBlockedFiles {
-                Button { Task { await coordinator.setAsideBlockedFiles() } } label: {
-                    Label("Podpísať ostatné", systemImage: "signature")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    documentActions
+                    confirmationActions
                 }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-            } else {
-                Button { Task { await coordinator.confirm() } } label: {
-                    Label(primaryTitle, systemImage: "signature")
+                VStack(alignment: .trailing, spacing: 8) {
+                    documentActions
+                    confirmationActions
                 }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!coordinator.canConfirm)
             }
         case .preparing:
             Spacer()
@@ -700,6 +688,39 @@ struct FileSigningPanel: View {
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
         }
+    }
+
+    private var documentActions: some View {
+        HStack(spacing: 12) {
+            Button("Otvoriť v Chevron7") { coordinator.openInChevron7() }
+                .help("Otvorí dokumenty v hlavnom okne, kde zvolíte miesto pečiatky alebo podpis mobilom.")
+            Spacer(minLength: 8)
+            if coordinator.phase == .confirming, coordinator.selectedIdentity == nil {
+                Button("Skúsiť znova") { Task { await coordinator.loadCard() } }
+            }
+        }
+    }
+
+    private var confirmationActions: some View {
+        HStack(spacing: 12) {
+            Button("Zrušiť", role: .cancel) { coordinator.cancel() }
+                .keyboardShortcut(.cancelAction)
+            if coordinator.canSetAsideBlockedFiles {
+                Button { Task { await coordinator.setAsideBlockedFiles() } } label: {
+                    Label("Podpísať ostatné", systemImage: "signature")
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            } else {
+                Button { Task { await coordinator.confirm() } } label: {
+                    Label(primaryTitle, systemImage: "signature")
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!coordinator.canConfirm)
+            }
+        }
+        .fixedSize()
     }
 
     private var primaryTitle: String {
