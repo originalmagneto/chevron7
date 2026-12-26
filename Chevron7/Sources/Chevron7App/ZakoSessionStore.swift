@@ -31,7 +31,10 @@ final class ZakoSessionStore {
     @ObservationIgnored var pdfaFromSignedRunner = PdfaFromSignedRunner()
     var sourceURL: URL?
     var document: PDFDocument?
-    var documentData: Data?
+    var documentData: Data? {
+        didSet { cachedTrainingDigest = nil }
+    }
+    @ObservationIgnored private var cachedTrainingDigest: String?
     let exampleBank: ExampleBank
     var bankRecorderFactory: (ExampleBank, String) -> ExampleBankRecorder = { bank, version in
         ExampleBankRecorder(bank: bank, detectorVersion: version)
@@ -699,10 +702,10 @@ final class ZakoSessionStore {
             showBankWarningOnce(bankLoadError)
         }
         var detected = detectionOutcome.elements
-        if recallingReviewedPages, selectedSettings.learnFromReviews, let documentData,
+        if recallingReviewedPages, selectedSettings.learnFromReviews, let digest = trainingDocumentDigest,
            let reviewedPages = try? await exampleBank.reviewedPages() {
             detected = ReviewedPageRecall.apply(
-                to: detected, documentSHA256: AttestationClauseGenerator.sha256Hex(of: documentData),
+                to: detected, documentSHA256: digest,
                 reviewedPages: reviewedPages)
         }
 
@@ -924,9 +927,18 @@ final class ZakoSessionStore {
         }
     }
 
+    // A drag invalidates the same training page repeatedly. Reuse its document key
+    // until the underlying bytes change, and capture that key before queuing work.
+    private var trainingDocumentDigest: String? {
+        if let cachedTrainingDigest { return cachedTrainingDigest }
+        guard let documentData else { return nil }
+        let digest = AttestationClauseGenerator.sha256Hex(of: documentData)
+        cachedTrainingDigest = digest
+        return digest
+    }
+
     private func invalidateTrainingPage(_ pageIndex: Int) {
-        guard let documentData else { return }
-        let hash = AttestationClauseGenerator.sha256Hex(of: documentData)
+        guard let hash = trainingDocumentDigest else { return }
         let bank = exampleBank
         enqueueBankWork { try await bank.invalidateReviewedPage(documentSHA256: hash, pageIndex: pageIndex) }
     }

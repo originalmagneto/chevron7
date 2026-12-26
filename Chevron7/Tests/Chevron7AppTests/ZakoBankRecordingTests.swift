@@ -80,6 +80,47 @@ final class ZakoBankRecordingTests: XCTestCase {
         XCTAssertTrue(crops.isEmpty)
     }
 
+    func testQueuedPageInvalidationsFollowReplacedAndEditedDocumentBytes() async throws {
+        let (store, bank) = try makeStore(learn: true)
+        let directory = await bank.directory
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = try XCTUnwrap(store.documentData)
+        // Different trailing whitespace gives the same page distinct bank keys.
+        let replacement = original + Data([0x0A])
+        let edited = replacement + Data([0x20])
+        let untouched = original + Data([0x20])
+        for bytes in [original, replacement, edited, untouched] {
+            store.documentData = bytes
+            store.markPageReviewed(0)
+        }
+        await store.waitForBankWrites()
+        let pages = try await bank.reviewedPages()
+        XCTAssertEqual(pages.count, 4)
+
+        // Replace the bytes before the previously enqueued invalidation runs.
+        store.documentData = original
+        store.unmarkPageReviewed(0)
+        store.documentData = replacement
+        store.unmarkPageReviewed(0)
+        store.documentData?.append(0x20)
+        store.unmarkPageReviewed(0)
+        await store.waitForBankWrites()
+        let remaining = try await ExampleBank(directory: directory).reviewedPages()
+        XCTAssertEqual(remaining.map(\.documentSHA256), [AttestationClauseGenerator.sha256Hex(of: untouched)])
+
+        // Recreate that review. Clearing the document must not invalidate the last key.
+        store.markPageReviewed(0)
+        store.documentData = nil
+        store.unmarkPageReviewed(0)
+        await store.waitForBankWrites()
+
+        let reopened = ExampleBank(directory: directory)
+        let saved = try await reopened.reviewedPages()
+        XCTAssertEqual(Set(saved.map(\.documentSHA256)),
+                       Set([edited, untouched].map { AttestationClauseGenerator.sha256Hex(of: $0) }))
+        XCTAssertNil(store.analysisWarning)
+    }
+
     func testLearningOffWritesNothing() async throws {
         let (store, bank) = try makeStore(learn: false)
         let stamp = SecurityElement(kind: .officialStamp, pageIndex: 0,

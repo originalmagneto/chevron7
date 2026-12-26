@@ -1,0 +1,1 @@
+- **Plynulejšia úprava označení na skene.** Pri zaručenej konverzii môžete aj na veľkom PDF rýchlejšie presúvať označenia bezpečnostných prvkov a meniť ich veľkosť.
