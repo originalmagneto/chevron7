@@ -197,7 +197,8 @@ public struct PAdESSigner: Sendable {
         var updatedPage: (number: Int, body: Data)?
         if let pageNumber,
            let pageDict = PDFObjectScanner.catalogDictionary(number: pageNumber, in: base) {
-            let newPage = PDFObjectScanner.pageWithAnnotation(pageDict: pageDict, widgetNumber: widgetNumber)
+            let newPage = try PAdESPageAnnotations.adding(
+                widgetNumber, to: pageDict, pageIndex: stamp?.pageIndex ?? 0, in: base)
             updatedPage = (pageNumber, objectBody(pageNumber, newPage))
         }
 
