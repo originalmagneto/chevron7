@@ -1,0 +1,1 @@
+- **Rýchlejšia príprava doložky a záznamu o konverzii.** Skrátil sa čas potrebný na ich vytvorenie najmä pri elektronických dokumentoch s viacerými podpismi a časovými pečiatkami.

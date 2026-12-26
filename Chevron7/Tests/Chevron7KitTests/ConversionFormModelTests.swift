@@ -55,6 +55,19 @@ final class ConversionFormModelTests: XCTestCase {
                        "2026-01-16T00:30:00+01:00")
     }
 
+    func testConcurrentFormTimesKeepTheOffsetOfEachInstantAcrossBothClockChanges() {
+        let cases: [(TimeInterval, String)] = [
+            (1_774_745_999.5, "2026-03-29T01:59:59+01:00"),
+            (1_774_746_000, "2026-03-29T03:00:00+02:00"),
+            (1_792_889_999.5, "2026-10-25T02:59:59+02:00"),
+            (1_792_890_000, "2026-10-25T02:00:00+01:00")
+        ]
+        DispatchQueue.concurrentPerform(iterations: 128) { index in
+            let (seconds, expected) = cases[index % cases.count]
+            XCTAssertEqual(ConversionFormModel.bratislavaDateTime(Date(timeIntervalSince1970: seconds)), expected)
+        }
+    }
+
     func testOtherKindsCarryTheirDescriptionAsOtherText() throws {
         var element = Self.scanElement(.bindingCord)
         element.verbalDescription = "trikolóra cez ľavý okraj"
