@@ -223,7 +223,7 @@ struct EvidenceDashboardView: View {
                         recordSaveError = nil
                         reload()
                     } else {
-                        recordSaveError = EZZKStatusChecker.busyDeleteMessage
+                        recordSaveError = settingsStore.evidenceStore.loadError ?? EZZKStatusChecker.busyDeleteMessage
                     }
                 }
                 recordToDelete = nil
@@ -646,7 +646,7 @@ struct RecordDetailView: View {
                     settingsStore.recordFirstPendingStore.remove(id: record.id)
                     onClose()
                 } else {
-                    actionMessage = EZZKStatusChecker.busyDeleteMessage
+                    actionMessage = settingsStore.evidenceStore.loadError ?? EZZKStatusChecker.busyDeleteMessage
                 }
             }
             Button("Zrušiť", role: .cancel) {}
