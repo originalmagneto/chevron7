@@ -222,6 +222,37 @@ final class HelperRequestPipeTests: XCTestCase {
         XCTAssertEqual(unconfirmed.withLock { $0 }, stop ? [] : [first])
     }
 
+    func testPartialEmbeddedPreviewTimeoutDoesNotInterruptADeliveredSignature() async throws {
+        let log = directory.appending(path: "attempts")
+        let release = directory.appending(path: "release")
+        let id = UUID()
+        let config = try helper("""
+            if [ -e '\(log.path)' ]; then exec /bin/sleep 3; fi
+            IFS= read -r line
+            case "$line" in *'"operation":"SIGN"'*) echo sign >> '\(log.path)' ;; *) exit 7 ;; esac
+            for i in {1..300}; do [ -f '\(release.path)' ] && break; /bin/sleep 0.01; done
+            printf '{"protocolVersion":2,"type":"request.completed","requestId":"\(id.uuidString)","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n'
+            """, timeout: .milliseconds(500))
+        let engine = AutogramCLIEngine(configuration: config)
+        let file = directory.appending(path: "form.xml")
+        try Data("<form/>".utf8).write(to: file)
+        let sign = engine.sign(request: EngineSigningRequest(
+            sessionID: id, driverID: "test", certificateSerial: "*", pin: Secret(""),
+            files: [SigningFile(id: "form", sourceURL: file)], outputFormat: .asiceXAdES,
+            eform: EFormSigningAttributes(), signatureLevelOverride: "XAdES_BASELINE_B"))
+        try await waitForMarker()
+        do {
+            _ = try await engine.previewEmbeddedDocument(sourceURL: file, named: String(repeating: "A", count: 1_048_576))
+            XCTFail("The preview helper never read its request")
+        } catch let failure as MachineSessionProcessFailure {
+            XCTAssertEqual(failure, .requestFailed(code: "HELPER_INPUT_TIMEOUT"))
+        }
+        try Data().write(to: release)
+        for try await _ in sign {}
+        await engine.cancel()
+        XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "sign\n")
+    }
+
     func testStopWithdrawsTokenWaiters() async throws {
         try await checkInterruptedSession(.stop)
     }

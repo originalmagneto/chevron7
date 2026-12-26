@@ -168,6 +168,7 @@ public struct RawSigner: @unchecked Sendable {
 public enum SigningError: LocalizedError, Equatable, Sendable {
     case identityUnavailable
     case signingFailed(String)
+    case signatureOutcomeUnknown
     case timestampFailed
 
     public var errorDescription: String? {
@@ -175,6 +176,8 @@ public enum SigningError: LocalizedError, Equatable, Sendable {
         case .identityUnavailable:
             return "Certifikát nie je dostupný: vložte kartu a overte PIN/BOK."
         case .signingFailed(let detail): return "Podpisovanie zlyhalo: \(detail)"
+        case .signatureOutcomeUnknown:
+            return "Podpisový nástroj nepotvrdil, či podpis vznikol. Chevron7 neuložil podpísaný súbor. Podpis neopakujte, kým neoveríte výsledok."
         case .timestampFailed: return "Nepodarilo sa získať kvalifikovanú časovú pečiatku."
         }
     }

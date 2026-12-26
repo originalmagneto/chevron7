@@ -8,6 +8,9 @@ import os
 final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     private let runner: CLIProcessRunner
     private let machineSession: MachineSessionProcess
+    /// PREVIEW can stall halfway through a line. Retiring that pipe must never
+    /// take a pending signature with it. Its helper starts only on the first preview.
+    private let embeddedPreviewSession = MachineSessionProcess()
     /// VALIDATE only. The engine handles a session's requests one after another, so a slow
     /// trusted-list validation on the signing session would hold up a v2 signature.
     private let validationSession: MachineSessionProcess
@@ -159,7 +162,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
             "source": .string(sourceURL.resolvingSymlinksInPath().path),
             "document": .string(named)
         ])
-        let events = try await runV2(SecureMachineV2Request(envelope: request))
+        let events = try await embeddedPreviewSession.send(request, configuration: configuration)
         guard let event = events.last(where: { $0.type == .previewCompleted && $0.requestID == requestID }),
               let name = string(in: event.payload["name"]),
               let mediaType = string(in: event.payload["mediaType"]),
@@ -415,6 +418,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
 
     func cancel() async {
         await stopSigning()
+        await embeddedPreviewSession.stop()
         await validationSession.stop()
         await previewSession.stop()
     }

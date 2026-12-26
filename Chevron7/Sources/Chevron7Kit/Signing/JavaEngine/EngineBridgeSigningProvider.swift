@@ -1161,7 +1161,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             case .requestFailed(let code):
                 return .signingFailed(localizedEngineMessage("The machine request could not be completed. [\(code)]"))
             case .resultUnknown:
-                return .signingFailed("Podpisový nástroj nepotvrdil výsledok. Pred ďalším podpisom skontrolujte výstupný súbor.")
+                return .signatureOutcomeUnknown
             case .notDelivered:
                 return .signingFailed("Spojenie sa prerušilo ešte pred odoslaním požiadavky podpisovému nástroju.")
             case .cancelled:
