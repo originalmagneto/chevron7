@@ -1,0 +1,1 @@
+- **Výber dokumentov vo výsledkoch vyhľadávania je rýchlejší.** V časti Dokumenty môžete plynulejšie prechádzať medzi nájdenými súbormi aj vo veľkom priečinku.
