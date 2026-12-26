@@ -83,6 +83,21 @@ public struct OutputService {
             let name: String
         }
 
+        // Match only the exact spelling requested. Case and Unicode aliases still go through insert.
+        fileprivate struct Series: Hashable {
+            let directory: URL
+            let name: Data
+            let fileExtension: Data
+
+            init?(directory: URL, name: String, fileExtension: String) {
+                guard !name.contains("/"), !fileExtension.contains("/") else { return nil }
+                self.directory = directory
+                self.name = Data(name.utf8)
+                self.fileExtension = Data(fileExtension.utf8)
+            }
+        }
+
+        fileprivate var claimedRuns: [Series: ClosedRange<Int>] = [:]
         private var occupied = Set<URL>()
         private var foldedNames = Set<FoldedName>()
 
@@ -144,13 +159,25 @@ public struct OutputService {
         let directory = canonicalURL(rawDirectory)
         let stem = requestedStem ?? source.deletingPathExtension().lastPathComponent
         let destinationExtension = outputExtension ?? source.pathExtension
+        let series = PreviewBatch.Series(directory: directory, name: stem + stemSuffix,
+                                         fileExtension: destinationExtension)
+        let claimed = series.flatMap { batch.claimedRuns[$0] }
         var number = 1
         while true {
+            // Skip only names already promised in this pass. A disk-only collision can disappear.
+            if let claimed, number == claimed.lowerBound { number = claimed.upperBound + 1 }
             let suffix = number == 1 ? stemSuffix : "\(stemSuffix) (\(number))"
             let candidate = directory
                 .appending(path: stem + suffix)
                 .appendingPathExtension(destinationExtension)
             if !pathExists(candidate) && batch.insert(canonicalURL(candidate)) {
+                if let series {
+                    if let claimed, claimed.upperBound == number - 1 {
+                        batch.claimedRuns[series] = claimed.lowerBound...number
+                    } else {
+                        batch.claimedRuns[series] = number...number
+                    }
+                }
                 return candidate
             }
             number += 1
