@@ -13,6 +13,19 @@ import XCTest
 final class EZZKRecordPresentationTests: XCTestCase {
     private let now = ISO8601DateFormatter().date(from: "2026-09-24T10:00:00Z")!
 
+    func testRegisterTimesFollowTheBratislavaClockAcrossSeasonChanges() throws {
+        for (instant, expected) in [
+            ("2026-03-29T00:59:59Z", "29. 3. 2026 01:59"),
+            ("2026-03-29T01:00:00Z", "29. 3. 2026 03:00"),
+            ("2026-10-25T00:59:59Z", "25. 10. 2026 02:59"),
+            ("2026-10-25T01:00:00Z", "25. 10. 2026 02:00"),
+            ("2026-12-31T23:59:59Z", "1. 1. 2027 00:59")
+        ] {
+            let date = try XCTUnwrap(ISO8601DateFormatter().date(from: instant))
+            XCTAssertEqual(EZZKRecordPresentation.timeText(date), expected)
+        }
+    }
+
     func testDoneClaimsSuccessOnlyWhenEZZKHasTheRecord() {
         for status in EvidenceRecord.Status.allCases {
             let done = ZakoDonePresentation(record: row(status), lastError: nil, lastErrorStatus: nil,

@@ -409,6 +409,21 @@ public final class LocalEvidenceStore: @unchecked Sendable {
         makeCSVDateFormatter().string(from: date)
     }
 
+    /// One register table reuses a formatter while its regional settings stay current.
+    /// A cell created after a change must still agree with a newly opened detail.
+    package static func registerDateLabel() -> @Sendable (Date) -> String {
+        let locale = Locale.current
+        let calendar = Calendar.current
+        let zone = NSTimeZone.default
+        let formatter = makeCSVDateFormatter()
+        return { date in
+            guard locale == .current, calendar == .current, zone == NSTimeZone.default else {
+                return csvDate(date)
+            }
+            return formatter.string(from: date)
+        }
+    }
+
     private static func makeCSVDateFormatter() -> DateFormatter {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
