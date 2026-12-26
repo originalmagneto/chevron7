@@ -91,12 +91,17 @@ enum EZZKRecordPresentation {
         mode.map { "Režim EZZK pri podpise: \($0.label)" }
     }
 
-    static func timeText(_ date: Date) -> String {
+    // All EZZK labels use the same fixed Slovak locale and Bratislava clock.
+    private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "sk_SK")
         formatter.timeZone = EZZKEvidenceNumberPolicy.timeZone
         formatter.dateFormat = "d. M. yyyy HH:mm"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    static func timeText(_ date: Date) -> String {
+        timeFormatter.string(from: date)
     }
 
     private static func nonEmpty(_ text: String?) -> [String] {
