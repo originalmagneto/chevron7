@@ -761,6 +761,9 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         allowsAutomaticSubmission = false
         for _ in 0...EZZKStatusChecker.automaticAttemptsPerDay { await checker.runOnce() }
         XCTAssertEqual(submitter.calls, 0)
+        _ = await checker.submit(id: later.id, automatic: true)
+        XCTAssertEqual(submitter.calls, 0, "The watcher entry point must honor an automatic pause too.")
+        XCTAssertNil(store.record(id: later.id)?.automaticSubmissionAttempts)
         XCTAssertEqual(store.record(id: accepted.id)?.status, .processed)
         _ = await checker.submit(id: manual.id)
         XCTAssertEqual(submitter.calls, 1)

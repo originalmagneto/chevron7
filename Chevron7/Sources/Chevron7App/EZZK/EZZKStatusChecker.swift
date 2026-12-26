@@ -443,6 +443,7 @@ final class EZZKStatusChecker {
                       kind: SubmissionKind) async -> EvidenceRecord? {
         if kind == .resend, !EZZKSubmissionCoordinator.canResend(record) { return record }
         let session = currentSession()
+        guard kind != .automatic || session.allowsAutomaticSubmission else { return record }
         var updated = coordinator.markLateIfNeeded(record)
         if updated.status == .outcomeUnknown {
             // An earlier await may have made this automatic pass's snapshot stale.
