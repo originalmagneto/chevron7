@@ -85,6 +85,29 @@ final class DocumentLibraryTests: XCTestCase {
         XCTAssertEqual(candidates, ["Návrh.pdf"])
     }
 
+    func testPlaceholderDownloadsStopAtTwentyAcceptedFilesWithoutTruncatingTheList() throws {
+        for index in 0..<50 {
+            let placeholder = root.appendingPathComponent(".file-\(index).pdf.icloud")
+            try plain.write(to: placeholder)
+        }
+        let local = root.appendingPathComponent("local.pdf")
+        try signed.write(to: local)
+        try manager.createSymbolicLink(at: root.appendingPathComponent(".link.pdf.icloud"), withDestinationURL: local)
+        try manager.createDirectory(at: root.appendingPathComponent(".folder.pdf.icloud"), withIntermediateDirectories: false)
+        var considered: [String] = []
+        let listed = try DocumentLibrary.list(grant) { item in
+            considered.append(item.name)
+            return considered.count.isMultiple(of: 2)
+        }
+        XCTAssertEqual(listed.count, 51)
+        let remote = listed.filter { !$0.isLocal }
+        XCTAssertEqual(remote.count, 50)
+        XCTAssertTrue(remote.allSatisfy { $0.isSigned == nil && $0.size == plain.count })
+        XCTAssertEqual(considered, Array(remote.prefix(40).map(\.name)))
+        XCTAssertEqual(listed.first { $0.name == "local.pdf" }?.isSigned, true)
+        XCTAssertTrue(manager.fileExists(atPath: local.path))
+    }
+
     func testContainersKeepTheirKindAndShowTheirSignatures() throws {
         let xades = container("mimetype", "Zmluva.pdf", "META-INF/manifest.xml", "META-INF/signatures001.xml")
         let cades = container("a.txt", "META-INF/signature1.p7s")
