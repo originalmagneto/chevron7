@@ -168,6 +168,35 @@ public struct ConversionCertificateE2ERenderer: Sendable {
     }
 }
 
+/// Per-render data for electronic conversion records 1.0 and 1.2.
+struct E2ERecordXML {
+    private let sharedReport: String?
+
+    init(_ model: E2EFormModel) {
+        sharedReport = model.original.authorizations.isEmpty ? nil : model.qualifiedReport?.base64EncodedString()
+    }
+
+    func appendReport(for authorization: ElectronicOriginal.Authorization, to xml: inout String) {
+        // Only generated Base64 reaches this element. It has no XML metacharacters.
+        xml += "<ValidityVerificationResult>"
+        xml += sharedReport ?? authorization.slimReport.base64EncodedString()
+        xml += "</ValidityVerificationResult>"
+    }
+
+    static func text(_ value: String) -> String {
+        // Delegate to the existing escaper whenever a replacement might be needed.
+        for byte in value.utf8 {
+            switch byte {
+            case UInt8(ascii: "&"), UInt8(ascii: "<"), UInt8(ascii: ">"), UInt8(ascii: "\""):
+                return AttestationClauseGenerator.escape(value)
+            default:
+                continue
+            }
+        }
+        return value
+    }
+}
+
 /// Renders the E→E record 1.0: plain strings where the schema has `MandatoryStringType` (as the
 /// P→E record EZZK accepted carries item names), the plain evidence number, person data last.
 public struct ConversionRecordE2ERenderer: Sendable {
@@ -186,6 +215,7 @@ public struct ConversionRecordE2ERenderer: Sendable {
         }
         x += "<OriginalDocumentAuthorization>"
         x += element("OriginalDocumentAuthorizationOccurance", m.original.authorizations.isEmpty ? "false" : "true")
+        let recordXML = E2ERecordXML(m)
         for authorization in m.original.authorizations {
             x += "<OriginalDocumentAuthorization>"
             x += element("AuthorizationType", authorization.typeOther ?? authorization.type.skName)
@@ -197,7 +227,7 @@ public struct ConversionRecordE2ERenderer: Sendable {
                 x += element("AuthorizationTime", ConversionFormModel.bratislavaDateTime(time))
             }
             x += element("ElectronicSignature", authorization.signatureValue.base64EncodedString())
-            x += element("ValidityVerificationResult", m.validityVerificationResult(authorization))
+            recordXML.appendReport(for: authorization, to: &x)
             x += element("AuthorizationValidationTime", ConversionFormModel.bratislavaDateTime(authorization.validationTime))
             x += element("AuthorizationLocation", authorization.location)
             x += "<AuthorizationPerson>"
@@ -245,6 +275,6 @@ public struct ConversionRecordE2ERenderer: Sendable {
     }
 
     private func element(_ name: String, _ value: String) -> String {
-        "<\(name)>\(AttestationClauseGenerator.escape(value))</\(name)>"
+        "<\(name)>\(E2ERecordXML.text(value))</\(name)>"
     }
 }

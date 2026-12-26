@@ -1,0 +1,1 @@
+- **Rýchlejšia príprava záznamu o zaručenej konverzii medzi elektronickými dokumentmi.** Rozdiel pocítite najmä pri veľkých správach o overení podpisov a pri kontajneroch s mnohými prílohami.
