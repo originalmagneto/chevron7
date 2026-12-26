@@ -463,9 +463,14 @@ public final class PdfaFromSigned {
         var renderer = new PDFRenderer(source);
         var target = new PDDocument();
         for (var index = 0; index < source.getNumberOfPages(); index++) {
-            var box = source.getPage(index).getMediaBox();
+            var original = source.getPage(index);
+            var crop = original.getCropBox();
+            // PDFRenderer has already applied the crop and rotation to the pixels.
+            boolean sideways = original.getRotation() == 90 || original.getRotation() == 270;
+            var box = sideways ? new PDRectangle(crop.getHeight(), crop.getWidth())
+                    : new PDRectangle(crop.getWidth(), crop.getHeight());
             var image = renderer.renderImageWithDPI(index, RASTER_DPI, ImageType.RGB);
-            var page = new PDPage(new PDRectangle(box.getWidth(), box.getHeight()));
+            var page = new PDPage(box);
             target.addPage(page);
             var xObject = JPEGFactory.createFromImage(target, image, 0.9f, RASTER_DPI);
             try (var content = new PDPageContentStream(target, page)) {

@@ -1,0 +1,1 @@
+- **Otočené a orezané strany sa pri prevode na obrázky už neroztiahnu.** Pri konverzii aj spájaní dokumentov zostanú zachované rozmery viditeľnej časti strany.

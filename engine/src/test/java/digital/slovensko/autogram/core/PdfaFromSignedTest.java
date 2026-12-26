@@ -46,6 +46,42 @@ class PdfaFromSignedTest {
     @TempDir
     Path temporary;
 
+    @Test
+    void rasterKeepsVisibleDimensionsAndContentOnCroppedAndRotatedPages() throws Exception {
+        try (var source = new PDDocument()) {
+            for (int angle : new int[]{0, 90, 180, 270}) {
+                var page = new PDPage(new PDRectangle(120, 240));
+                source.addPage(page);
+                page.setCropBox(new PDRectangle(10, 30, 80, 150));
+                page.setRotation(angle);
+                try (var stream = new PDPageContentStream(source, page)) {
+                    stream.addRect(14, 36, 24, 35);
+                    stream.fill();
+                }
+            }
+            try (var raster = PdfaFromSigned.rasterized(source)) {
+                assertEquals(4, raster.getNumberOfPages());
+                var before = new PDFRenderer(source);
+                var after = new PDFRenderer(raster);
+                for (int i = 0; i < raster.getNumberOfPages(); i++) {
+                    var expected = before.renderImage(i);
+                    var actual = after.renderImage(i);
+                    assertEquals(expected.getWidth(), actual.getWidth());
+                    assertEquals(expected.getHeight(), actual.getHeight());
+                    int dark = 0;
+                    for (int y = 5; y < expected.getHeight(); y += 10) {
+                        for (int x = 5; x < expected.getWidth(); x += 10) {
+                            boolean ink = (expected.getRGB(x, y) & 255) < 128;
+                            if (ink) dark++;
+                            assertEquals(ink, (actual.getRGB(x, y) & 255) < 128);
+                        }
+                    }
+                    assertTrue(dark > 0);
+                }
+            }
+        }
+    }
+
     private PdfaFromSigned.Result convert(byte[] pdf, boolean raster) throws Exception {
         var input = Files.write(temporary.resolve("in.pdf"), pdf);
         var result = PdfaFromSigned.convert(input.toFile(), temporary.resolve("out.pdf").toFile(), ICC, "Zmluva", raster);
