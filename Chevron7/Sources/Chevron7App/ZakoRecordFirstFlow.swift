@@ -86,6 +86,7 @@ extension ZakoSessionStore {
     static let recordFirstFormChangedMessage = "Údaje konverzie sa zmenili po podpise záznamu o konverzii. Doložka musí zodpovedať podpísanému záznamu: vráťte zmeny alebo začnite konverziu znova."
     static let recordFirstSentInBackgroundMessage = "Záznam o konverzii je podpísaný a odoslaný do EZZK. Chevron7 overuje na pozadí, či ho EZZK spracovalo, a dá vám vedieť. Medzitým môžete pracovať ďalej; doložku s dokumentom pre klienta potom podpíšete tlačidlom Dokončiť konverziu."
     static let recordFirstNotSentMessage = "Záznam o konverzii je podpísaný, ale do EZZK sa ešte nedostal. Odošlite ho tlačidlom Odoslať do EZZK; Chevron7 ho potom overuje na pozadí a dá vám vedieť, keď ho EZZK spracuje. Medzitým môžete pracovať ďalej."
+    static let recordFirstCleanupFailedMessage = "Pomocný súbor čakajúcej konverzie sa nepodarilo odstrániť. Uložený výstup znova nepodpisujte."
     static let recordFirstPersistFailedMessage = "Čakajúcu konverziu sa nepodarilo uložiť na disk. Chevron7 ju drží, kým beží: dokončite ju pred ukončením aplikácie."
     static let recordFirstSinglePDFPrefixChangedMessage = "Podpísaný PDF nezačína nezmenenou konvertovanou listinou, ktorej odtlačok obsahuje doložka, preto sa neuložil. Záznam o konverzii zostáva v EZZK; kliknite znova na Dokončiť konverziu a dokument sa podpíše znova."
     static let recordFirstSinglePDFIncompleteMessage = "Uložená konverzia nemá pripravenú doložku pre jeden PDF, preto ju nemožno dokončiť. Začnite konverziu znova."
@@ -133,8 +134,15 @@ extension ZakoSessionStore {
             // Held from the first write until the send, so the periodic check cannot send it twice.
             let held = settingsStore.statusChecker.hold(record.id)
             defer { if held { settingsStore.statusChecker.release(record.id) } }
-            record.recordContainerPath = try evidenceStore.storeRecordContainer(asic, for: record.id)
-            evidenceStore.upsert(record)
+            let path = try evidenceStore.storeRecordContainer(asic, for: record.id)
+            record.recordContainerPath = path
+            // The signed file carries this number even if the register cannot save its row.
+            evidenceNumberPool.remove(pending.evidenceNumber, mode: pending.mode)
+            guard evidenceStore.upsert(record) else {
+                let reason = evidenceStore.loadError ?? "Zmenu sa nepodarilo uložiť do registra konverzií."
+                lastError = "Podpísaný záznam sa neodoslal. Je uložený v priečinku aplikácie ako Evidence/\(path). \(reason)"
+                return
+            }
         } catch {
             // No row is written: the validation evidence `makeRow` stored beside it goes too.
             if let path = record.validationEvidencePath {
@@ -142,8 +150,6 @@ extension ZakoSessionStore {
             }
             throw error
         }
-        // The signed record carries the number from here on, so the pool never offers it again.
-        evidenceNumberPool.remove(pending.evidenceNumber)
         // The details signed into the record become the active profile.
         saveProfileFromForm()
         // Stored only once its row exists, so the background watcher never sees it without one.
@@ -174,11 +180,11 @@ extension ZakoSessionStore {
     }
 
     /// The conversion is finished or cannot be finished any more: removed from the store too.
-    func discardRecordFirstPending() {
-        if let id = attachedPendingID {
-            settingsStore.recordFirstPendingStore.remove(id: id)
-        }
-        detachRecordFirstPending()
+    @discardableResult
+    func discardRecordFirstPending() -> Bool {
+        defer { detachRecordFirstPending() }
+        guard let id = attachedPendingID else { return true }
+        return settingsStore.recordFirstPendingStore.remove(id: id)
     }
 
     /// Waiting for EZZK in the background: ZaKo shows the done step and the advocate can work on.
@@ -320,6 +326,12 @@ extension ZakoSessionStore {
         }
         guard let checked = evidenceStore.record(id: pending.recordID) else { return endRecordFirst(nil) }
         submissionStatus = checked.status
+        // The watcher cannot advance a read-only register. Retain the pending conversion
+        // and show the write failure instead of promising background verification.
+        if let loadError = evidenceStore.loadError {
+            lastError = loadError
+            return .stopped
+        }
         switch checked.status {
         case .processed: return .processed
         case .rejected, .recordUnsigned: return endRecordFirst(checked)
@@ -367,9 +379,20 @@ extension ZakoSessionStore {
 
     private func signClientContainer(_ pending: RecordFirstPending) async throws {
         guard let identityID = selectedIdentityID else { throw SigningError.identityUnavailable }
-        guard evidenceStore.record(id: pending.recordID) != nil else {
+        guard let record = evidenceStore.recordIfCurrent(id: pending.recordID) else {
+            if let error = evidenceStore.loadError {
+                lastError = error
+                return
+            }
             startNewRecordAttempt()
             throw SigningError.signingFailed(Self.recordFirstMissingRowMessage)
+        }
+        if record.deliveredFileName?.isEmpty == false {
+            outputDirectory = pending.directory
+            submissionStatus = record.status
+            lastError = discardRecordFirstPending() ? nil : Self.recordFirstCleanupFailedMessage
+            step = .done
+            return
         }
         // Held through the signature, so the row cannot be deleted while it is being completed.
         let held = settingsStore.statusChecker.hold(pending.recordID)
@@ -480,11 +503,16 @@ extension ZakoSessionStore {
             row.deliveredToFallbackFolder = ConversionOutputNaming.deliveredToFallback(
                 outputDirectory: pending.directory, fallback: settingsStore.outputDirectory, sourceURL: sourceURL)
             row.updatedAt = Date()
-            evidenceStore.upsert(row)
+            guard saveDeliveredRecord(row, signed: signed, deliveredTarget: deliveredTarget) else {
+                // A delivered file must not prompt another client signature after a restart.
+                if !discardRecordFirstPending() {
+                    lastError = [lastError, Self.recordFirstCleanupFailedMessage].compactMap { $0 }.joined(separator: " ")
+                }
+                return
+            }
             submissionStatus = row.status
         }
-        discardRecordFirstPending()
-        lastError = nil
+        lastError = discardRecordFirstPending() ? nil : Self.recordFirstCleanupFailedMessage
         result = signed
         step = .done
     }

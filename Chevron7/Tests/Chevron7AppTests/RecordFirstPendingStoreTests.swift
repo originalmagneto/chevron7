@@ -54,6 +54,38 @@ final class RecordFirstPendingStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.clientTimestampURL, TimestampAuthority.sectigoQualifiedURL)
     }
 
+    func testReloadIgnoresDeliveredRowsAfterFailedCleanupButKeepsUnsignedClientOutputs() throws {
+        let root = makeTemporaryDirectory("pending-cleanup")
+        let directory = RecordFirstPendingStore.directory(inStorageRoot: root)
+        let register = LocalEvidenceStore(directory: root)
+        let store = RecordFirstPendingStore(directory: directory, evidenceStore: register)
+        let delivered = Self.samplePending(stage: .signingClientContainer)
+        let unfinished = Self.samplePending(stage: .signingClientContainer, number: "1563-261119-2")
+        for pending in [delivered, unfinished] {
+            try store.save(pending)
+            let row = EvidenceRecord(
+                id: pending.recordID, status: .processed, direction: pending.direction,
+                originalName: "Original", newDocumentName: pending.containerDocumentName,
+                evidenceNumber: pending.evidenceNumber, fingerprintSHA256Hex: pending.fingerprint,
+                attestationXML: "<x/>", conversionTime: pending.conversionTime, performingPersonName: "Test",
+                securityElementCount: 0, totalPages: 1, totalSheets: 1, pdfFileName: pending.containerDocumentName,
+                deliveredFileName: pending.recordID == delivered.recordID ? "signed.pdf" : nil, ezzkMode: pending.mode)
+            XCTAssertTrue(register.upsert(row))
+        }
+        let file = directory.appendingPathComponent("\(delivered.recordID.uuidString).plist")
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path) }
+        XCTAssertFalse(store.remove(id: delivered.recordID))
+
+        let reloaded = RecordFirstPendingStore(directory: directory, evidenceStore: LocalEvidenceStore(directory: root))
+        XCTAssertEqual(reloaded.all.map(\.recordID), [unfinished.recordID])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path)
+        reloaded.reload()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(reloaded.pending(id: unfinished.recordID), unfinished)
+    }
+
     func testRemoveDeletesFile() throws {
         let directory = makeTemporaryDirectory("pending-store-remove")
         let store = RecordFirstPendingStore(directory: directory)

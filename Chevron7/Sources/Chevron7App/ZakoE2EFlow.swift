@@ -526,7 +526,7 @@ extension ZakoSessionStore {
                 prefixChangedMessage: Self.singlePDFPrefixChangedMessage)
             let signed = output.signed
             if let number = signedAttestation.evidenceNumber {
-                evidenceNumberPool.remove(number)
+                evidenceNumberPool.remove(number, mode: signedAttestation.evidenceNumberMode)
             }
             saveProfileFromForm()
 
@@ -551,9 +551,9 @@ extension ZakoSessionStore {
 
             let rowID = record.id
             let held = settingsStore.statusChecker.hold(rowID)
-            evidenceStore.upsert(record)
             do {
                 defer { if held { settingsStore.statusChecker.release(rowID) } }
+                guard saveDeliveredRecord(record, signed: signed, deliveredTarget: deliveredTarget) else { return }
                 analysisProgressText = "Podpisujem záznam o konverzii…"
                 do {
                     let signedRecord = try await middlewareInput.during(asksEIDForBOK) {
@@ -578,14 +578,14 @@ extension ZakoSessionStore {
                 } catch {
                     record.status = .recordUnsigned
                     record.ezzkResultDescription = error.localizedDescription
-                    evidenceStore.upsert(record)
+                    guard saveDeliveredRecord(record, signed: signed, deliveredTarget: deliveredTarget) else { return }
                     submissionStatus = .recordUnsigned
                     lastError = Self.recordUnsignedMessage(error)
                     result = signed
                     step = .done
                     return
                 }
-                evidenceStore.upsert(record)
+                guard saveDeliveredRecord(record, signed: signed, deliveredTarget: deliveredTarget) else { return }
             }
 
             analysisProgressText = "Odosielam záznam do EZZK…"

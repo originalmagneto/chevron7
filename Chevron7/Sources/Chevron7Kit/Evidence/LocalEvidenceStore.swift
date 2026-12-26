@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Chevron7Identity
+import Darwin
 import Foundation
 
 public struct EvidenceRecord: Codable, Identifiable, Sendable {
@@ -210,6 +211,23 @@ public final class LocalEvidenceStore: @unchecked Sendable {
     private let fileURL: URL
     private let queue = DispatchQueue(label: "\(ProductIdentity.bundleIdentifier).evidence")
     private var revision: UInt64 = 0
+    // Every atomic replacement has a new file identity. A store opened before another
+    // writer's checkpoint must never replace it with its own stale copy.
+    struct FileVersion: Equatable {
+        let inode: ino_t
+        let seconds: Int
+        let nanoseconds: Int
+
+        init?(_ url: URL) {
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else { return nil }
+            inode = info.st_ino
+            seconds = info.st_mtimespec.tv_sec
+            nanoseconds = info.st_mtimespec.tv_nsec
+        }
+    }
+    private var fileVersion: FileVersion?
+
     public private(set) var records: [EvidenceRecord] = [] {
         didSet { revision &+= 1 }
     }
@@ -219,14 +237,10 @@ public final class LocalEvidenceStore: @unchecked Sendable {
         queue.sync { (records, revision) }
     }
 
-    /// Set when `register.json` exists but could not be read or decoded (for example a
-    /// status string written by a newer, not-yet-released build). While this is set the store
-    /// never writes to `register.json`: the original file is left byte-for-byte
-    /// untouched and a timestamped copy is saved next to it for support/recovery.
-    /// Slovak, since this is meant to reach the UI as-is (the register is a legal
-    /// record, so losing rows silently is the one thing this store must never do).
-    public private(set) var loadError: String?
-    private var loadFailed = false
+    /// Reading, decoding or writing failed. This instance is then read-only. An unreadable
+    /// register is also copied for recovery. The Slovak message is shown directly in the UI.
+    public var loadError: String? { queue.sync { persistenceError } }
+    private var persistenceError: String?
 
     /// The six statuses introduced in EZZK part B2. An older (pre-B2) release cannot
     /// decode them, so the register is snapshotted once, right before the first record
@@ -245,6 +259,7 @@ public final class LocalEvidenceStore: @unchecked Sendable {
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         self.folderURL = base
         self.fileURL = base.appendingPathComponent("register.json")
+        self.fileVersion = FileVersion(fileURL)
 
         // No file yet: a new, empty register. A file that exists but cannot be read
         // (permissions, disk error, a folder in its place) is a load failure like an
@@ -259,8 +274,7 @@ public final class LocalEvidenceStore: @unchecked Sendable {
         // The file exists but this build cannot read or make sense of it. Never touch it:
         // leave records empty, save a timestamped copy for recovery/support, and
         // refuse every write for the life of this instance (see `persistLocked`).
-        self.loadFailed = true
-        self.loadError = "Register konverzií sa nepodarilo načítať. Súbor sa nezmenil a jeho kópia je uložená vedľa neho."
+        self.persistenceError = "Register konverzií sa nepodarilo načítať. Súbor sa nezmenil a jeho kópia je uložená vedľa neho."
         let stamp = Self.unreadableBackupTimestampFormatter.string(from: Date())
         let backupURL = base.appendingPathComponent("register.unreadable-\(stamp).json")
         try? FileManager.default.copyItem(at: fileURL, to: backupURL)
@@ -273,21 +287,63 @@ public final class LocalEvidenceStore: @unchecked Sendable {
         return formatter
     }()
 
-    public func upsert(_ record: EvidenceRecord) {
+    @discardableResult
+    public func upsert(_ record: EvidenceRecord) -> Bool {
+        queue.sync { upsertLocked(record) }
+    }
+
+    private func upsertLocked(_ record: EvidenceRecord) -> Bool {
+        let index = records.firstIndex(where: { $0.id == record.id })
+        let previous = index.map { records[$0] }
+        if let index { records[index] = record } else { records.insert(record, at: 0) }
+        guard persistLocked(accepted: record.status == .acceptedForProcessing) else {
+            if let index, let previous { records[index] = previous } else { records.removeFirst() }
+            return false
+        }
+        return true
+    }
+
+    /// Persist the conservative outcome before dispatch. If the process stops before
+    /// saving a reply, the next launch must look the number up before sending again.
+    public func prepareSubmission(_ record: EvidenceRecord, at time: Date) -> Bool {
         queue.sync {
-            if let index = records.firstIndex(where: { $0.id == record.id }) {
-                records[index] = record
-            } else {
-                records.insert(record, at: 0)
-            }
-            persistLocked()
+            guard let index = records.firstIndex(where: { $0.id == record.id }) else { return false }
+            let previous = records[index]
+            guard previous.status == record.status, previous.updatedAt == record.updatedAt else { return false }
+            var pending = previous
+            pending.status = .outcomeUnknown
+            pending.updatedAt = time
+            pending.lastLookupAt = nil
+            pending.ezzkResultCode = nil
+            pending.ezzkResultDescription = EZZKError.outcomeUnknown.localizedDescription
+            return upsertLocked(pending)
         }
     }
 
-    public func delete(id: UUID) {
+    /// Check for an external write before retiring a number or signing a pending output.
+    /// The next write checks again under the directory lock.
+    public func recordIfCurrent(id: UUID) -> EvidenceRecord? {
         queue.sync {
-            records.removeAll { $0.id == id }
-            persistLocked()
+            guard persistenceError == nil else { return nil }
+            guard FileVersion(fileURL) == fileVersion else {
+                persistenceError = "Register konverzií sa medzitým zmenil. Znovu spustite Chevron7."
+                return nil
+            }
+            let rows = records
+            return rows.indices.first(where: { rows[$0].id == id }).map { rows[$0] }
+        }
+    }
+
+    @discardableResult
+    public func delete(id: UUID) -> Bool {
+        queue.sync {
+            guard let index = records.firstIndex(where: { $0.id == id }) else { return false }
+            let removed = records.remove(at: index)
+            guard persistLocked() else {
+                records.insert(removed, at: index)
+                return false
+            }
+            return true
         }
     }
 
@@ -379,16 +435,31 @@ public final class LocalEvidenceStore: @unchecked Sendable {
         }
     }
 
-    private func persistLocked() {
-        // Never write over a register this build could not read: the original file
-        // (and its unreadable-* copy) is the only thing standing between the user and
-        // a lost legal record.
-        guard !loadFailed else { return }
+    private func persistLocked(accepted: Bool = false) -> Bool {
+        // Never overwrite an unreadable register, or continue from an unsaved change.
+        guard persistenceError == nil else { return false }
+        func failed() -> Bool {
+            let prefix = accepted ? "EZZK potvrdilo prijatie záznamu, ale potvrdenie sa neuložilo do registra."
+                                  : "Zmenu sa nepodarilo uložiť do registra konverzií."
+            persistenceError = "\(prefix) Skontrolujte miesto na disku a prístup k registru. Znovu spustite Chevron7."
+            return false
+        }
+        guard let data = try? JSONEncoder.pretty.encode(records) else { return failed() }
+        // Lock the stable directory, not the file that the atomic write replaces.
+        let directory = open(folderURL.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_EXLOCK | O_NONBLOCK)
+        guard directory >= 0 else { return failed() }
+        defer { close(directory) }
+        guard FileVersion(fileURL) == fileVersion else { return failed() }
         if records.contains(where: { Self.b2Statuses.contains($0.status) }) {
             backupBeforeFirstB2WriteIfNeeded()
         }
-        guard let data = try? JSONEncoder.pretty.encode(records) else { return }
-        try? data.write(to: fileURL, options: [.atomic])
+        do {
+            try data.write(to: fileURL, options: [.atomic])
+            fileVersion = FileVersion(fileURL)
+            return true
+        } catch {
+            return failed()
+        }
     }
 
     /// Copies the register as it stood before EZZK part B2, once, the moment a record

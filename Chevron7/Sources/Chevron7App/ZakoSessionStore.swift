@@ -188,10 +188,12 @@ final class ZakoSessionStore {
     /// The row state `lastError` describes (the last send, verify or signing outcome).
     var submissionStatus: EvidenceRecord.Status?
     var outputDirectory: URL?
+    private var unregisteredDelivery: URL?
     /// The file the client got (the ASiC-E, the one PDF, or the PDF/A on the phone route; rows from
     /// before the single output name only the PDF/A), never the evidence record. Nil before the delivery.
     var deliveredFile: URL? {
         guard let outputDirectory else { return nil }
+        if let unregisteredDelivery { return unregisteredDelivery }
         let record = evidenceStore.record(id: currentRecordID)
         return outputDirectory.appendingPathComponent(
             record?.deliveredFileName ?? record?.pdfFileName
@@ -1971,7 +1973,7 @@ final class ZakoSessionStore {
             // The signed client documents carry the number in their clause from here on, so
             // it is used whatever happens to the record: the pool never offers it again.
             if let number = attestation.evidenceNumber {
-                evidenceNumberPool.remove(number)
+                evidenceNumberPool.remove(number, mode: attestation.evidenceNumberMode)
             }
             // The details just signed into the clause become the active profile, so the next
             // conversion starts with them instead of asking for them again.
@@ -2042,12 +2044,12 @@ final class ZakoSessionStore {
             // `EZZKStatusChecker.hold`); every later write updates this same row.
             let rowID = record.id
             let held = settingsStore.statusChecker.hold(rowID)
-            evidenceStore.upsert(record)
 
             // The record is signed with the same card into its own container. The phone route
             // (Demo only) has no card identity, so its row stays unsigned (the coordinator says so).
             do {
                 defer { if held { settingsStore.statusChecker.release(rowID) } }
+                guard saveDeliveredRecord(record, signed: signed, deliveredTarget: deliveredTarget) else { return }
                 if !viaMobile, let identityID = selectedIdentityID {
                     analysisProgressText = "Podpisujem záznam o konverzii…"
                     do {
@@ -2079,7 +2081,7 @@ final class ZakoSessionStore {
                         // record must be signed again, so nothing is sent.
                         record.status = .recordUnsigned
                         record.ezzkResultDescription = error.localizedDescription
-                        evidenceStore.upsert(record)
+                        guard saveDeliveredRecord(record, signed: signed, deliveredTarget: deliveredTarget) else { return }
                         submissionStatus = .recordUnsigned
                         lastError = Self.recordUnsignedMessage(error)
                         result = signed
@@ -2087,7 +2089,7 @@ final class ZakoSessionStore {
                         return
                     }
                 }
-                evidenceStore.upsert(record)
+                guard saveDeliveredRecord(record, signed: signed, deliveredTarget: deliveredTarget) else { return }
             }
 
             analysisProgressText = "Odosielam záznam do EZZK…"
@@ -2101,6 +2103,25 @@ final class ZakoSessionStore {
             }
             lastError = error.localizedDescription
         }
+    }
+
+    /// The client file is already on disk. Keep it accessible even if the register rejects the write.
+    func saveDeliveredRecord(_ record: EvidenceRecord, signed: SignedConversionResult, deliveredTarget: URL) -> Bool {
+        guard evidenceStore.upsert(record) else {
+            unregisteredDelivery = deliveredTarget
+            let stored = evidenceStore.record(id: record.id)
+            submissionStatus = stored?.status
+            let reason = evidenceStore.loadError ?? "Zmenu sa nepodarilo uložiť do registra konverzií."
+            var message = "Podpísaný výstup je uložený ako „\(deliveredTarget.lastPathComponent)“. \(reason)"
+            if let path = record.recordContainerPath, stored?.recordContainerPath != path {
+                message += " Podpísaný záznam sa neodoslal. Je uložený v priečinku aplikácie ako Evidence/\(path)."
+            }
+            lastError = message
+            result = signed
+            step = .done
+            return false
+        }
+        return true
     }
 
     /// "Odoslať do EZZK" on the Done screen: sends this conversion's row again (an unknown
@@ -2278,6 +2299,7 @@ func resetSession(keepingProfile: Bool) {
         submissionStatus = nil
         result = nil
         outputDirectory = nil
+        unregisteredDelivery = nil
         outputDirectoryOverride = nil
         sourceNameOverride = nil
         lastError = nil
