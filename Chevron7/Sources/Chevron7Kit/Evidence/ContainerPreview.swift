@@ -97,7 +97,7 @@ public struct ContainerPreview: Sendable, Equatable {
             .sorted { $0.name < $1.name }
             .flatMap { Self.xadesSignatures(xml: $0.data) }
 
-        let manifests = entries.filter { $0.name.hasPrefix("META-INF/") && $0.name.lowercased().contains("asicmanifest") }
+        var cadesIndices: [String: [Int]] = [:]
         var unreadable = 0
         for entry in entries.sorted(by: { $0.name < $1.name })
         where entry.name.hasPrefix("META-INF/") && entry.name.lowercased().hasSuffix(".p7s") {
@@ -107,8 +107,14 @@ public struct ContainerPreview: Sendable, Equatable {
             }
             var signature = Self.signature(cms: cms, format: .cades)
             signature.level = Self.cadesLevel(cms)
-            signature.covers = manifests.flatMap { Self.manifestCovers(xml: $0.data, signatureName: entry.name) }
+            cadesIndices[entry.name, default: []].append(signatures.count)
             signatures.append(signature)
+        }
+        // Read each manifest once, in archive order, and only if a CAdES signature was readable.
+        if !cadesIndices.isEmpty {
+            for entry in entries where entry.name.hasPrefix("META-INF/") && entry.name.lowercased().contains("asicmanifest") {
+                Self.applyManifest(entry.data, indices: cadesIndices, to: &signatures)
+            }
         }
 
         var files: [File] = []
@@ -351,15 +357,22 @@ public struct ContainerPreview: Sendable, Equatable {
         return "B"
     }
 
-    private static func manifestCovers(xml: Data, signatureName: String) -> [String] {
+    private static func applyManifest(_ xml: Data, indices: [String: [Int]], to signatures: inout [Signature]) {
         guard let document = try? XMLDocument(data: xml, options: [.nodeLoadExternalEntitiesNever]),
-              let root = document.rootElement() else { return [] }
+              let root = document.rootElement() else { return }
         let children = (root.children ?? []).compactMap { $0 as? XMLElement }
-        guard children.contains(where: { $0.localName == "SigReference"
-            && $0.attribute(forName: "URI")?.stringValue == signatureName }) else { return [] }
-        return children.filter { $0.localName == "DataObjectReference" }
+        // Duplicate SigReferences count once per manifest. Keep every DataObjectReference in order.
+        var matches = Set<Int>()
+        for child in children where child.localName == "SigReference" {
+            if let name = child.attribute(forName: "URI")?.stringValue, let targets = indices[name] {
+                matches.formUnion(targets)
+            }
+        }
+        guard !matches.isEmpty else { return }
+        let files = children.filter { $0.localName == "DataObjectReference" }
             .compactMap { $0.attribute(forName: "URI")?.stringValue }
             .map { $0.removingPercentEncoding ?? $0 }
+        for index in matches { signatures[index].covers.append(contentsOf: files) }
     }
 
     /// One signature per `ds:Signature` in a signatures file; the whole file as one when it
