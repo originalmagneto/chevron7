@@ -1,0 +1,1 @@
+- **Čakajúcu konverziu nemožno dokončovať dvakrát naraz.** Ak sa už podpisuje výstup pre klienta, ďalší pokus o dokončenie tej istej konverzie sa zastaví aj v inej spustenej kópii aplikácie.

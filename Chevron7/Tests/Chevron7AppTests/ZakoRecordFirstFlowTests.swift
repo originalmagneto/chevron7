@@ -53,6 +53,74 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
                      "the number \(number) is spent")
     }
 
+    func testOverlappingSessionsCannotBothSignThePendingOutput() async throws {
+        try requireXMLLint()
+        for separateStore in [false, true] {
+            let settings = makeSettingsStore()
+            let provider = OrderRecordingProvider()
+            settings.useRealSigningProvider(provider)
+            let first = try makeReadyStore(settingsStore: settings)
+            let id = first.currentRecordID
+            let directory = makeTemporaryDirectory("concurrent-client-signature")
+            first.outputDirectoryOverride = directory
+            var attempted = false
+            provider.duringClientSigning = {
+                guard !attempted else { return }
+                attempted = true
+                let other = separateStore ? self.makeRestartedSettingsStore(from: settings) : settings
+                other.useRealSigningProvider(provider)
+                let second = ZakoSessionStore(settingsStore: other,
+                    exampleBank: ExampleBank(directory: self.makeTemporaryDirectory("pending-bank")))
+                XCTAssertEqual(second.openPendingConversion(id: id), .opened)
+                second.identities = first.identities
+                second.selectedIdentityID = first.selectedIdentityID
+                await second.authorizeAndSign()
+                XCTAssertEqual(second.lastError, EZZKStatusChecker.rowBusyMessage)
+                XCTAssertEqual(second.recordFirstPending?.stage, .signingClientContainer)
+                XCTAssertTrue(settings.statusChecker.isBusy(id))
+                if separateStore { XCTAssertFalse(other.statusChecker.isBusy(id)) }
+            }
+
+            await first.authorizeAndSign()
+            provider.duringClientSigning = nil
+
+            XCTAssertTrue(attempted)
+            XCTAssertNil(first.lastError)
+            XCTAssertFalse(settings.statusChecker.isBusy(id))
+            XCTAssertEqual(provider.kinds, [.record, .client])
+            let name = try XCTUnwrap(settings.evidenceStore.record(id: id)?.deliveredFileName)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [name])
+        }
+    }
+
+    func testCancelledClientSignatureReleasesTheHoldForExplicitRetry() async throws {
+        try requireXMLLint()
+        let settings = makeSettingsStore()
+        let provider = OrderRecordingProvider()
+        settings.useRealSigningProvider(provider)
+        let store = try makeReadyStore(settingsStore: settings)
+        let id = store.currentRecordID
+        // An empty lock file can survive a force quit, but its process lock cannot.
+        let lock = settings.storageRoot.appendingPathComponent("Evidence/.client-signature-\(id.uuidString).lock")
+        try Data().write(to: lock)
+        provider.duringClientSigning = { throw CancellationError() }
+
+        await store.authorizeAndSign()
+
+        XCTAssertEqual(store.recordFirstPending?.stage, .signingClientContainer)
+        XCTAssertFalse(settings.statusChecker.isBusy(id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: lock.path))
+        XCTAssertNil(settings.evidenceStore.record(id: id)?.deliveredFileName)
+        provider.duringClientSigning = nil
+        await store.authorizeAndSign()
+
+        XCTAssertEqual(provider.kinds, [.record, .client, .client])
+        XCTAssertNil(store.lastError)
+        XCTAssertEqual(store.step, .done)
+        XCTAssertFalse(settings.statusChecker.isBusy(id))
+        XCTAssertNotNil(settings.evidenceStore.record(id: id)?.deliveredFileName)
+    }
+
     func testFailedPendingCleanupWarnsWithoutOfferingTheDeliveredFileForSigningAgain() async throws {
         try requireXMLLint()
         let settingsStore = makeSettingsStore()
@@ -794,6 +862,7 @@ private final class OrderRecordingProvider: QualifiedSigningProviding, @unchecke
     private var received: [Kind] = []
     private let demo = DemoSigningProvider()
     nonisolated(unsafe) var refusesRecord = false
+    nonisolated(unsafe) var duringClientSigning: (@MainActor () async throws -> Void)?
     nonisolated(unsafe) var onRecordSigning: (@MainActor () -> Void)?
     nonisolated(unsafe) var onClientSigning: (@MainActor () -> Void)?
 
@@ -808,6 +877,7 @@ private final class OrderRecordingProvider: QualifiedSigningProviding, @unchecke
             throw SigningError.signingFailed("Karta bola vybratá počas podpisu záznamu.")
         }
         if kind == .record, let onRecordSigning { await onRecordSigning() }
+        if kind == .client, let duringClientSigning { try await duringClientSigning() }
         if kind == .client, let onClientSigning { await onClientSigning() }
         var local = request
         local.includeTimestamp = false

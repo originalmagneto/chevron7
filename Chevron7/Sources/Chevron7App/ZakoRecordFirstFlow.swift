@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Chevron7Kit
+import Darwin
 import Foundation
 
 /// A conversion under the order of 1. 1. 2027 (`ZakoRegime.recordFirst`) whose record is
@@ -377,8 +378,44 @@ extension ZakoSessionStore {
         }
     }
 
+    private static let clientLockFailure =
+        "Výstup pre klienta sa nepodpísal. Skontrolujte prístup k priečinku evidencie a či už výstup nevznikol."
+
     private func signClientContainer(_ pending: RecordFirstPending) async throws {
         guard let identityID = selectedIdentityID else { throw SigningError.identityUnavailable }
+        guard settingsStore.statusChecker.hold(pending.recordID) else {
+            lastError = EZZKStatusChecker.rowBusyMessage
+            return
+        }
+        defer { settingsStore.statusChecker.release(pending.recordID) }
+
+        // Separate app instances have separate in-memory holds. Lock this record only,
+        // before checking its current delivery state and through the final write.
+        let path = settingsStore.storageRoot
+            .appendingPathComponent("Evidence/.client-signature-\(pending.recordID.uuidString).lock").path
+        let descriptor = open(path, O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else {
+            lastError = errno == EWOULDBLOCK ? EZZKStatusChecker.rowBusyMessage : Self.clientLockFailure
+            return
+        }
+        defer { close(descriptor) }
+        // A contender may have opened an old file just before its owner unlinked it.
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_nlink == 1, info.st_size == 0,
+              info.st_mode & S_IFMT == S_IFREG else {
+            lastError = Self.clientLockFailure
+            return
+        }
+        defer {
+            var current = stat()
+            if lstat(path, &current) == 0, current.st_dev == info.st_dev, current.st_ino == info.st_ino {
+                unlink(path)
+            }
+        }
+        guard !Task.isCancelled else {
+            lastError = "Podpisovanie bolo zrušené."
+            return
+        }
         guard let record = evidenceStore.recordIfCurrent(id: pending.recordID) else {
             if let error = evidenceStore.loadError {
                 lastError = error
@@ -394,9 +431,6 @@ extension ZakoSessionStore {
             step = .done
             return
         }
-        // Held through the signature, so the row cannot be deleted while it is being completed.
-        let held = settingsStore.statusChecker.hold(pending.recordID)
-        defer { if held { settingsStore.statusChecker.release(pending.recordID) } }
         analysisProgressText = "Autorizujem kvalifikovaným podpisom…"
         let signed: SignedConversionResult
         let deliveredTarget: URL
