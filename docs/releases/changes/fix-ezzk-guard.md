@@ -1,1 +1,1 @@
-- **Ručné hromadné odosielanie z registra sa pri zmene režimu EZZK zastaví.** Ak odosielanie zrušíte alebo prepnete režim EZZK, Chevron7 už z tejto dávky neodošle ďalší záznam. Ak EZZK potvrdí prijatie prvého záznamu, potvrdenie zostane v registri.
+- **Po zmene režimu EZZK sa ďalší záznam neodošle v rámci tej istej dávky.** Platí to pri ručnom hromadnom odosielaní z registra aj pri kontrole rozpracovaných konverzií na pozadí. Po zrušení sa nezačne ďalšie odoslanie ani po dokončení prihlásenia. Potvrdenie o prijatí už odoslaného záznamu zostane v registri.

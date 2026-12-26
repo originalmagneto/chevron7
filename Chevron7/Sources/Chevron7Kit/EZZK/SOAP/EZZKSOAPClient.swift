@@ -206,6 +206,11 @@ public actor EZZKSOAPClient {
         if request.requiresAuthentication, let sessionToken {
             urlRequest.setValue("IamTokenDescriptor=\(sessionToken)", forHTTPHeaderField: "Cookie")
         }
+        // The shared login may finish after this caller was cancelled. This check also
+        // covers the retry after an explicit token rejection, before dispatching it.
+        if request.operation == EZZKSOAPRequest.receiveOperation, Task.isCancelled {
+            throw EZZKSubmissionCancelledBeforeSend()
+        }
         do {
             return try await transport.send(urlRequest)
         } catch let error as EZZKError {

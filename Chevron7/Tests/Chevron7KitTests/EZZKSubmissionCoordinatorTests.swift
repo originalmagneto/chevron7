@@ -36,6 +36,57 @@ final class EZZKSubmissionCoordinatorTests: XCTestCase {
         XCTAssertEqual(submitter.calls, 2)
     }
 
+    func testCancellationDuringLoginStopsOnlyTheUndispatchedSubmission() async {
+        for refresh in [false, true] {
+            let release = AsyncStream<Void>.makeStream()
+            let transport = SOAPHandlerTransport { operation, index, _ in
+                if operation == "LogIn" {
+                    if index == (refresh ? 1 : 0) {
+                        for await _ in release.stream { break }
+                    }
+                    return .ok(EZZKSOAPFixtures.loginSucceeded(token: "token-\(index)"))
+                }
+                if refresh && index == 0 { return .ok(EZZKSOAPFixtures.unauthorized) }
+                return .ok(EZZKSOAPFixtures.result(code: 0, description: "OK", operation: operation))
+            }
+            let client = EZZKSOAPClient(environment: .sandbox, transport: transport,
+                                        credentials: { EZZKSOAPCredentials(login: "test", password: "test") })
+            let service = EZZKSOAPServiceAdapter(client: client, person: .init(corporateBodyFullName: "Test", ico: "12345678"),
+                                                usedEvidenceNumbers: [])
+            let coordinator = EZZKSubmissionCoordinator(submitter: service, lookup: FakeLookup())
+            let row = record(.queuedForSubmission)
+            let data = container
+            let submission = Task { await coordinator.submit(row, container: data) }
+            let held = await transport.waitUntil { transport.count(of: "LogIn") == (refresh ? 2 : 1) }
+            submission.cancel()
+            release.continuation.finish()
+            let stopped = await submission.value
+
+            XCTAssertTrue(held)
+            XCTAssertEqual(transport.count(of: "ReceiveConversionRecord"), refresh ? 1 : 0)
+            XCTAssertEqual(stopped.status, row.status)
+            XCTAssertEqual(stopped.updatedAt, row.updatedAt)
+            XCTAssertNil(stopped.submittedAt)
+            let retried = await coordinator.submit(stopped, container: data)
+            XCTAssertEqual(retried.status, .acceptedForProcessing)
+            XCTAssertEqual(transport.count(of: "ReceiveConversionRecord"), refresh ? 2 : 1)
+        }
+    }
+
+    func testCancellationFromReceiveTransportRemainsUnknownAndIsNotReplayed() async {
+        let transport = SOAPScriptedTransport([.ok(EZZKSOAPFixtures.loginSucceeded()), .fail(CancellationError())])
+        let client = EZZKSOAPClient(environment: .sandbox, transport: transport,
+                                    credentials: { EZZKSOAPCredentials(login: "test", password: "test") })
+        let service = EZZKSOAPServiceAdapter(client: client, person: .init(corporateBodyFullName: "Test", ico: "12345678"),
+                                            usedEvidenceNumbers: [])
+        let coordinator = EZZKSubmissionCoordinator(submitter: service, lookup: FakeLookup())
+
+        let unknown = await coordinator.submit(record(.signed), container: container)
+        XCTAssertEqual(unknown.status, .outcomeUnknown)
+        _ = await coordinator.submit(unknown, container: container)
+        XCTAssertEqual(transport.operations, ["LogIn", "ReceiveConversionRecord"])
+    }
+
     func testLostConnectionBecomesUnknownAndIsNotResent() async throws {
         let submitter = FakeSubmitter(.failure(EZZKError.outcomeUnknown))
         let now = date("2026-09-23T10:00:06Z")

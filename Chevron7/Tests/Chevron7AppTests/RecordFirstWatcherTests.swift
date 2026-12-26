@@ -26,6 +26,7 @@ final class RecordFirstWatcherTests: XCTestCase {
     private var pendingStore: RecordFirstPendingStore!
     private var notifier: RecordingNotifier!
     private var clock = Date(timeIntervalSince1970: 1_800_000_000)
+    private var mode: AppSettings.EZZKMode = .test
     private var submits: [UUID] = []
     private var verifies: [UUID] = []
     /// What a lookup or send does to the row.
@@ -43,6 +44,7 @@ final class RecordFirstWatcherTests: XCTestCase {
     private func makeWatcher() -> RecordFirstWatcher {
         RecordFirstWatcher(
             pendingStore: pendingStore, evidenceStore: evidenceStore,
+            currentMode: { [unowned self] in mode },
             submit: { [unowned self] id in
                 submits.append(id)
                 onCall(id)
@@ -130,6 +132,40 @@ final class RecordFirstWatcherTests: XCTestCase {
         XCTAssertEqual(notifier.rejected.first?.2, "Neznámy obsah")
         XCTAssertNil(pendingStore.pending(id: id))
         XCTAssertNotNil(evidenceStore.record(id: id), "the row stays in the Register")
+    }
+
+    func testModeSwitchDuringLookupLeavesNextSubmissionForANewPass() async throws {
+        mode = .demo
+        let first = try seed(status: .acceptedForProcessing)
+        clock.addTimeInterval(1)
+        let second = try seed(status: .queuedForSubmission)
+        let watcher = makeWatcher()
+        onCall = { [unowned self] id in
+            guard id == first else { return }
+            setStatus(id, .processed)
+            mode = .test
+        }
+
+        await watcher.runOnce()
+
+        XCTAssertEqual(verifies, [first], "read-only checks still use the record's environment")
+        XCTAssertEqual(notifier.processed, [first])
+        XCTAssertTrue(submits.isEmpty)
+        await watcher.runOnce()
+        await watcher.runOnce()
+        XCTAssertEqual(submits, [second])
+    }
+
+    func testInactiveEnvironmentDoesNotConsumeFirstSubmissionAttempt() async throws {
+        mode = .demo
+        let id = try seed(status: .signed)
+        let watcher = makeWatcher()
+        await watcher.runOnce()
+        XCTAssertTrue(submits.isEmpty)
+
+        mode = .test
+        await watcher.runOnce()
+        XCTAssertEqual(submits, [id])
     }
 
     func testCancelledPassLeavesTheNextConversionForAFreshPass() async throws {
