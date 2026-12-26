@@ -1,0 +1,1 @@
+- **Rýchlejší prehľad súborov pri overovaní podpisov.** Pri zaručenej konverzii elektronického dokumentu Chevron7 rýchlejšie zobrazí, kto podpísal jednotlivé súbory vo veľkom kontajneri ASiC-E.
