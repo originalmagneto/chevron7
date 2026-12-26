@@ -425,11 +425,14 @@ public enum PDFObjectScanner {
 
     public static func catalogDictionary(number: Int, in data: Data) -> String? {
         guard let found = lastObjectHeader(number: number, in: data) else { return nil }
+        return catalogDictionary(at: found.lowerBound, in: data)
+    }
 
-        let headEnd = min(found.lowerBound + 128, data.count)
-        let head = String(decoding: data.subdata(in: found.lowerBound..<headEnd), as: UTF8.self)
+    static func catalogDictionary(at header: Data.Index, in data: Data) -> String? {
+        let headEnd = min(header + 128, data.count)
+        let head = String(decoding: data.subdata(in: header..<headEnd), as: UTF8.self)
         guard let openRange = head.range(of: "<<") else { return nil }
-        let dictStartDataOffset = found.lowerBound + head.distance(from: head.startIndex, to: openRange.lowerBound)
+        let dictStartDataOffset = header + head.distance(from: head.startIndex, to: openRange.lowerBound)
 
         var depth = 0
         var i = dictStartDataOffset
@@ -482,6 +485,48 @@ public enum PDFObjectScanner {
             searchEnd = found.lowerBound
         }
         return nil
+    }
+
+    /// Share a backwards search across sibling lookups. Stop as soon as the
+    /// requested object is found, retaining only the newest offsets for siblings.
+    struct SiblingLookup {
+        private let data: Data
+        private let numbers: Set<Int>
+        private var headers = [Int: Data.Index]()
+        private var end: Data.Index
+        private static let suffix = Data(" 0 obj".utf8)
+        private static let maxDigits = String(Int.max).utf8.count
+
+        init(indexing numbers: [Int], in data: Data) {
+            self.data = data
+            self.numbers = Set(numbers)
+            end = data.endIndex
+        }
+
+        mutating func dictionary(number: Int) -> String? {
+            guard numbers.contains(number) else {
+                return PDFObjectScanner.catalogDictionary(number: number, in: data)
+            }
+            if let header = headers[number] {
+                return PDFObjectScanner.catalogDictionary(at: header, in: data)
+            }
+            while end > data.startIndex,
+                  let match = data.range(of: Self.suffix, options: .backwards, in: data.startIndex..<end) {
+                end = match.lowerBound
+                var start = end
+                while start > data.startIndex, end - start <= Self.maxDigits,
+                      isDigit(data[start - 1]) { start -= 1 }
+                // Match lastObjectHeader exactly, ignoring longer and zero-padded numbers.
+                guard start < end, end - start <= Self.maxDigits,
+                      end - start == 1 || data[start] != 0x30,
+                      let id = Int(String(decoding: data[start..<end], as: UTF8.self)),
+                      numbers.contains(id), headers[id] == nil else { continue }
+                headers[id] = start
+                if id == number { return PDFObjectScanner.catalogDictionary(at: start, in: data) }
+            }
+            end = data.startIndex
+            return nil
+        }
     }
 
     static func isDigit(_ byte: UInt8) -> Bool { byte >= 0x30 && byte <= 0x39 }
