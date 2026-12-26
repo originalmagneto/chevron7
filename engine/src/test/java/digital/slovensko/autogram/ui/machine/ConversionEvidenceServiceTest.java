@@ -45,6 +45,7 @@ import java.util.function.Function;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConversionEvidenceServiceTest {
@@ -68,6 +69,34 @@ class ConversionEvidenceServiceTest {
 
     private static String decoded(String base64) {
         return new String(Base64.getDecoder().decode(base64), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void reducedReportsKeepOnlyTheirOwnSignaturesAndSharedFactsInDocumentOrder() {
+        var open = "<v:ValidationReport xmlns:v=\"urn:etsi\">";
+        var signature = "<v:SignatureValidationReport><v:SignatureIdentifier id=\"%s\"/>"
+                + "<v:Status>%s</v:Status></v:SignatureValidationReport>";
+        var first = signature.formatted("A", "first");
+        var second = signature.formatted("B", "second");
+        var third = signature.formatted("A", "third");
+        var unidentified = "<v:SignatureValidationReport><v:Status>unidentified</v:Status></v:SignatureValidationReport>";
+        var shared = "<v:ValidationObject id=\"object\"><v:ObjectType>type</v:ObjectType>";
+        var representation = "<v:ValidationObjectRepresentation>bytes</v:ValidationObjectRepresentation>";
+        var end = "</v:ValidationObject></v:ValidationReport>";
+        var report = open + first + second + third + unidentified + shared + representation + end;
+
+        var reduced = ConversionEvidenceService.slimReports(report, List.of("B", "A", "absent", "B"));
+        assertEquals(3, reduced.size());
+        assertTrue(decoded(reduced.get("A")).endsWith(open + first + third + shared + end));
+        assertTrue(decoded(reduced.get("B")).endsWith(open + second + shared + end));
+        assertTrue(decoded(reduced.get("absent")).endsWith(open + shared + end));
+    }
+
+    @Test
+    void reportReductionSkipsUnsignedDocumentsAndStillRejectsDoctypes() {
+        assertTrue(ConversionEvidenceService.slimReports("", List.of()).isEmpty());
+        assertThrows(IllegalStateException.class, () -> ConversionEvidenceService.slimReports(
+                "<!DOCTYPE ValidationReport><ValidationReport/>", List.of("A")));
     }
 
     /// The evidence names the DSS that validated the original, so the constant must follow a bump
