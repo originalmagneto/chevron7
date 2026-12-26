@@ -133,8 +133,15 @@ extension ZakoSessionStore {
             // Held from the first write until the send, so the periodic check cannot send it twice.
             let held = settingsStore.statusChecker.hold(record.id)
             defer { if held { settingsStore.statusChecker.release(record.id) } }
-            record.recordContainerPath = try evidenceStore.storeRecordContainer(asic, for: record.id)
-            evidenceStore.upsert(record)
+            let path = try evidenceStore.storeRecordContainer(asic, for: record.id)
+            record.recordContainerPath = path
+            // The signed file carries this number even if the register cannot save its row.
+            evidenceNumberPool.remove(pending.evidenceNumber)
+            guard evidenceStore.upsert(record) else {
+                let reason = evidenceStore.loadError ?? "Zmenu sa nepodarilo uložiť do registra konverzií."
+                lastError = "Podpísaný záznam sa neodoslal. Je uložený v priečinku aplikácie ako Evidence/\(path). \(reason)"
+                return
+            }
         } catch {
             // No row is written: the validation evidence `makeRow` stored beside it goes too.
             if let path = record.validationEvidencePath {
@@ -142,8 +149,6 @@ extension ZakoSessionStore {
             }
             throw error
         }
-        // The signed record carries the number from here on, so the pool never offers it again.
-        evidenceNumberPool.remove(pending.evidenceNumber)
         // The details signed into the record become the active profile.
         saveProfileFromForm()
         // Stored only once its row exists, so the background watcher never sees it without one.
@@ -480,7 +485,11 @@ extension ZakoSessionStore {
             row.deliveredToFallbackFolder = ConversionOutputNaming.deliveredToFallback(
                 outputDirectory: pending.directory, fallback: settingsStore.outputDirectory, sourceURL: sourceURL)
             row.updatedAt = Date()
-            evidenceStore.upsert(row)
+            guard saveDeliveredRecord(row, signed: signed, deliveredTarget: deliveredTarget) else {
+                // A delivered file must not prompt another client signature after a restart.
+                discardRecordFirstPending()
+                return
+            }
             submissionStatus = row.status
         }
         discardRecordFirstPending()

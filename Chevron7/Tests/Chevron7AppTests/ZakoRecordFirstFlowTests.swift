@@ -52,6 +52,86 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
                      "the number \(number) is spent")
     }
 
+    func testFailedDeliveryWriteShowsErrorAndKeepsOutputWithoutOfferingAnotherSignature() async throws {
+        try requireXMLLint()
+        let settingsStore = makeSettingsStore()
+        let provider = OrderRecordingProvider()
+        settingsStore.useRealSigningProvider(provider)
+        let store = try makeReadyStore(settingsStore: settingsStore)
+        let directory = makeTemporaryDirectory("delivery-conflict")
+        store.outputDirectoryOverride = directory
+        provider.onClientSigning = {
+            self.replaceRegister(in: settingsStore)
+        }
+
+        await store.authorizeAndSign()
+
+        XCTAssertEqual(provider.kinds, [.record, .client])
+        XCTAssertEqual(store.step, .done)
+        XCTAssertNotNil(store.result)
+        XCTAssertEqual(store.outputDirectory, directory)
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        XCTAssertEqual(files.count, 1)
+        let file = try XCTUnwrap(files.first)
+        XCTAssertEqual(store.deliveredFile, directory.appendingPathComponent(file))
+        XCTAssertTrue(try XCTUnwrap(store.lastError).contains(file))
+        XCTAssertEqual(store.submissionStatus, .processed)
+        XCTAssertNil(store.recordFirstPending)
+        XCTAssertTrue(settingsStore.recordFirstPendingStore.all.isEmpty)
+        let row = try XCTUnwrap(LocalEvidenceStore(directory: settingsStore.storageRoot).record(id: store.currentRecordID))
+        XCTAssertEqual(row.status, .processed)
+        XCTAssertNil(row.deliveredFileName)
+        store.resetSession(keepingProfile: true)
+        XCTAssertNil(store.deliveredFile)
+    }
+
+    func testFailedFirstWriteStopsBeforeSecondSignatureOrSubmissionInBothOrders() async throws {
+        try requireXMLLint()
+        for recordFirst in [false, true] {
+            let settingsStore = makeSettingsStore()
+            let provider = OrderRecordingProvider()
+            settingsStore.useRealSigningProvider(provider)
+            let store = try makeReadyStore(settingsStore: settingsStore, preview: recordFirst)
+            let demo = try XCTUnwrap(settingsStore.ezzkService as? MockEZZKService)
+            let conflict = { @MainActor in self.replaceRegister(in: settingsStore) }
+            if recordFirst { provider.onRecordSigning = conflict } else { provider.onClientSigning = conflict }
+
+            await store.authorizeAndSign()
+
+            XCTAssertTrue(demo.submittedRecords.isEmpty)
+            XCTAssertTrue(settingsStore.evidenceStore.records.isEmpty)
+            XCTAssertFalse(settingsStore.statusChecker.isBusy(store.currentRecordID))
+            XCTAssertNil(store.recordFirstPending)
+            let error = try XCTUnwrap(store.lastError)
+            XCTAssertTrue(error.contains(try XCTUnwrap(settingsStore.evidenceStore.loadError)))
+            if recordFirst {
+                XCTAssertEqual(provider.kinds, [.record])
+                XCTAssertNil(store.outputDirectory)
+                XCTAssertNotEqual(store.step, .done)
+                let path = "Evidence/records/\(store.currentRecordID.uuidString).asice"
+                XCTAssertTrue(error.contains(path))
+                XCTAssertTrue(FileManager.default.fileExists(atPath: settingsStore.storageRoot.appendingPathComponent(path).path))
+                XCTAssertNil(settingsStore.evidenceNumberPool.reusable(mode: .demo, at: Date(), excluding: []))
+            } else {
+                XCTAssertEqual(provider.kinds, [.client])
+                XCTAssertEqual(store.step, .done)
+                XCTAssertNotNil(store.result)
+                let directory = try XCTUnwrap(store.outputDirectory)
+                let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                XCTAssertEqual(files.count, 1)
+                let file = try XCTUnwrap(files.first)
+                XCTAssertEqual(store.deliveredFile, directory.appendingPathComponent(file))
+                XCTAssertTrue(error.contains(file))
+            }
+        }
+    }
+
+    /// Simulate a competing atomic write during a suspended signature without changing any row.
+    private func replaceRegister(in store: AppSettingsStore) {
+        let url = store.storageRoot.appendingPathComponent("Evidence/register.json")
+        XCTAssertNoThrow(try JSONEncoder.pretty.encode(store.evidenceStore.records).write(to: url, options: .atomic))
+    }
+
     func testWithoutPreviewTodayTheClauseIsSignedFirst() async throws {
         try requireXMLLint()
         let settingsStore = makeSettingsStore()
@@ -645,7 +725,7 @@ private final class OrderRecordingProvider: QualifiedSigningProviding, @unchecke
     private var received: [Kind] = []
     private let demo = DemoSigningProvider()
     nonisolated(unsafe) var refusesRecord = false
-    /// Runs on the main actor when the client container signature starts.
+    nonisolated(unsafe) var onRecordSigning: (@MainActor () -> Void)?
     nonisolated(unsafe) var onClientSigning: (@MainActor () -> Void)?
 
     var kinds: [Kind] { lock.withLock { received } }
@@ -658,6 +738,7 @@ private final class OrderRecordingProvider: QualifiedSigningProviding, @unchecke
         if kind == .record, refusesRecord {
             throw SigningError.signingFailed("Karta bola vybratá počas podpisu záznamu.")
         }
+        if kind == .record, let onRecordSigning { await onRecordSigning() }
         if kind == .client, let onClientSigning { await onClientSigning() }
         var local = request
         local.includeTimestamp = false

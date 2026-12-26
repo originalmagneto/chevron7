@@ -1,1 +1,1 @@
-- **Po prerušení odosielania Chevron7 najprv overí stav v EZZK.** Ak sa aplikácia zatvorí skôr, ako uloží odpoveď, po opätovnom spustení záznam neodošle naslepo. Ak sa stav nedá uložiť do registra, odosielanie sa nezačne.
+- **Po prerušení odosielania Chevron7 najprv overí stav v EZZK.** Ak sa aplikácia zatvorí skôr, ako uloží odpoveď, po opätovnom spustení záznam neodošle naslepo. Ak sa stav nedá uložiť do registra, odosielanie sa nezačne. Pri chybe zápisu do registra zostane už uložený podpísaný výstup dostupný a aplikácia vás na chybu upozorní.
