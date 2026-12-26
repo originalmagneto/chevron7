@@ -329,7 +329,8 @@ public final class LocalEvidenceStore: @unchecked Sendable {
                 persistenceError = "Register konverzií sa medzitým zmenil. Znovu spustite Chevron7."
                 return nil
             }
-            return records.first { $0.id == id }
+            let rows = records
+            return rows.indices.first(where: { rows[$0].id == id }).map { rows[$0] }
         }
     }
 
