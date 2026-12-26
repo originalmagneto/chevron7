@@ -1056,6 +1056,9 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     /// Zjednodušené čitateľné hlásenia pre známe kódy engine-u.
     static func localizedEngineMessage(_ message: String) -> String {
         func code(_ name: String) -> Bool { message.contains("[\(name)]") || message.contains(name) }
+        if code("HELPER_INPUT_TIMEOUT") {
+            return "Miestny podpisový nástroj neprevzal požiadavku včas."
+        }
         if code("TOKEN_NOT_PRESENT") {
             return "V čítačke nie je karta: vložte ju a skúste znova."
         }

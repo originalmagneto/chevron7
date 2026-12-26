@@ -18,13 +18,14 @@ actor MachineSessionProcess {
     private struct ActiveProcess {
         let id: UUID
         let process: Process
-        let input: FileHandle
+        let input: HelperRequestPipe
         let outputReader: Task<Void, Never>
         let error: FileHandle
         var outputBuffer = Data()
     }
 
     private struct PendingRequest {
+        let token: UUID
         var events: [MachineV2Event]
         let continuation: CheckedContinuation<[MachineV2Event], Error>
     }
@@ -36,6 +37,8 @@ actor MachineSessionProcess {
     private var cancelledRequestIDs: Set<String> = []
     private var tokenOperationHeld = false
     private var tokenOperationWaiters: [CheckedContinuation<Void, Error>] = []
+
+    var pendingRequestCount: Int { pendingRequests.count + tokenOperationWaiters.count }
 
     func send(
         _ request: MachineV2Request,
@@ -49,6 +52,7 @@ actor MachineSessionProcess {
         configuration: ProcessConfiguration
     ) async throws -> [MachineV2Event] {
         defer { request.discardSecrets() }
+        guard !Task.isCancelled else { throw MachineSessionProcessFailure.cancelled }
         if request.envelope.operation.requiresToken {
             try await acquireTokenOperationPermit()
             do {
@@ -62,6 +66,7 @@ actor MachineSessionProcess {
     func stop() {
         guard let activeProcess else { return }
         self.activeProcess = nil
+        activeProcess.input.close()
         activeProcess.outputReader.cancel()
         activeProcess.error.readabilityHandler = nil
         activeProcess.process.terminate()
@@ -76,29 +81,38 @@ actor MachineSessionProcess {
               !request.envelope.requestID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw MachineSessionProcessFailure.malformedOutput
         }
+        // A task cancelled while waiting for the card permit must release it without sending.
+        guard !Task.isCancelled else { throw MachineSessionProcessFailure.cancelled }
         try startIfNeeded(configuration: configuration)
         guard let activeProcess else {
             throw MachineSessionProcessFailure.launchFailed
         }
-        guard pendingRequests[request.envelope.requestID] == nil else {
+        guard pendingRequests[request.envelope.requestID] == nil,
+              !cancelledRequestIDs.contains(request.envelope.requestID) else {
             throw MachineSessionProcessFailure.malformedOutput
         }
 
-        var encoded = MachineV2RequestEncoder.encode(request)
-        defer { encoded.resetBytes(in: encoded.startIndex..<encoded.endIndex) }
+        let requestID = request.envelope.requestID
+        // Late deadlines and cancellation handlers must not target a reused protocol ID.
+        let token = UUID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                pendingRequests[request.envelope.requestID] = PendingRequest(events: [], continuation: continuation)
+                pendingRequests[requestID] = PendingRequest(token: token, events: [], continuation: continuation)
                 do {
-                    try activeProcess.input.write(contentsOf: encoded)
-                    try activeProcess.input.write(contentsOf: Data([10]))
+                    try activeProcess.input.send(MachineV2RequestEncoder.encode(request), id: requestID,
+                                                 timeout: configuration.timeout) { [weak self] in
+                        Task { await self?.writeTimedOut(id: requestID, token: token) }
+                    }
+                } catch is CancellationError {
+                    pendingRequests.removeValue(forKey: requestID)
+                    continuation.resume(throwing: MachineSessionProcessFailure.cancelled)
                 } catch {
                     // The helper may have exited during this write. Never replay a request.
                     failProcess(processID: activeProcess.id, failure: .requestFailed(code: "HELPER_INPUT_CLOSED"))
                 }
             }
         } onCancel: {
-            Task { await self.cancelRequest(id: request.envelope.requestID) }
+            Task { await self.cancelRequest(id: requestID, token: token) }
         }
     }
 
@@ -111,14 +125,15 @@ actor MachineSessionProcess {
             processExited(id: current.id, status: status)
         }
         let process = Process()
+        let id = UUID()
         let input = Pipe()
-        // A pipe closed between the liveness check and the write must not signal the app.
-        guard fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
+        guard let writer = HelperRequestPipe(input.fileHandleForWriting, writable: { [weak self] in
+            Task { await self?.resumeWrite(processID: id) }
+        }) else {
             throw MachineSessionProcessFailure.launchFailed
         }
         let output = Pipe()
         let stderr = Pipe()
-        let id = UUID()
         process.executableURL = configuration.executableURL
         process.arguments = ["--cli", "--machine-readable", "--protocol-version", "2"]
         process.environment = configuration.environment
@@ -151,7 +166,7 @@ actor MachineSessionProcess {
         activeProcess = ActiveProcess(
             id: id,
             process: process,
-            input: input.fileHandleForWriting,
+            input: writer,
             outputReader: reader,
             error: stderr.fileHandleForReading
         )
@@ -237,6 +252,7 @@ actor MachineSessionProcess {
 
     private func processExited(id: UUID, status: Int32) {
         guard let activeProcess, activeProcess.id == id else { return }
+        activeProcess.input.close()
         activeProcess.outputReader.cancel()
         activeProcess.error.readabilityHandler = nil
         self.activeProcess = nil
@@ -246,15 +262,40 @@ actor MachineSessionProcess {
     private func failProcess(processID: UUID, failure: MachineSessionProcessFailure) {
         guard let activeProcess, activeProcess.id == processID else { return }
         self.activeProcess = nil
+        activeProcess.input.close()
         activeProcess.outputReader.cancel()
         activeProcess.error.readabilityHandler = nil
         activeProcess.process.terminate()
         finishPending(with: failure)
     }
 
-    private func cancelRequest(id: String) {
-        guard let pending = pendingRequests.removeValue(forKey: id) else { return }
-        cancelledRequestIDs.insert(id)
+    private func resumeWrite(processID: UUID) {
+        guard let activeProcess, activeProcess.id == processID else { return }
+        do {
+            try activeProcess.input.drain()
+        } catch {
+            failProcess(processID: processID, failure: .requestFailed(code: "HELPER_INPUT_CLOSED"))
+        }
+    }
+
+    private func writeTimedOut(id: String, token: UUID) {
+        guard let activeProcess, pendingRequests[id]?.token == token else { return }
+        let failure = MachineSessionProcessFailure.requestFailed(code: "HELPER_INPUT_TIMEOUT")
+        switch activeProcess.input.withdraw(id) {
+        case .sent: return // The last write won the race with its deadline.
+        case .unsent: pendingRequests.removeValue(forKey: id)?.continuation.resume(throwing: failure)
+        case .partial: failProcess(processID: activeProcess.id, failure: failure)
+        }
+    }
+
+    private func cancelRequest(id: String, token: UUID) {
+        guard let activeProcess, pendingRequests[id]?.token == token,
+              let pending = pendingRequests.removeValue(forKey: id) else { return }
+        switch activeProcess.input.withdraw(id) {
+        case .sent: cancelledRequestIDs.insert(id)
+        case .unsent: break
+        case .partial: failProcess(processID: activeProcess.id, failure: .cancelled)
+        }
         pending.continuation.resume(throwing: MachineSessionProcessFailure.cancelled)
     }
 

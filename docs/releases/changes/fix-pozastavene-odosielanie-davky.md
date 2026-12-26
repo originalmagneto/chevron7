@@ -1,0 +1,1 @@
+- **Aj veľkú dávku môžete zrušiť, keď miestny podpisový nástroj prestane reagovať.** Chevron7 pri odosielaní požiadavky dodrží časový limit a prerušený podpis sám nezopakuje.

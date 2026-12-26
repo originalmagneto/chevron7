@@ -32,6 +32,7 @@ actor CLIProcessRunner {
     private struct ActiveRun {
         let id: UUID
         let process: Process
+        let input: HelperRequestPipe
         let finishReaders: @Sendable () -> Void
         let continuation: AsyncThrowingStream<MachineEvent, Error>.Continuation
         var stdoutBuffer: JSONLineBuffer
@@ -63,6 +64,10 @@ actor CLIProcessRunner {
         request: SecureMachineRequest,
         configuration: ProcessConfiguration
     ) -> AsyncThrowingStream<MachineEvent, Error> {
+        guard !Task.isCancelled else {
+            request.discardSecrets()
+            return AsyncThrowingStream { $0.finish(throwing: CLIProcessFailure.cancelled) }
+        }
         let id = UUID()
         pendingRunIDs.insert(id)
         return AsyncThrowingStream { continuation in
@@ -123,8 +128,9 @@ actor CLIProcessRunner {
 
         let process = Process()
         let stdin = Pipe()
-        // The helper may exit while a large request is still being written.
-        guard fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
+        guard let input = HelperRequestPipe(stdin.fileHandleForWriting, writable: { [weak self] in
+            Task { await self?.resumeWrite(runID: id) }
+        }) else {
             request.discardSecrets()
             continuation.finish(throwing: CLIProcessFailure.launchFailed)
             return
@@ -154,16 +160,14 @@ actor CLIProcessRunner {
         activeRun = ActiveRun(
             id: id,
             process: process,
+            input: input,
             finishReaders: startReaders(for: id, stdout: stdout.fileHandleForReading, stderr: stderr.fileHandleForReading),
             continuation: continuation,
             stdoutBuffer: JSONLineBuffer(maxLineBytes: configuration.maxStdoutLineBytes),
             maxStderrBytes: configuration.maxStderrBytes
         )
 
-        defer {
-            try? stdin.fileHandleForWriting.close()
-            request.discardSecrets()
-        }
+        defer { request.discardSecrets() }
         do {
             try process.run()
         } catch {
@@ -171,15 +175,23 @@ actor CLIProcessRunner {
             return
         }
 
-        var encodedRequest = MachineRequestEncoder.encode(request)
-        defer { encodedRequest.resetBytes(in: encodedRequest.startIndex..<encodedRequest.endIndex) }
+        scheduleTimeout(for: id, duration: configuration.timeout)
         do {
-            try stdin.fileHandleForWriting.write(contentsOf: encodedRequest)
-            try stdin.fileHandleForWriting.write(contentsOf: Data([10]))
-            scheduleTimeout(for: id, duration: configuration.timeout)
+            try input.send(MachineRequestEncoder.encode(request), id: request.envelope.requestID)
+            if input.isEmpty { input.close() }
         } catch {
             // The helper may have read part of a signing request. Never replay it.
             stop(runID: id, failure: .inputClosed)
+        }
+    }
+
+    private func resumeWrite(runID: UUID) {
+        guard let run = activeRun, run.id == runID, run.requestedFailure == nil else { return }
+        do {
+            try run.input.drain()
+            if run.input.isEmpty { run.input.close() }
+        } catch {
+            stop(runID: runID, failure: .inputClosed)
         }
     }
 
@@ -300,6 +312,7 @@ actor CLIProcessRunner {
     private func stop(runID: UUID, failure: CLIProcessFailure) {
         guard var activeRun, activeRun.id == runID, activeRun.requestedFailure == nil else { return }
         activeRun.requestedFailure = failure
+        activeRun.input.close()
         self.activeRun = activeRun
         guard activeRun.process.isRunning else { return }
         activeRun.process.terminate()
@@ -343,6 +356,7 @@ actor CLIProcessRunner {
     private func finish(runID: UUID, throwing failure: CLIProcessFailure?) {
         guard let activeRun, activeRun.id == runID else { return }
         activeRun.timeoutTask?.cancel()
+        activeRun.input.close()
         activeRun.finishReaders()
         self.activeRun = nil
         if let failure {
