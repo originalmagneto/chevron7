@@ -61,6 +61,10 @@ public struct EZZKSubmissionCoordinator: Sendable {
     /// Sends a pending row and returns it in its new state. Never resends an unknown outcome.
     /// A row without an evidence number is never sent (only its description changes).
     public func submit(_ record: EvidenceRecord, container: Data?) async -> EvidenceRecord {
+        await submit(record, container: container, automaticAttempts: nil)
+    }
+
+    package func submit(_ record: EvidenceRecord, container: Data?, automaticAttempts: [Date]?) async -> EvidenceRecord {
         switch record.status {
         case .signed, .queuedForSubmission, .submissionFailed, .late:
             break
@@ -69,7 +73,7 @@ public struct EZZKSubmissionCoordinator: Sendable {
             // rows stay (a rejected row is only ever resent by hand, see `resend`).
             return record
         }
-        return await send(record, container: container)
+        return await send(record, container: container, automaticAttempts: automaticAttempts)
     }
 
     /// Whether the advocate may send a rejected row again (ruling R18): EZZK refused the
@@ -89,7 +93,8 @@ public struct EZZKSubmissionCoordinator: Sendable {
         return await send(record, container: container)
     }
 
-    private func send(_ record: EvidenceRecord, container: Data?) async -> EvidenceRecord {
+    private func send(_ record: EvidenceRecord, container: Data?,
+                      automaticAttempts: [Date]? = nil) async -> EvidenceRecord {
         var updated = record
         guard evidenceNumber(of: record) != nil else {
             guard record.ezzkResultDescription != Self.missingEvidenceNumberReason else { return record }
@@ -106,6 +111,8 @@ public struct EZZKSubmissionCoordinator: Sendable {
         }
         var envelope = record.envelope()
         envelope.signedRecordContainer = container
+        // Only a proven cancellation before dispatch returns the uncharged original row.
+        if let automaticAttempts { updated.automaticSubmissionAttempts = automaticAttempts }
         do {
             let receipt = try await submitter.submit(envelope)
             updated.status = .acceptedForProcessing

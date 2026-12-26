@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
-import Chevron7Kit
+@testable import Chevron7Kit
 import Chevron7TestSupport
 import Darwin
 import Foundation
@@ -77,6 +77,210 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         XCTAssertEqual(summary.accepted, 2)
         XCTAssertNil(pool.reusable(mode: .test, at: clock.now, excluding: []),
                      "a consumed number is never offered again")
+    }
+
+    func testInterruptedSubmissionIsLookedUpAfterRestartBeforeAnyRetry() async throws {
+        for initial in [EvidenceRecord.Status.queuedForSubmission, .rejected] {
+            let clock = TestClock("2026-09-24T10:00:00Z")
+            let submitter = SuspendingSubmitter(.init(messageID: "m-1", submittedAt: clock.now))
+            let lookup = ScriptedLookup([.success(.init(isProcessed: true, info: nil))])
+            let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: lookup, clock: clock)
+            var row = try addRow(initial, number: "1563-260924-1", to: store, clock: clock)
+            if initial == .queuedForSubmission {
+                row.lastLookupAt = clock.now
+                store.upsert(row)
+            }
+
+            let sending = Task {
+                initial == .rejected ? await checker.resend(id: row.id) : await checker.submit(id: row.id)
+            }
+            try await submitter.waitUntilSending()
+            // Another register write during the request must preserve the marker.
+            do {
+                try addRow(.processed, number: "1563-260924-2", to: store, clock: clock)
+            } catch {
+                submitter.release()
+                throw error
+            }
+            let (reopened, reloaded) = makeChecker(mode: .test, submitter: submitter, lookup: lookup,
+                                                   clock: clock, directory: storeRoot)
+            let saved = reloaded.record(id: row.id)
+            XCTAssertEqual(saved?.status, .outcomeUnknown)
+            XCTAssertNil(saved?.lastLookupAt)
+            XCTAssertNil(saved?.automaticSubmissionAttempts)
+
+            await reopened.runOnce()
+            XCTAssertEqual(submitter.calls, 1)
+            XCTAssertEqual(lookup.calls, 0)
+            clock.advance(by: 300)
+            await reopened.runOnce()
+            XCTAssertEqual(lookup.numbers, ["1563-260924-1"])
+            XCTAssertEqual(reloaded.record(id: row.id)?.status, .processed)
+            XCTAssertEqual(submitter.calls, 1)
+            submitter.release()
+            _ = await sending.value
+            XCTAssertEqual(LocalEvidenceStore(directory: storeRoot).record(id: row.id)?.status, .processed)
+        }
+    }
+
+    func testUnwritableRegisterPreventsSendingAndPreservesQueue() async throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let submitter = ScriptedSubmitter([.success(.init(messageID: "m-1", submittedAt: clock.now))])
+        let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: ScriptedLookup([]), clock: clock)
+        let row = try addRow(.queuedForSubmission, number: "1563-260924-1", to: store, clock: clock)
+        let file = storeRoot.appendingPathComponent("Evidence/register.json")
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+
+        let result = await checker.submit(id: row.id)
+        XCTAssertNotNil(result.refusal)
+        let batch = await checker.submitPending()
+        XCTAssertNotNil(batch.refusal)
+        await checker.runOnce()
+        XCTAssertEqual(submitter.calls, 0)
+        XCTAssertEqual(store.record(id: row.id)?.status, .queuedForSubmission)
+        XCTAssertFalse(checker.hasWorkInFlight)
+    }
+
+    func testManualBatchStopsAtModeChangeWithoutSubmittingProductionRows() async throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let submitter = SuspendingSubmitter(.init(messageID: "test", submittedAt: clock.now))
+        let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: ScriptedLookup([]),
+                                           clock: clock, sendsInProduction: true)
+        let production = try addRow(.queuedForSubmission, number: "1563-260924-2", mode: .production, to: store, clock: clock)
+        try addRow(.queuedForSubmission, number: "1563-260924-1", to: store, clock: clock)
+        let sending = Task { await checker.submitPending() }
+        try await submitter.waitUntilSending()
+        currentMode = .production
+        submitter.release()
+
+        let result = await sending.value
+        XCTAssertEqual(coordinatorModes, [.test])
+        XCTAssertEqual(submitter.calls, 1)
+        XCTAssertEqual(result.accepted, 1)
+        XCTAssertEqual(result.skipped, 1)
+        XCTAssertFalse(result.isSuccess)
+        XCTAssertEqual(store.record(id: production.id)?.status, .queuedForSubmission)
+    }
+
+    func testModeSwitchDuringUnknownLookupPreventsSameActionResubmission() async throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let lookup = SuspendingLookup(error: .serviceRejected(code: 105, message: "Chýba"))
+        let submitter = ScriptedSubmitter([])
+        let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: lookup, clock: clock)
+        let row = try addRow(.outcomeUnknown, number: "1563-260924-1", to: store, clock: clock)
+        clock.advance(by: 300)
+        let sending = Task { await checker.submit(id: row.id) }
+        try await lookup.waitUntilLooking()
+        currentMode = .production
+        lookup.release()
+        _ = await sending.value
+
+        XCTAssertEqual(submitter.calls, 0)
+        XCTAssertEqual(store.record(id: row.id)?.status, .queuedForSubmission)
+        XCTAssertEqual(lookup.numbers, ["1563-260924-1"])
+    }
+
+    func testAutomaticAttemptLimitSurvivesReopeningUntilBratislavaMidnight() async throws {
+        let clock = TestClock("2026-09-24T21:59:00Z")
+        let submitter = ScriptedSubmitter([])
+        let lookup = ScriptedLookup([])
+        let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: lookup, clock: clock)
+        let row = try addRow(.queuedForSubmission, number: "1563-260924-1", to: store, clock: clock)
+        for _ in 0..<3 { await checker.runOnce() }
+        XCTAssertEqual(submitter.calls, 3)
+        let (reopened, reloaded) = makeChecker(mode: .test, submitter: submitter, lookup: lookup,
+                                               clock: clock, directory: storeRoot)
+        XCTAssertEqual(reloaded.record(id: row.id)?.status, .queuedForSubmission)
+        XCTAssertEqual(reloaded.record(id: row.id)?.automaticSubmissionAttempts, Array(repeating: clock.now, count: 3))
+        let path = try XCTUnwrap(row.recordContainerPath)
+        let file = storeRoot.appendingPathComponent("Evidence").appendingPathComponent(path)
+        try FileManager.default.removeItem(at: file)
+        await reopened.runOnce()
+        _ = await reopened.submit(id: row.id, automatic: true)
+        XCTAssertEqual(reloaded.record(id: row.id)?.status, .queuedForSubmission)
+        XCTAssertEqual(submitter.calls, 3, "The periodic loop and the record-first watcher share a limit.")
+        try container.write(to: file)
+        _ = await reopened.submit(id: row.id)
+        await reopened.runOnce()
+        XCTAssertEqual(submitter.calls, 4, "A manual retry is allowed without resetting the automatic budget.")
+        clock.advance(by: 60)
+        await reopened.runOnce()
+        XCTAssertEqual(submitter.calls, 5)
+        XCTAssertEqual(reloaded.record(id: row.id)?.status, .late)
+        XCTAssertEqual(reloaded.record(id: row.id)?.automaticSubmissionAttempts, [clock.now])
+    }
+
+    func testRestartedRecordFirstWatcherChargesAnAutomaticAttempt() async throws {
+        let controller = EZZKAccountController(mode: .test, credentialStore: MemoryCredentialStore(),
+            transportFactory: { _ in ScriptedTransport([]) }, productionPolicy: .refused)
+        let settings = makeSettingsStore(ezzkAccountController: controller)
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let row = try addRow(.queuedForSubmission, number: "1563-260924-1", to: settings.evidenceStore, clock: clock)
+        try settings.recordFirstPendingStore.save(RecordFirstPendingStoreTests.samplePending(
+            id: row.id, signedAt: Date(), number: "1563-260924-1"))
+        let restarted = makeRestartedSettingsStore(from: settings)
+        let watcher = RecordFirstWatcher(settingsStore: restarted, isBusy: { _ in false }, notifier: nil)
+        await watcher.runOnce()
+        let saved = try XCTUnwrap(restarted.evidenceStore.record(id: row.id))
+        XCTAssertEqual(saved.automaticSubmissionAttempts?.count, 1)
+    }
+
+    func testInterruptedThirdAutomaticAttemptRemainsChargedAfterLookup105() async throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let lookup = ScriptedLookup([.failure(EZZKError.serviceRejected(code: 105, message: "Chýba"))])
+        let offline = ScriptedSubmitter([])
+        let (checker, store) = makeChecker(mode: .test, submitter: offline, lookup: lookup, clock: clock)
+        let row = try addRow(.queuedForSubmission, number: "1563-260924-1", to: store, clock: clock)
+        _ = await checker.submit(id: row.id, automatic: true)
+        await checker.runOnce()
+        XCTAssertEqual(offline.calls, 2)
+
+        let submitter = SuspendingSubmitter(.init(messageID: "late", submittedAt: clock.now))
+        let (third, _) = makeChecker(mode: .test, submitter: submitter, lookup: lookup,
+                                     clock: clock, directory: storeRoot)
+        let sending = Task { await third.runOnce() }
+        try await submitter.waitUntilSending()
+        // Snapshot only the synthetic register as it stood before a reply.
+        let interrupted = makeTemporaryDirectory("third-attempt")
+        do {
+            defer { submitter.release() }
+            try FileManager.default.copyItem(at: storeRoot.appendingPathComponent("Evidence"),
+                                             to: interrupted.appendingPathComponent("Evidence"))
+        }
+        await sending.value
+        let (reopened, reloaded) = makeChecker(mode: .test, submitter: submitter, lookup: lookup,
+                                               clock: clock, directory: interrupted)
+        XCTAssertEqual(reloaded.record(id: row.id)?.status, .outcomeUnknown)
+        XCTAssertEqual(reloaded.record(id: row.id)?.automaticSubmissionAttempts?.count, 3)
+        clock.advance(by: 300)
+        await reopened.runOnce()
+        XCTAssertEqual(lookup.numbers, ["1563-260924-1"])
+        XCTAssertEqual(reloaded.record(id: row.id)?.status, .queuedForSubmission)
+        let (afterLookup, afterRestart) = makeChecker(mode: .test, submitter: submitter, lookup: lookup,
+                                                      clock: clock, directory: interrupted)
+        await afterLookup.runOnce()
+        _ = await afterLookup.submit(id: row.id, automatic: true)
+        XCTAssertEqual(afterRestart.record(id: row.id)?.automaticSubmissionAttempts?.count, 3)
+        XCTAssertEqual(submitter.calls, 1, "The interrupted send already used the last automatic attempt.")
+    }
+
+    func testOnlyProvenPreDispatchCancellationRefundsAnAutomaticAttempt() async throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let submitter = ScriptedSubmitter([.failure(EZZKError.networkFailure("offline")),
+                                           .failure(EZZKSubmissionCancelledBeforeSend()),
+                                           .failure(CancellationError())])
+        let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: ScriptedLookup([]), clock: clock)
+        let row = try addRow(.queuedForSubmission, number: "1563-260924-1", to: store, clock: clock)
+        await checker.runOnce()
+        await checker.runOnce()
+        let cancelled = LocalEvidenceStore(directory: storeRoot).record(id: row.id)
+        XCTAssertEqual(cancelled?.status, .queuedForSubmission)
+        XCTAssertEqual(cancelled?.automaticSubmissionAttempts, [clock.now])
+        await checker.runOnce()
+        let uncertain = LocalEvidenceStore(directory: storeRoot).record(id: row.id)
+        XCTAssertEqual(uncertain?.status, .outcomeUnknown)
+        XCTAssertEqual(uncertain?.automaticSubmissionAttempts, [clock.now, clock.now])
     }
 
     func testSubmitRefusesARowOfAnotherModeAndARowAlreadyInFlight() async throws {
@@ -787,6 +991,7 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
             let reloaded = LocalEvidenceStore(directory: storeRoot)
             let saved = try XCTUnwrap(reloaded.record(id: first.id))
             XCTAssertEqual(saved.status, honorsCancellation ? .outcomeUnknown : .acceptedForProcessing)
+            XCTAssertEqual(saved.automaticSubmissionAttempts, [clock.now])
             XCTAssertEqual(saved.submissionMessageID, honorsCancellation ? nil : "m-first")
             XCTAssertEqual(reloaded.record(id: second.id)?.status, .queuedForSubmission)
 
@@ -1025,8 +1230,9 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
     private func makeChecker(mode: AppSettings.EZZKMode, submitter: any EZZKSubmissionTransport,
                              lookup: any EZZKRecordLookingUp,
                              clock: TestClock,
-                             sendsInProduction: Bool = false) -> (EZZKStatusChecker, LocalEvidenceStore) {
-        storeRoot = makeTemporaryDirectory("submission-flow")
+                             sendsInProduction: Bool = false,
+                             directory: URL? = nil) -> (EZZKStatusChecker, LocalEvidenceStore) {
+        storeRoot = directory ?? makeTemporaryDirectory("submission-flow")
         let store = LocalEvidenceStore(directory: storeRoot)
         pool = EvidenceNumberPool(directory: storeRoot)
         currentMode = mode

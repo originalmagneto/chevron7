@@ -1,0 +1,1 @@
+- **Denný limit automatických pokusov o odoslanie do EZZK platí aj po reštarte.** Chevron7 skúsi každý záznam automaticky odoslať najviac trikrát za deň. Ďalší pokus môžete spustiť ručne v Registri konverzií. Ak výsledok predchádzajúceho odoslania nie je známy, aplikácia ho najprv overí v EZZK.
