@@ -40,6 +40,31 @@ final class ElectronicOriginalTests: XCTestCase {
         XCTAssertEqual(byID["S-2"], ["zmluva-2"])
     }
 
+    func testUnorderedRevisionsHashOnlySignedPrefixesOfASlice() throws {
+        let data = (Data(repeating: 0xFF, count: 7) + pdf).dropFirst(7)
+        XCTAssertEqual(data.startIndex, 7)
+        let lengths = [128, 65, 64, 63, 65, 127, 129]
+        let signatures = lengths.enumerated().map { signature("S-\($0.offset)", revision: $0.element) }
+        let result = try original(signatures, data: data)
+        let unique = Set(lengths).sorted()
+        XCTAssertEqual(result.documents.map(\.sha256), unique.map { sha(data.prefix($0)) })
+        XCTAssertEqual(result.authorizations[1].documentNames, result.authorizations[4].documentNames)
+        XCTAssertEqual(try original([signature(revision: 63)], data: data).documents.first?.sha256, sha(data.prefix(63)))
+    }
+
+    func testInvalidRevisionLengthsAreRefusedBeforeHashing() {
+        for length in [-1, 0, pdf.count + 1] {
+            XCTAssertThrowsError(try original([signature("A", revision: 64), signature("B", revision: length)])) {
+                XCTAssertEqual($0 as? ElectronicOriginalError, .malformedEvidence)
+            }
+            var file = object("zmluva.pdf", pdf)
+            file.nestedSignatures = [pades("A", revision: 64), pades("B", revision: length)]
+            XCTAssertThrowsError(try container([file])) {
+                XCTAssertEqual($0 as? ElectronicOriginalError, .malformedEvidence)
+            }
+        }
+    }
+
     func testAsicUsesEntryNameAndItsBytes() throws {
         let container = try ASiCEPackager().package(files: [.init(path: "zmluva.pdf", data: pdf)])
         var facts = E2EEvidenceFixtures.PDF()
@@ -376,6 +401,18 @@ final class ElectronicOriginalTests: XCTestCase {
         XCTAssertThrowsError(try container([evidenceObject], zipped: [zipped])) {
             XCTAssertEqual($0 as? ElectronicOriginalError, .malformedEvidence)
         }
+    }
+
+    func testEachNestedPdfStartsANewDigestAndIncludesItsOwnTail() throws {
+        var a = object("a.pdf", pdfBytes(0x41))
+        var b = object("b.pdf", pdfBytes(0x42))
+        a.nestedSignatures = [pades("A-1", revision: 65), pades("A-2", revision: 63)]
+        b.nestedSignatures = [pades("B-1", revision: 64), pades("B-2", revision: 64)]
+        let result = try container([a, b])
+        XCTAssertEqual(result.documents.map(\.sha256), [
+            sha(a.bytes.prefix(63)), sha(a.bytes.prefix(65)), sha(a.bytes),
+            sha(b.bytes.prefix(64)), sha(b.bytes)
+        ])
     }
 
     func testSignedPdfWholeFileIsItsOwnDocumentWhenBytesDiffer() throws {

@@ -1,0 +1,1 @@
+- **Rýchlejšia príprava PDF s viacerými podpismi na zaručenú konverziu.** Chevron7 spracuje jednotlivé podpísané verzie PDF rýchlejšie aj vtedy, keď je súbor v kontajneri ASiC-E.
