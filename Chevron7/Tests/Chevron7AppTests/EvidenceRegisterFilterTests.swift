@@ -3,6 +3,7 @@
 
 import XCTest
 import Chevron7Kit
+import Chevron7TestSupport
 @testable import Chevron7App
 
 /// The Register's environment filter beside the status filter and the search.
@@ -43,6 +44,72 @@ final class EvidenceRegisterFilterTests: XCTestCase {
         XCTAssertFalse(EvidenceRegisterFilter.isActive(status: nil, environment: .all, text: "  "))
         XCTAssertTrue(EvidenceRegisterFilter.isActive(status: nil, environment: .test, text: ""))
         XCTAssertTrue(EvidenceRegisterFilter.isActive(status: .processed, environment: .all, text: ""))
+    }
+
+    func testEditingAndSwitchingFiltersPreservesFullSearchResults() {
+        let store = LocalEvidenceStore(directory: makeTemporaryDirectory("register-search"))
+        var numbered = production
+        numbered.evidenceNumber = "1234-260924-88"
+        var unnamed = old
+        unnamed.evidenceNumber = nil
+        unnamed.newDocumentName = "Výstup 123.pdf"
+        for record in [numbered, unnamed, test, demo] { store.upsert(record) }
+
+        var rows = EvidenceRegisterFilter.Rows()
+        rows.text = "1"
+        rows.reload(from: store)
+        for text in ["12", "123", "1234-", "1234-260924-8", "1234-260924-89", "123", "1",
+                     "o", "ostra", "ostra\u{301}", "OSTRÁ", "  ", "\n", "Výstup 123", ""] {
+            rows.text = text
+            let expected = EvidenceRegisterFilter.apply(store.records, status: nil, environment: .all, text: text)
+            XCTAssertEqual(rows.filtered.map(\.id), expected.map(\.id), text)
+        }
+
+        rows.text = "1563"
+        rows.status = .processed
+        XCTAssertEqual(rows.filtered.map(\.id), [demo.id])
+        rows.environment = .test
+        XCTAssertTrue(rows.filtered.isEmpty)
+        rows.status = .rejected
+        XCTAssertEqual(rows.filtered.map(\.id), [test.id])
+        rows.environment = .all
+        rows.status = nil
+        XCTAssertEqual(Set(rows.filtered.map(\.id)), [test.id, demo.id])
+    }
+
+    func testReloadTracksEditsDeletionAndStoresWithTheSameRevision() {
+        let first = LocalEvidenceStore(directory: makeTemporaryDirectory("register-one"))
+        let second = LocalEvidenceStore(directory: makeTemporaryDirectory("register-two"))
+        first.upsert(production)
+        second.upsert(test)
+        XCTAssertEqual(first.snapshot().revision, second.snapshot().revision)
+
+        var rows = EvidenceRegisterFilter.Rows()
+        rows.text = "1563"
+        rows.reload(from: first)
+        rows.reload(from: first)
+        XCTAssertEqual(rows.filtered.map(\.id), [production.id])
+        rows.reload(from: second)
+        XCTAssertEqual(rows.filtered.map(\.id), [test.id])
+
+        var edited = test
+        edited.originalName = "Zmenená"
+        edited.status = .processed
+        second.upsert(edited)
+        rows.reload(from: second)
+        XCTAssertEqual(rows.filtered.first?.originalName, edited.originalName)
+        XCTAssertEqual(rows.filtered.first?.status, .processed)
+        edited.evidenceNumber = nil
+        second.upsert(edited)
+        rows.reload(from: second)
+        XCTAssertTrue(rows.filtered.isEmpty)
+        XCTAssertEqual(rows.records.map(\.id), [test.id])
+        rows.text = "zmenená"
+        XCTAssertEqual(rows.filtered.map(\.id), [test.id])
+        second.delete(id: test.id)
+        rows.reload(from: second)
+        XCTAssertTrue(rows.filtered.isEmpty)
+        XCTAssertTrue(rows.records.isEmpty)
     }
 
     func testLabels() {

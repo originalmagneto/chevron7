@@ -1,0 +1,1 @@
+- **Vyhľadávanie v registri konverzií je svižnejšie.** Pri dopĺňaní evidenčného čísla a otváraní detailu už aplikácia opakovane neprehľadáva celý register.
