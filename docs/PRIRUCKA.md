@@ -133,7 +133,7 @@ Bez čítačky podpíšete dokument občianskym preukazom s NFC a iPhonom. Tlač
 
 **Chevron7 na iPhone.** Ak ju vaša verzia ponúka, dokument prejde priamo na váš spárovaný iPhone, bez QR kódu a servera. Pošlete tak PDF aj podpísaný súbor `.asice` alebo `.sce` do 32 MB. Na iPhone si otvorte každý súbor v ňom a potvrďte podpis občianskym preukazom. Nový podpis zahŕňa všetky súbory a vždy má časovú pečiatku Sectigo. Mac pred uložením skontroluje, že sa okrem neho nič nezmenilo, a výsledok uloží vedľa pôvodného súboru. Ak iPhone súbor podpísať nevie, napríklad preto, že je v ňom elektronický formulár, Chevron7 to povie hneď po otvorení. Doložku autorizácie pridáte iba podpisom kartou.
 
-**Autogram v mobile.** Mac dokument zašifruje kľúčom, ktorý pozná len on, nahrá ho na server autogram.slovensko.digital, zobrazí QR kód a čaká. Po naskenovaní kódu aplikáciou [Autogram v mobile](https://sluzby.slovensko.digital/autogram-v-mobile/) telefón dokument podpíše a Mac si podpísaný súbor stiahne, overí a uloží rovnako ako pri karte. Server dokument dešifruje len v pamäti pri podpise a zmaže ho do 24 hodín. Netreba registráciu.
+**Autogram v mobile.** Mac odošle dokument aj jeho šifrovací kľúč službe Autogram v mobile (autogram.slovensko.digital). V aplikácii [Autogram v mobile](https://sluzby.slovensko.digital/autogram-v-mobile/) naskenujete QR kód, z ktorého telefón načíta kľúč. Po podpise v telefóne si Mac podpísaný súbor stiahne, overí a uloží rovnako ako pri karte. Registráciu nepotrebujete.
 
 **eIDENTITA (štátna aplikácia).** Ide cez portál Autogram: dokument sa nahrá do vášho balíka na portáli, QR kód naskenujete aplikáciou eIDENTITA a podpísaný dokument sa stiahne späť. Dokument ostáva v histórii portálu. Treba to raz nastaviť v **Nastavenia ▸ iPhone a mobil ▸ Nastaviť eIdentitu…**: prihlásite sa na portál (predvolený je testovací portál, na ktorom Slovensko.Digital dnes sprístupňuje API), požiadate o zapnutie API prístupu pre vašu organizáciu, vložíte verejný kľúč z Chevron7 na portál a prepíšete ID organizácie do Chevron7. Súkromný kľúč ostáva iba v Keychaine.
 
@@ -302,6 +302,6 @@ Príklady vedia premenovať návrhy, ale nové rámce nenavrhnú. Keď skontrolu
 | Register konverzií | `~/Library/Application Support/Chevron7/Evidence/register.json`, bez obsahu dokumentov. Vedľa neho `records/` s podpísanými záznamami a `allocated-numbers.json` s pridelenými nepoužitými číslami. Register, ktorý sa nedá načítať, sa nikdy neprepíše; odloží sa jeho kópia. |
 | Príklady a detektor | `~/Library/Application Support/Chevron7/VisionBank`: náhľady strán, výrezy a odtlačky posúdených prvkov, v `models/` vaše detektory. Len lokálne, vymazateľné v Nastaveniach. |
 | Heslá a kľúče | Keychain: heslo do EZZK (zvlášť pre testovaciu a ostrú evidenciu), kľúč eIdentity a API kľúče externých modelov. Token EZZK len v pamäti. |
-| Podpis mobilom | Cez Autogram v mobile dočasne na autogram.slovensko.digital, zašifrovaný kľúčom z tohto Macu, zmazaný po podpise alebo do 24 hodín. Cez eIDENTITU v histórii vášho balíka na portáli Autogram. |
+| Podpis mobilom | Pri podpise cez Autogram v mobile dostane služba dokument aj kľúč a telefón načíta kľúč z QR kódu. Pri eIDENTITE ostáva dokument v histórii vášho balíka na portáli Autogram. |
 
 Zaručená konverzia vytvára PDF/A-2b. Kontrola PDF/A v aplikácii nenahrádza veraPDF ani Acrobat Preflight.

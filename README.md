@@ -48,7 +48,7 @@ Podrobný popis všetkých funkcií je v [príručke](docs/PRIRUCKA.md).
   <img src="docs/diagrams/ai-learning.svg" alt="Učenie detekcie: potvrdiť uloží pozitívny príklad, odmietnuť negatívny, zmazať vlastný rámec nič neuloží; ďalší dokument sa porovná s vašimi príkladmi" width="100%">
 </p>
 
-**Podpis mobilom** nepotrebuje čítačku. Mac dokument zašifruje kľúčom, ktorý pozná len on, iPhone ho podpíše občianskym preukazom cez NFC a podpísaný súbor sa vráti na Mac.
+**Podpis mobilom** funguje aj bez čítačky. Mac odošle dokument aj šifrovací kľúč službe Autogram v mobile. iPhone načíta kľúč z QR kódu. Po podpise občianskym preukazom cez NFC sa podpísaný súbor vráti na Mac.
 
 <p align="center">
   <img src="docs/diagrams/mobile-signing.svg" alt="Podpis mobilom: Chevron7 nahrá zašifrovaný dokument na server Autogramu v mobile, iPhone ho po naskenovaní QR kódu podpíše a Mac si podpísaný dokument stiahne" width="100%">
@@ -108,7 +108,7 @@ Chevron7 podpisuje priamo na vašom Macu. Von ide len to, čo si sami zvolíte:
 
 | Kedy | Čo odchádza |
 |---|---|
-| Podpis mobilom | Dokument prejde zašifrovaný cez server Autogramu v mobile a do 24 hodín sa zmaže. Pri eIDENTITE ostáva v histórii vášho balíka na portáli Autogram. |
+| Podpis mobilom | Dokument aj šifrovací kľúč dostane služba Autogram v mobile. Pri eIDENTITE ostáva dokument v histórii vášho balíka na portáli Autogram. |
 | Časová pečiatka | Len odtlačok dokumentu, nikdy dokument. |
 | Overenie podpisov | Aplikácia si stiahne európske zoznamy dôveryhodných služieb. |
 | Zaručená konverzia | Do EZZK sa odošle podpísaný záznam o konverzii. Bezpečnostné prvky hľadá umelá inteligencia na Macu; cloudovú AI aplikácia použije, len ak ju sami zapnete. |

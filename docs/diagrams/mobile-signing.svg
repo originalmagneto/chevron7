@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1160" height="704" viewBox="0 0 1160 704" role="img" aria-labelledby="mobile-signing-title mobile-signing-desc">
   <title id="mobile-signing-title">Podpis mobilom cez Autogram v mobile</title>
-  <desc id="mobile-signing-desc">Sekvencia podpisu bez čítačky: Chevron7 nahrá zašifrovaný dokument na AVM server, ukáže QR kód, iPhone s aplikáciou Autogram v mobile podpíše dokument občianskym preukazom cez NFC a Mac si podpísaný súbor stiahne pollingom.</desc>
+  <desc id="mobile-signing-desc">Mac odošle dokument aj šifrovací kľúč službe Autogram v mobile. iPhone načíta kľúč z QR kódu. Po podpise občianskym preukazom cez NFC si Mac stiahne podpísaný súbor.</desc>
   <defs>
     <marker id="ms-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
@@ -21,7 +21,7 @@
 
   <!-- ======================= HEADER ======================= -->
   <text x="32" y="28" fill="#2d3142" font-size="20" font-family="'Instrument Serif', Georgia, 'Times New Roman', serif">Podpis mobilom - občiansky preukaz s NFC cez iPhone</text>
-  <text x="32" y="44" fill="#7a8399" font-size="8" font-family="'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="1.1">AVM RELAY · KĽÚČ POZNÁ LEN MAC · SERVER DOKUMENT ZMAŽE DO 24 H</text>
+  <text x="32" y="44" fill="#7a8399" font-size="8" font-family="'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="1.1">KĽÚČ DOSTANE SLUŽBA AUTOGRAM V MOBILE AJ TELEFÓN</text>
 
   <!-- ======================= LIFELINES ======================= -->
   <line x1="160" y1="112" x2="160" y2="636" stroke="rgba(45,49,66,0.20)" stroke-width="1" stroke-dasharray="3,3"/>
@@ -71,7 +71,7 @@
 
   <!-- ======================= MESSAGE LABELS (masks 6-10px above strokes) ======================= -->
   <rect x="216" y="124" width="168" height="12" rx="2" fill="#f5f5f5"/>
-  <text x="300" y="133" fill="#7a8399" font-size="8" font-family="'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">POST /DOCUMENTS · AES KĽÚČ</text>
+  <text x="300" y="133" fill="#7a8399" font-size="8" font-family="'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">DOKUMENT + KĽÚČ</text>
 
   <rect x="232" y="156" width="136" height="12" rx="2" fill="#f5f5f5"/>
   <text x="300" y="165" fill="#7a8399" font-size="8" font-family="'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.5">GUID · LAST-MODIFIED</text>
