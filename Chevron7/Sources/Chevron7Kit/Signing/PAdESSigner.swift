@@ -86,11 +86,7 @@ public struct PAdESSigner: Sendable {
             .flatMap(Self.mediaBox(of:)) ?? CGRect(x: 0, y: 0, width: 595, height: 842)
         let stampRect: CGRect
         if let stamp {
-            let r = stamp.normalizedRect
-            stampRect = CGRect(x: mediaBox.minX + r.x * mediaBox.width,
-                               y: mediaBox.minY + (1 - r.y - r.height) * mediaBox.height,
-                               width: max(r.width * mediaBox.width, 90),
-                               height: max(r.height * mediaBox.height, 30))
+            stampRect = PAdESPageAnnotations.widgetRect(stamp.normalizedRect, in: mediaBox)
         } else {
             stampRect = CGRect(x: 36, y: 36, width: 180, height: 48)
         }
@@ -254,6 +250,10 @@ public struct PAdESSigner: Sendable {
             let text = String(format: "%010d", value)
             out.replaceSubrange(slot..<(slot + 10), with: Data(text.utf8))
             slot += 11
+        }
+
+        if let stamp {
+            try PAdESPageAnnotations.checkPlacement(of: stamp, byteRange: values, in: out)
         }
 
         let covered = out.subdata(in: 0..<(contentsStart - 1)) +
