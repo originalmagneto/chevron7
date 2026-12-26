@@ -1006,6 +1006,114 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(store.queue.map(\.status), [.signed, .ready])
     }
 
+    func testUnconfirmedSignatureNeedsReviewBeforeAnotherAttempt() async {
+        let provider = RecordingSigningProvider(unconfirmedOnceNames: ["unknown.pdf"])
+        let store = makeStore(provider: provider)
+        await store.addDocuments(at: [makePDF(named: "unknown.pdf")])
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        store.includeQualifiedTimestamp = false
+        await store.sign()
+        XCTAssertFalse(store.canSign)
+        await store.sign()
+        let attempts = await provider.requestNames()
+        XCTAssertEqual(attempts, ["unknown.pdf"])
+        guard let id = store.unconfirmedDocumentID else { return XCTFail("No pending review") }
+        store.confirmSignatureReview(for: UUID())
+        XCTAssertFalse(store.canSign)
+        store.confirmSignatureReview(for: id)
+        XCTAssertTrue(store.canSign)
+        let reviewed = await provider.signCount()
+        XCTAssertEqual(reviewed, 1)
+        await store.sign()
+        XCTAssertEqual(store.step, .done)
+        let signed = await provider.signCount()
+        XCTAssertEqual(signed, 2)
+    }
+
+    func testUnconfirmedSingleSignatureIsExcludedFromSignAll() async {
+        let provider = RecordingSigningProvider(unconfirmedOnceNames: ["unknown.pdf"])
+        let store = makeStore(provider: provider)
+        await store.addDocuments(at: [makePDF(named: "unknown.pdf")])
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        store.includeQualifiedTimestamp = false
+        await store.sign()
+        XCTAssertEqual(store.lastError, SigningError.signatureOutcomeUnknown.localizedDescription)
+        await store.addDocuments(at: [makePDF(named: "b.pdf"), makePDF(named: "c.pdf")], selectLast: false)
+        XCTAssertEqual(store.unsignedQueueItems.map(\.displayName), ["b.pdf", "c.pdf"])
+        await store.prepareBatch(ids: store.unsignedQueueItems.map(\.id))
+        await store.startBatch()
+        let attempts = await provider.requestNames()
+        XCTAssertEqual(attempts, ["unknown.pdf", "b.pdf", "c.pdf"])
+    }
+
+    func testBatchRetryExcludesUnconfirmedSignatures() async {
+        let provider = RecordingSigningProvider(
+            failingNames: ["refused.pdf"], unconfirmedOnceNames: ["unknown.pdf"])
+        let store = makeStore(provider: provider)
+        let names = ["unknown.pdf", "refused.pdf", "ok.pdf"]
+        await store.addDocuments(at: names.map { makePDF(named: $0) }, selectLast: false)
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        store.includeQualifiedTimestamp = false
+        store.outputFormat = .embeddedPAdES
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        let task = Task { await store.startBatch() }
+        for name in names.prefix(2) {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while store.batchErrorDecisionRequest == nil && ContinuousClock.now < deadline {
+                await Task.yield()
+            }
+            guard let decision = store.batchErrorDecisionRequest else {
+                store.cancelBatch()
+                await task.value
+                return XCTFail("No batch failure decision")
+            }
+            XCTAssertEqual(decision.displayName, name)
+            store.decideBatchFailure(.continueBatch)
+        }
+        await task.value
+        XCTAssertEqual(store.unsignedQueueItems.map(\.displayName), ["refused.pdf"])
+        await provider.setFailingNames([])
+        await store.retryFailedBatchItems()
+        let attempts = await provider.requestNames()
+        XCTAssertEqual(attempts, names + ["refused.pdf"])
+        XCTAssertEqual(store.batchItems.map(\.state), [.failed, .signed, .signed])
+        XCTAssertEqual(store.batchItems.map(\.signatureUnconfirmed), [true, false, false])
+        XCTAssertFalse(store.batchItems.contains(where: \.canRetry))
+        XCTAssertEqual(store.batchItems.first?.errorMessage, SigningError.signatureOutcomeUnknown.localizedDescription)
+        XCTAssertNil(store.batchItems.first?.outputURL)
+    }
+
+    func testCombinedRetryExcludesEveryDocumentInAnUnconfirmedContainer() async {
+        let provider = RecordingSigningProvider(unconfirmedOnceNames: ["a.pdf"])
+        let store = makeStore(provider: provider)
+        await store.addDocuments(at: [makePDF(named: "a.pdf"), makePDF(named: "b.pdf")], selectLast: false)
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        store.includeQualifiedTimestamp = false
+        store.outputFormat = .attachedASIC
+        store.batchASiCPackaging = .combined
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        await store.startBatch()
+        XCTAssertTrue(store.unsignedQueueItems.isEmpty)
+        await store.retryFailedBatchItems()
+        let requests = await provider.recordedRequests()
+        XCTAssertEqual(requests.map { $0.extraFiles.map(\.path) }, [["a.pdf", "b.pdf"]])
+        XCTAssertEqual(store.queue.map(\.status), [.unconfirmed, .unconfirmed])
+        XCTAssertTrue(store.batchItems.allSatisfy(\.signatureUnconfirmed))
+        XCTAssertFalse(store.batchItems.contains(where: \.canRetry))
+        XCTAssertTrue(store.batchItems.allSatisfy {
+            $0.errorMessage == SigningError.signatureOutcomeUnknown.localizedDescription && $0.outputURL == nil
+        })
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        XCTAssertFalse(store.batchCanStart)
+        await store.startBatch()
+        let count = await provider.signCount()
+        XCTAssertEqual(count, 1)
+    }
+
     func testRetryProcessesFailedItemsOnly() async {
         let provider = RecordingSigningProvider(failingNames: ["first.pdf"])
         let store = makeStore(provider: provider)
@@ -2458,6 +2566,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
     private var inputInspectionByName: [String: InputSignatureInspectionResult]
     private var requests: [SigningRequest] = []
     private var failingNames: Set<String>
+    private let unconfirmedOnceNames: Set<String>
     private let failOnceNames: Set<String>
     private let delayedNames: Set<String>
     private let availableDelayNanoseconds: UInt64
@@ -2475,6 +2584,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
 
     init(
         failingNames: Set<String> = [],
+        unconfirmedOnceNames: Set<String> = [],
         failOnceNames: Set<String> = [],
         delayedNames: Set<String> = [],
         identityRequiresPIN: Bool = false,
@@ -2502,6 +2612,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
         self.resolvedIdentities = resolvedIdentities ?? [identity]
         self.inputInspectionByName = inputInspectionByName
         self.failingNames = failingNames
+        self.unconfirmedOnceNames = unconfirmedOnceNames
         self.failOnceNames = failOnceNames
         self.delayedNames = delayedNames
         self.identityAvailable = identityAvailable
@@ -2546,6 +2657,9 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
         attempts[name, default: 0] += 1
         if delayedNames.contains(name) {
             try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        if unconfirmedOnceNames.contains(name), attempts[name] == 1 {
+            throw SigningError.signatureOutcomeUnknown
         }
         if failOnceNames.contains(name), attempts[name] == 1 {
             throw SigningError.signingFailed("SIGNING_FAILED")
