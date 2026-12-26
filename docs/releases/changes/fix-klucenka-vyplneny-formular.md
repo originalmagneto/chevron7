@@ -1,0 +1,1 @@
+- **Pri podpise cez Kľúčenku vás Chevron7 upozorní na vyplnený formulár v PDF.** Ak nájde vyplnené textové pole alebo vybranú možnosť, podpisovanie zastaví, aby údaje nezmizli zo zoznamu polí. Na podpis použite úplnú verziu Chevron7 s podpisovým modulom.
