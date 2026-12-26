@@ -537,6 +537,30 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         }
     }
 
+    func testChangedAccountSessionStopsManualAndAutomaticPassesEvenInTheSameMode() async throws {
+        for manual in [true, false] {
+            let clock = TestClock("2026-09-24T10:00:00Z")
+            let submitter = SuspendingSubmitter(.init(messageID: "first", submittedAt: clock.now))
+            let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: ScriptedLookup([]), clock: clock)
+            let second = try addRow(.queuedForSubmission, number: "1563-260924-2", to: store, clock: clock)
+            let first = try addRow(.queuedForSubmission, number: "1563-260924-1", to: store, clock: clock)
+            let pass = Task {
+                if manual { _ = await checker.submitPending() } else { await checker.runOnce() }
+            }
+            try await submitter.waitUntilSending()
+            generation += 1
+            submitter.release()
+            await pass.value
+
+            XCTAssertEqual(submitter.calls, 1)
+            XCTAssertEqual(store.record(id: first.id)?.submissionMessageID, "first")
+            XCTAssertEqual(store.record(id: second.id)?.status, .queuedForSubmission)
+            await checker.runOnce()
+            XCTAssertEqual(submitter.calls, 2)
+            XCTAssertEqual(store.record(id: second.id)?.status, .acceptedForProcessing)
+        }
+    }
+
     func testAlreadyCancelledPassLeavesTheQueueUntouched() async throws {
         let clock = TestClock("2026-09-24T10:00:00Z")
         let submitter = ScriptedSubmitter([])
@@ -810,6 +834,7 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
     private var pool: EvidenceNumberPool!
     /// The controller's mode as the checker sees it; tests switch it mid-pass.
     private var currentMode: AppSettings.EZZKMode = .test
+    private var generation: UInt64 = 0
     /// The mode of every coordinator the checker built, in order.
     private var coordinatorModes: [AppSettings.EZZKMode] = []
 
@@ -826,7 +851,7 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         let checker = EZZKStatusChecker(
             evidenceStore: store,
             numberPool: pool,
-            currentMode: { [unowned self] in self.currentMode },
+            currentSession: { [unowned self] in .init(mode: currentMode, generation: generation) },
             makeCoordinator: { [unowned self] rowMode in
                 self.coordinatorModes.append(rowMode)
                 return EZZKSubmissionCoordinator(submitter: submitter, lookup: lookup, now: now)

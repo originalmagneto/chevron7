@@ -1,1 +1,1 @@
-- **Po zmene režimu EZZK sa ďalší záznam neodošle v rámci tej istej dávky.** Platí to pri ručnom hromadnom odosielaní z registra aj pri kontrole rozpracovaných konverzií na pozadí. Po zrušení sa nezačne ďalšie odoslanie ani po dokončení prihlásenia. Potvrdenie o prijatí už odoslaného záznamu zostane v registri.
+- **Po odhlásení z EZZK sa rozbehnutá dávka zastaví.** Pri ručnom aj automatickom odosielaní Chevron7 nezačne ďalšie odoslanie ani po zmene účtu, prepnutí režimu alebo zrušení akcie. Potvrdenie o prijatí už odoslaného záznamu zostane v registri.

@@ -29,7 +29,7 @@ final class RecordFirstWatcher {
 
     @ObservationIgnored private let pendingStore: RecordFirstPendingStore
     @ObservationIgnored private let evidenceStore: LocalEvidenceStore
-    @ObservationIgnored private let currentMode: () -> AppSettings.EZZKMode
+    @ObservationIgnored private let currentSession: () -> EZZKAccountController.SubmissionSession
     @ObservationIgnored private let submit: (UUID) async -> EZZKStatusChecker.RowResult
     @ObservationIgnored private let verify: (UUID) async -> EZZKStatusChecker.RowResult
     @ObservationIgnored private let isBusy: (UUID) -> Bool
@@ -42,7 +42,7 @@ final class RecordFirstWatcher {
 
     init(pendingStore: RecordFirstPendingStore,
          evidenceStore: LocalEvidenceStore,
-         currentMode: @escaping () -> AppSettings.EZZKMode,
+         currentSession: @escaping () -> EZZKAccountController.SubmissionSession,
          submit: @escaping (UUID) async -> EZZKStatusChecker.RowResult,
          verify: @escaping (UUID) async -> EZZKStatusChecker.RowResult,
          isBusy: @escaping (UUID) -> Bool = { _ in false },
@@ -50,7 +50,7 @@ final class RecordFirstWatcher {
          now: @escaping () -> Date = { Date() }) {
         self.pendingStore = pendingStore
         self.evidenceStore = evidenceStore
-        self.currentMode = currentMode
+        self.currentSession = currentSession
         self.submit = submit
         self.verify = verify
         self.isBusy = isBusy
@@ -64,7 +64,7 @@ final class RecordFirstWatcher {
         let checker = settingsStore.statusChecker
         self.init(pendingStore: settingsStore.recordFirstPendingStore,
                   evidenceStore: settingsStore.evidenceStore,
-                  currentMode: { [controller = settingsStore.ezzkAccountController] in controller.mode },
+                  currentSession: { [controller = settingsStore.ezzkAccountController] in controller.submissionSession },
                   submit: { await checker.submit(id: $0) },
                   verify: { await checker.verify(id: $0) },
                   isBusy: isBusy,
@@ -103,10 +103,10 @@ final class RecordFirstWatcher {
         guard !isRunningPass, evidenceStore.loadError == nil else { return }
         isRunningPass = true
         defer { isRunningPass = false }
-        let mode = currentMode()
+        let session = currentSession()
         for snapshot in pendingStore.all {
-            // A lookup or send may have suspended while the user switched environments.
-            guard !Task.isCancelled, currentMode() == mode else { return }
+            // A lookup or send may have suspended while the user changed accounts or modes.
+            guard !Task.isCancelled, currentSession() == session else { return }
             let id = snapshot.recordID
             // ZaKo is finishing it (or sending it right after the record signature).
             guard !isBusy(id), let pending = pendingStore.pending(id: id) else { continue }
@@ -115,7 +115,7 @@ final class RecordFirstWatcher {
             switch row.status {
             case .signed, .queuedForSubmission:
                 // An inactive row still needs its first attempt when its mode becomes active.
-                guard row.ezzkMode == mode, !submitted.contains(id) else { continue }
+                guard row.ezzkMode == session.mode, !submitted.contains(id) else { continue }
                 lastCheck[id] = now()
                 submitted.insert(id)
                 _ = await submit(id)

@@ -27,6 +27,7 @@ final class RecordFirstWatcherTests: XCTestCase {
     private var notifier: RecordingNotifier!
     private var clock = Date(timeIntervalSince1970: 1_800_000_000)
     private var mode: AppSettings.EZZKMode = .test
+    private var generation: UInt64 = 0
     private var submits: [UUID] = []
     private var verifies: [UUID] = []
     /// What a lookup or send does to the row.
@@ -44,7 +45,7 @@ final class RecordFirstWatcherTests: XCTestCase {
     private func makeWatcher() -> RecordFirstWatcher {
         RecordFirstWatcher(
             pendingStore: pendingStore, evidenceStore: evidenceStore,
-            currentMode: { [unowned self] in mode },
+            currentSession: { [unowned self] in .init(mode: mode, generation: generation) },
             submit: { [unowned self] id in
                 submits.append(id)
                 onCall(id)
@@ -152,6 +153,21 @@ final class RecordFirstWatcherTests: XCTestCase {
         XCTAssertEqual(notifier.processed, [first])
         XCTAssertTrue(submits.isEmpty)
         await watcher.runOnce()
+        await watcher.runOnce()
+        XCTAssertEqual(submits, [second])
+    }
+
+    func testSessionChangeDuringLookupLeavesNextSubmissionForANewPass() async throws {
+        let first = try seed(status: .acceptedForProcessing)
+        clock.addTimeInterval(1)
+        let second = try seed(status: .signed)
+        let watcher = makeWatcher()
+        onCall = { [unowned self] id in
+            if id == first { generation += 1 }
+        }
+
+        await watcher.runOnce()
+        XCTAssertTrue(submits.isEmpty)
         await watcher.runOnce()
         XCTAssertEqual(submits, [second])
     }

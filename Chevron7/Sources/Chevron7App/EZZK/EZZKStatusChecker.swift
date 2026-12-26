@@ -112,7 +112,7 @@ final class EZZKStatusChecker {
 
     @ObservationIgnored private let evidenceStore: LocalEvidenceStore
     @ObservationIgnored private let numberPool: EvidenceNumberPool
-    @ObservationIgnored private let currentMode: () -> AppSettings.EZZKMode
+    @ObservationIgnored private let currentSession: () -> EZZKAccountController.SubmissionSession
     /// Builds the coordinator for one EZZK mode: its submitter and lookup target that
     /// mode's environment, whatever the controller's mode is by the time they run.
     @ObservationIgnored private let makeCoordinator: (AppSettings.EZZKMode) -> EZZKSubmissionCoordinator
@@ -126,14 +126,14 @@ final class EZZKStatusChecker {
 
     init(evidenceStore: LocalEvidenceStore,
          numberPool: EvidenceNumberPool,
-         currentMode: @escaping () -> AppSettings.EZZKMode,
+         currentSession: @escaping () -> EZZKAccountController.SubmissionSession,
          makeCoordinator: @escaping (AppSettings.EZZKMode) -> EZZKSubmissionCoordinator,
          now: @escaping @Sendable () -> Date = { Date() },
          sendsInProduction: Bool = false) {
         self.sendsInProduction = sendsInProduction
         self.evidenceStore = evidenceStore
         self.numberPool = numberPool
-        self.currentMode = currentMode
+        self.currentSession = currentSession
         self.makeCoordinator = makeCoordinator
         self.now = now
     }
@@ -149,7 +149,7 @@ final class EZZKStatusChecker {
         self.init(
             evidenceStore: evidenceStore,
             numberPool: numberPool,
-            currentMode: { controller.mode },
+            currentSession: { controller.submissionSession },
             makeCoordinator: { mode in
                 let lookup: EZZKRecordLookupFunction
                 if mode == .demo {
@@ -214,10 +214,10 @@ final class EZZKStatusChecker {
     /// without a mode, of a mode the production policy refuses, or already being handled
     /// are left alone. A row resolved in this pass is sent in the next one at the
     /// earliest, and only in its own mode. Sending targets the pass's mode and stops when
-    /// the controller's mode changes.
+    /// the mode or account changes, even if the user switches back.
     func runOnce() async {
         guard evidenceStore.loadError == nil else { return }
-        let mode = currentMode()
+        let session = currentSession()
         var coordinators: [AppSettings.EZZKMode: EZZKSubmissionCoordinator] = [:]
         func coordinator(for rowMode: AppSettings.EZZKMode) -> EZZKSubmissionCoordinator {
             if let existing = coordinators[rowMode] { return existing }
@@ -235,10 +235,9 @@ final class EZZKStatusChecker {
                   !inFlight.contains(snapshot.id) else { continue }
             switch snapshot.status {
             case .signed, .queuedForSubmission, .submissionFailed, .late:
-                // The advocate may switch the EZZK mode while a lookup or a send of this
-                // pass waits; a send then belongs to the old mode and is skipped.
-                guard rowMode == mode, currentMode() == mode else { continue }
-                let sender = coordinator(for: mode)
+                // A suspended pass must never start another send under a new login or mode.
+                guard rowMode == session.mode, currentSession() == session else { continue }
+                let sender = coordinator(for: session.mode)
                 guard takeAutomaticAttempt(for: snapshot.id) else {
                     // Still marked late when its day has passed, even without a send.
                     await perform(snapshot.id) { record in sender.markLateIfNeeded(record) }
@@ -270,7 +269,7 @@ final class EZZKStatusChecker {
     /// sent when EZZK does not know the number.
     func submit(id: UUID) async -> RowResult {
         if let refusal = refusal(for: id) { return .refused(refusal) }
-        let coordinator = makeCoordinator(currentMode())
+        let coordinator = makeCoordinator(currentSession().mode)
         let result = await perform(id) { record in
             await self.send(record, with: coordinator)
         }
@@ -282,7 +281,7 @@ final class EZZKStatusChecker {
     /// sent; any other row comes back unchanged. The periodic check never calls this.
     func resend(id: UUID) async -> RowResult {
         if let refusal = refusal(for: id) { return .refused(refusal) }
-        let coordinator = makeCoordinator(currentMode())
+        let coordinator = makeCoordinator(currentSession().mode)
         let result = await perform(id) { record in
             await coordinator.resend(record, container: self.evidenceStore.recordContainerData(for: record))
         }
@@ -315,11 +314,11 @@ final class EZZKStatusChecker {
             summary.refusal = loadError
             return summary
         }
-        let mode = currentMode()
+        let session = currentSession()
         let pending = evidenceStore.records.filter(\.status.isSubmissionPendingState)
         for (index, row) in pending.enumerated() {
-            // One click must never start sending another environment's records after a switch.
-            guard !Task.isCancelled, currentMode() == mode else {
+            // A single click authorizes this account session only.
+            guard !Task.isCancelled, currentSession() == session else {
                 summary.skipped += pending.count - index
                 break
             }
@@ -345,7 +344,7 @@ final class EZZKStatusChecker {
 
     /// When the row's next automatic lookup is due, or nil when none is planned.
     func nextStatusCheck(for record: EvidenceRecord) -> Date? {
-        makeCoordinator(record.ezzkMode ?? currentMode()).nextStatusCheck(for: record)
+        makeCoordinator(record.ezzkMode ?? currentSession().mode).nextStatusCheck(for: record)
     }
 
     func isBusy(_ id: UUID) -> Bool {
@@ -397,7 +396,7 @@ final class EZZKStatusChecker {
         if let loadError = evidenceStore.loadError { return loadError }
         guard let record = evidenceStore.record(id: id) else { return Self.missingRowMessage }
         guard let mode = record.ezzkMode else { return Self.preB2RowMessage }
-        if !allowingOtherMode, mode != currentMode() { return Self.recordFromOtherModeMessage }
+        if !allowingOtherMode, mode != currentSession().mode { return Self.recordFromOtherModeMessage }
         if let reason = refusalReason(forMode: mode) { return reason }
         if inFlight.contains(id) { return Self.rowBusyMessage }
         return nil
@@ -431,12 +430,13 @@ final class EZZKStatusChecker {
     /// Marks a row late when its day has passed, looks an unknown outcome up first, then
     /// sends the row with its stored record container.
     private func send(_ record: EvidenceRecord, with coordinator: EZZKSubmissionCoordinator) async -> EvidenceRecord {
+        let session = currentSession()
         var updated = coordinator.markLateIfNeeded(record)
         if updated.status == .outcomeUnknown {
             updated = await coordinator.resolveUnknown(updated)
         }
         // Preserve the lookup, including a 105 that requeues the row, even if the send must stop.
-        guard !Task.isCancelled, updated.ezzkMode == currentMode() else { return updated }
+        guard !Task.isCancelled, updated.ezzkMode == session.mode, currentSession() == session else { return updated }
         return await coordinator.submit(updated, container: evidenceStore.recordContainerData(for: updated))
     }
 

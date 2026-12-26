@@ -60,6 +60,14 @@ final class EZZKAccountController {
         usedEvidenceNumbersProvider = usedEvidenceNumbers
     }
 
+    /// A pass may resume after a sign-out, a replacement login or a switch away and back.
+    struct SubmissionSession: Equatable {
+        let mode: AppSettings.EZZKMode
+        let generation: UInt64
+    }
+
+    var submissionSession: SubmissionSession { .init(mode: mode, generation: generation) }
+
     var isDemoMode: Bool { mode == .demo }
     var environment: EZZKEnvironment? { mode.environment }
     var hasStoredCredentials: Bool { !storedLogin.isEmpty }
@@ -101,10 +109,11 @@ final class EZZKAccountController {
         do {
             let accountName = try await verification.logIn()
             guard operation == generation else { return }
+            // Revoke retained adapters before replacing their credentials. Never cache the
+            // verification client, whose credentials closure holds the password.
+            clients.removeValue(forKey: environment)?.invalidate()
             try credentialStore.save(candidate, environment: environment)
-            // The verification client keeps the password in its closure; never cache it. The next
-            // call builds a client that reads the saved item, at the cost of one more LogIn.
-            clients[environment] = nil
+            generation &+= 1  // Also stop passes started during verification.
             storedLogin = login
             state = .signedIn(accountName: accountName, checkedAt: Date())
         } catch {
@@ -117,7 +126,7 @@ final class EZZKAccountController {
         guard let environment else { return }
         generation &+= 1
         // Drop the live token first, even when the Keychain item cannot be deleted.
-        clients[environment] = nil
+        clients.removeValue(forKey: environment)?.invalidate()
         do {
             try credentialStore.delete(environment: environment)
         } catch {
