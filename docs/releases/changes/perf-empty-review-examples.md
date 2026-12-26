@@ -1,0 +1,1 @@
+- **Prvé vyhľadávanie bezpečnostných prvkov v skene je rýchlejšie.** Kým ešte nemáte uložené príklady z kontrol, Chevron7 vynechá prípravu obrázkov na porovnávanie s nimi.

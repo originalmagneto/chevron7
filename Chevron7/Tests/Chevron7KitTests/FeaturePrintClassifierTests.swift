@@ -1,11 +1,63 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
+import CoreGraphics
 import XCTest
 @testable import Chevron7Kit
 
 final class FeaturePrintClassifierTests: XCTestCase {
     private func v(_ a: Float, _ b: Float) -> FeatureVector { FeatureVector(values: [a, b]) }
+
+    private actor CountingPrints: FeaturePrintProviding {
+        private(set) var count = 0
+
+        func featureVector(for image: CGImage) async throws -> FeatureVector {
+            count += 1
+            return FeatureVector(values: [1, 0])
+        }
+    }
+
+    private struct Secondary: ElementClassifying {
+        func classify(crop: CGImage, hint: SecurityElement.Kind?) async throws -> ElementJudgement {
+            ElementJudgement(kind: .initial, confidence: 0.9, decidedBy: .foundationModel)
+        }
+    }
+
+    func testEmptySnapshotSkipsFeatureExtractionAndKeepsFallbacks() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bank = ExampleBank(directory: directory)
+        let prints = CountingPrints()
+        let live = FeaturePrintClassifier(bank: bank, featurePrints: prints)
+        let empty = await live.snapshot()
+        let context = try XCTUnwrap(CGContext(data: nil, width: 12, height: 12, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        let crop = try XCTUnwrap(context.makeImage())
+        let query = v(1, 0)
+        try await bank.add(BankEntry(label: .negative, documentSHA256: "fixture", pageIndex: 0,
+                                     box: .init(x: 0, y: 0, width: 1, height: 1),
+                                     featureVector: query, detectorVersion: "test"))
+
+        // A later review does not change the snapshot used by an in-progress detection run.
+        let result = try await empty.classify(crop: crop, hint: .officialStamp)
+        XCTAssertEqual(result, .unsure)
+        let hints = TwoStageClassifier(primary: empty, secondary: nil)
+        let fallback = await hints.classify(crop: crop, hint: .officialStamp, hintConfidence: 0.7)
+        XCTAssertEqual(fallback, ElementJudgement(kind: .officialStamp, confidence: 0.7, decidedBy: .builtInHint))
+        let model = TwoStageClassifier(primary: empty, secondary: Secondary())
+        let answer = await model.classify(crop: crop, hint: .officialStamp, hintConfidence: 0.7)
+        XCTAssertEqual(answer, ElementJudgement(kind: .initial, confidence: 0.9, decidedBy: .foundationModel))
+        let skipped = await prints.count
+        XCTAssertEqual(skipped, 0)
+
+        let current = try await live.classify(crop: crop, hint: .officialStamp)
+        let fresh = try await live.snapshot().classify(crop: crop, hint: .officialStamp)
+        XCTAssertTrue(current.isExactMatch)
+        XCTAssertNil(current.kind)
+        XCTAssertEqual(current, fresh)
+        let extracted = await prints.count
+        XCTAssertEqual(extracted, 2)
+    }
 
     func testDistanceIsEuclidean() {
         XCTAssertEqual(v(0, 0).distance(to: v(3, 4)), 5, accuracy: 1e-9)
