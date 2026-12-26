@@ -1,1 +1,1 @@
-- **Po zastavení sa nespustia ani podpisy, ktoré sa ešte pripravovali alebo čakali v poradí.** Ak sa spojenie preruší pri inej požiadavke a výsledok odoslaného podpisu chýba, Chevron7 vás upozorní, aby ste pred ďalším podpisom skontrolovali výstupný súbor.
+- **Po zastavení sa podpis nespustí ani vtedy, keď Chevron7 ešte hľadá kartu, pripravuje súbor alebo čaká na dokončenie iného podpisu.** Ak sa spojenie preruší pri inej požiadavke a výsledok odoslaného podpisu chýba, Chevron7 vás upozorní, aby ste pred ďalším podpisom skontrolovali výstupný súbor.

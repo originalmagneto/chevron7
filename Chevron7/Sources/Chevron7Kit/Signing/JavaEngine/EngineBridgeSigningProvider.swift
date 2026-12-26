@@ -22,6 +22,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     // `any SigningEngine` (not the concrete `AutogramCLIEngine`) so tests can
     // substitute a fake engine that captures the `EngineSigningRequest`.
     private let engine: any SigningEngine
+    private let signingGeneration = OSAllocatedUnfairLock(initialState: UUID())
     private let renderer: VisibleSignatureRenderer
     /// Upper bound for full signature validation (trusted lists can hang on a bad network).
     private let validationTimeout: Duration
@@ -248,7 +249,14 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     }
 
     public func cancelSigning() async {
+        signingGeneration.withLock { $0 = UUID() }
         await engine.stopSigning()
+    }
+
+    private func checkSigningGeneration(_ generation: UUID) throws {
+        guard !Task.isCancelled, signingGeneration.withLock({ $0 == generation }) else {
+            throw Self.mapAny(CancellationError())
+        }
     }
 
     public func validateSignatureTree(in fileURL: URL) async -> SignatureTreeResult {
@@ -407,8 +415,10 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     static let driverProbeLongReuse: TimeInterval = 60
 
     /// The engine's driver list, from the last probe when `reusesDriverProbe` allows it.
-    func probedDrivers(shortReuse: TimeInterval, reuse: Bool = true) async throws -> (drivers: [SigningDriver], reused: Bool) {
+    func probedDrivers(shortReuse: TimeInterval, reuse: Bool = true,
+                       forSigning signingID: UUID? = nil) async throws -> (drivers: [SigningDriver], reused: Bool) {
         let readers = await readerSnapshot()
+        if let signingID { try checkSigningGeneration(signingID) }
         let (cached, generation) = driverProbeCache.withLock { ($0.probe, $0.generation) }
         if reuse, let cached,
            Self.reusesDriverProbe(cached, readers: readers, shortReuse: shortReuse, now: now()) {
@@ -543,6 +553,8 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     }
 
     public func sign(_ request: SigningRequest) async throws -> SignedConversionResult {
+        let generation = signingGeneration.withLock { $0 }
+        if Task.isCancelled { throw Self.mapAny(CancellationError()) }
         if request.appendedClause != nil {
             // Refused before the card is touched: the clause is appended only to a plain PAdES.
             guard request.outputFormat == .embeddedPAdES, request.extraFiles.isEmpty, request.eform == nil,
@@ -562,9 +574,11 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         }
         // The probe the reader poll made a moment ago saves a Java helper here. A probe
         // that finds no card is never trusted from the cache: the engine is asked again.
-        var probe = try? await probedDrivers(shortReuse: 0)
+        var probe = try? await probedDrivers(shortReuse: 0, forSigning: generation)
+        try checkSigningGeneration(generation)
         if probe?.reused == true, Self.usableDrivers(probe?.drivers ?? []).isEmpty {
-            probe = try? await probedDrivers(shortReuse: 0, reuse: false)
+            probe = try? await probedDrivers(shortReuse: 0, reuse: false, forSigning: generation)
+            try checkSigningGeneration(generation)
         }
         let drivers = probe?.drivers ?? []
         timeline.mark(probe?.reused == true ? "drivers (reused)" : "drivers")
@@ -624,6 +638,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                     invalidateIdentityCache()
                     throw Self.mapAny(error)
                 }
+                try checkSigningGeneration(generation)
                 guard !discovery.certificates.isEmpty else {
                     cachedCertificates.withLock { $0 = [] }
                     cachedCertificatesDriverID.withLock { $0 = nil }
@@ -753,7 +768,16 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             defer {
                 timeline.mark(engineReportsPhasesLive ? enginePhase.map { "engine: \($0)" } ?? "engine" : "engine (v2)")
             }
-            for try await event in engine.sign(request: engineRequest) {
+            // Stop must either invalidate this preparation or see a stream whose
+            // engine generation was already captured. Never hold the lock while waiting.
+            let stream = try signingGeneration.withLock { current in
+                guard current == generation, !Task.isCancelled else {
+                    engineRequest.pin.discard()
+                    throw CancellationError()
+                }
+                return engine.sign(request: engineRequest)
+            }
+            for try await event in stream {
                 switch event {
                 case .activity(let phase):
                     statusLog("Engine: \(phase.label)")
