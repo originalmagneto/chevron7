@@ -691,23 +691,33 @@ final class ZakoSessionStore {
         if remoteHost != nil, !sendsPagesAway {
             pipeline = DetectionPipeline(builtin: pipeline.builtin, llmProvider: nil)
         }
-        let detectionOutcome = await Task.detached(priority: .userInitiated) { [doc, pipeline] in
-            await pipeline.detectWithStatus(in: doc.value, pageAnalyses: baseAnalysis.pageAnalyses)
-        }.value
+        let recall = recallingReviewedPages && selectedSettings.learnFromReviews
+        let digest = recall ? trainingDocumentDigest : nil
+        let detected: [SecurityElement]
+        if let digest, selectedSettings.aiMode == .builtInOnDevice,
+           pipeline.builtin is LayeredDetectionProvider, pipeline.llmProvider == nil,
+           let saved = await completeReview(for: digest, analysis: baseAnalysis) {
+            detected = saved
+        } else {
+            guard analysisRecordID == currentRecordID, !Task.isCancelled else { return }
+            let outcome = await Task.detached(priority: .userInitiated) { [doc, pipeline] in
+                await pipeline.detectWithStatus(in: doc.value, pageAnalyses: baseAnalysis.pageAnalyses)
+            }.value
+            guard analysisRecordID == currentRecordID, !Task.isCancelled else { return }
+            if let failureMessage = outcome.failureMessage {
+                analysisWarning = "\(failureMessage) Vstavaná detekcia zostáva aktívna."
+            }
+            if let bankLoadError = await exampleBank.loadError, !bankWarningShown {
+                showBankWarningOnce(bankLoadError)
+            }
+            // A review can change while detection runs. Always read it again here.
+            if let digest, let pages = try? await exampleBank.reviewedPages() {
+                detected = ReviewedPageRecall.apply(to: outcome.elements, documentSHA256: digest, reviewedPages: pages)
+            } else {
+                detected = outcome.elements
+            }
+        }
         guard analysisRecordID == currentRecordID, !Task.isCancelled else { return }
-        if let failureMessage = detectionOutcome.failureMessage {
-            analysisWarning = "\(failureMessage) Vstavaná detekcia zostáva aktívna."
-        }
-        if let bankLoadError = await exampleBank.loadError, !bankWarningShown {
-            showBankWarningOnce(bankLoadError)
-        }
-        var detected = detectionOutcome.elements
-        if recallingReviewedPages, selectedSettings.learnFromReviews, let digest = trainingDocumentDigest,
-           let reviewedPages = try? await exampleBank.reviewedPages() {
-            detected = ReviewedPageRecall.apply(
-                to: detected, documentSHA256: digest,
-                reviewedPages: reviewedPages)
-        }
 
         let manualElements = securityElements.filter { !$0.detectedByAI }
         var merged = enrich(detected)
@@ -754,6 +764,30 @@ final class ZakoSessionStore {
         }
         isAnalyzing = false
         analysisProgressText = ""
+    }
+
+    /// The local detector visits only nonempty pages. Skip it only when recall
+    /// would replace every result. An empty set of boxes is a valid page review.
+    private func completeReview(for digest: String, analysis: DocumentAnalysis) async -> [SecurityElement]? {
+        guard analysis.nonEmptyPages > 0 else { return nil }
+        // Opening the same PDF again can race a queued edit from the previous session.
+        await waitForBankWrites()
+        let writes = bankWork
+        guard let pages = try? await exampleBank.reviewedPages(), writes == bankWork else { return nil }
+        let matching = pages.filter { $0.documentSHA256 == digest }
+        guard matching.count == analysis.nonEmptyPages else { return nil }
+        var needed = Set(analysis.pageAnalyses.lazy.filter { !$0.isEmpty }.map(\.pageIndex))
+        for page in matching {
+            guard needed.remove(page.pageIndex) != nil else { return nil }
+            for item in page.boxes {
+                let box = item.box
+                guard item.kind.visualKind == item.kind,
+                      box.x >= 0, box.y >= 0, box.width > 0, box.height > 0,
+                      box.x + box.width <= 1, box.y + box.height <= 1 else { return nil }
+            }
+        }
+        guard needed.isEmpty else { return nil }
+        return ReviewedPageRecall.apply(to: [], documentSHA256: digest, reviewedPages: matching)
     }
 
     private func enrich(_ elements: [SecurityElement]) -> [SecurityElement] {

@@ -57,6 +57,101 @@ final class ZakoReviewRecallTests: XCTestCase {
         await store.waitForBankWrites()
     }
 
+    private actor PageProbe: CandidateSourcing {
+        nonisolated let source = CandidateSource.ink
+        private var seen = [Int]()
+        func candidates(pageImage: CGImage, pageIndex: Int) async throws -> [DetectionCandidate] {
+            seen.append(pageIndex)
+            return []
+        }
+        func pages() -> [Int] { seen.sorted() }
+    }
+
+    private func traceDetection(_ store: ZakoSessionStore, extraProvider: Bool = false) -> PageProbe {
+        let probe = PageProbe()
+        store.detectionPipelineFactory = { _, _ in
+            let layered = LayeredDetectionProvider(extraSources: [probe],
+                classifier: TwoStageClassifier(primary: FeaturePrintClassifier(examples: []), secondary: nil),
+                renderTargetWidth: 180)
+            return DetectionPipeline(builtin: layered, llmProvider: extraProvider ? FixedDetector() : nil)
+        }
+        return probe
+    }
+
+    private func finishReview(_ store: ZakoSessionStore) async {
+        await reviewPageZero(store)
+        // Page 1 is blank. Page 2 has text but no marked regions.
+        XCTAssertEqual(store.analysis.nonEmptyPages, 2)
+        store.markPageReviewed(2)
+        await store.waitForBankWrites()
+    }
+
+    func testCompleteLocalReviewSkipsDetectionButStillRequiresANewDecision() async throws {
+        let (earlier, bank) = try makeStore()
+        await finishReview(earlier)
+        let (store, _) = try makeStore(bank: bank, documentData: earlier.documentData)
+        let probe = traceDetection(store)
+        await store.runAnalysis(recallingReviewedPages: true)
+
+        let detected = await probe.pages()
+        XCTAssertEqual(detected, [])
+        XCTAssertEqual(store.securityElements.map(\.boundingBox), [stampBox])
+        XCTAssertEqual(store.securityElements.first?.reviewState, .pending)
+        XCTAssertEqual(store.securityElements.first?.detectionSource, ReviewedPageRecall.detectionSource)
+        XCTAssertEqual(store.unreviewedNonEmptyPages, [0, 2])
+        XCTAssertFalse(store.canConfirmNoSecurityElements)
+        XCTAssertFalse(store.isAnalyzing)
+        XCTAssertTrue(store.analysisProgressText.isEmpty)
+
+        await store.runAnalysis()
+        let rerun = await probe.pages()
+        XCTAssertEqual(rerun, [0, 2])
+    }
+
+    func testInvalidatingOneReviewRestoresDetectionAndPreservesManualElements() async throws {
+        let (store, _) = try makeStore()
+        await finishReview(store)
+        let id = try XCTUnwrap(store.securityElements.first?.id)
+        let probe = traceDetection(store)
+        await store.runAnalysis(recallingReviewedPages: true)
+        XCTAssertTrue(store.securityElements.contains { $0.id == id && !$0.detectedByAI })
+        store.unmarkPageReviewed(2)
+        await store.runAnalysis(recallingReviewedPages: true)
+        let detected = await probe.pages()
+        XCTAssertEqual(detected, [0, 2])
+        XCTAssertEqual(store.securityElements.filter { $0.detectionSource == ReviewedPageRecall.detectionSource }
+            .map(\.pageIndex), [0])
+        XCTAssertTrue(store.securityElements.contains { $0.id == id && !$0.detectedByAI })
+    }
+
+    func testDifferentBytesLearningOffAndExtraProviderKeepDetection() async throws {
+        let (earlier, bank) = try makeStore()
+        await finishReview(earlier)
+        let data = try XCTUnwrap(earlier.documentData)
+        for (bytes, learn, extra) in [(data + Data("\n% revision\n".utf8), true, false),
+                                      (data, false, false), (data, true, true)] {
+            let (store, _) = try makeStore(learn: learn, bank: bank, documentData: bytes)
+            let probe = traceDetection(store, extraProvider: extra)
+            await store.runAnalysis(recallingReviewedPages: true)
+            let detected = await probe.pages()
+            XCTAssertEqual(detected, [0, 2])
+            XCTAssertEqual(store.securityElements.contains { $0.detectionSource == ReviewedPageRecall.detectionSource }, extra)
+        }
+    }
+
+    func testUnreadableReviewIndexFallsBackToDetectionAndWarns() async throws {
+        let (store, bank) = try makeStore()
+        await finishReview(store)
+        try Data("invalid".utf8).write(to: await bank.reviewedPagesURL)
+        try await bank.load()
+        let probe = traceDetection(store)
+        await store.runAnalysis(recallingReviewedPages: true)
+        let detected = await probe.pages()
+        XCTAssertEqual(detected, [0, 2])
+        XCTAssertNotNil(store.analysisWarning)
+        XCTAssertFalse(store.securityElements.contains { $0.detectionSource == ReviewedPageRecall.detectionSource })
+    }
+
     func testOpeningAReviewedDocumentAgainRecallsTheReview() async throws {
         let (earlier, bank) = try makeStore()
         await reviewPageZero(earlier)
