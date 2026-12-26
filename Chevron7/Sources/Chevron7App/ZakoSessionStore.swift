@@ -882,13 +882,43 @@ final class ZakoSessionStore {
     /// bank like a single one, and a rejected finding can be returned to review from its row.
     @discardableResult
     func rejectAllPendingElements(onPage pageIndex: Int? = nil) -> Int {
-        let ids = securityElements
-            .filter { $0.reviewState == .pending && (pageIndex == nil || $0.pageIndex == pageIndex) }
-            .map(\.id)
-        for id in ids {
-            rejectSecurityElement(id: id)
+        var updated = securityElements
+        let pending = updated.indices.filter {
+            updated[$0].reviewState == .pending && (pageIndex == nil || updated[$0].pageIndex == pageIndex)
         }
-        return ids.count
+        guard !pending.isEmpty else { return 0 }
+        for index in pending { updated[index].reviewState = .rejected }
+
+        // We know every edit here. Publish once and apply the same page and crop invalidations
+        // directly, without rediscovering the changes by diffing the whole document for each row.
+        resettingSecurityReview = true
+        securityElements = updated
+        resettingSecurityReview = false
+        reconcileBlankPagesWithConfirmedElements()
+
+        let hash = documentData.map { AttestationClauseGenerator.sha256Hex(of: $0) }
+        let bank = exampleBank
+        func invalidate(_ page: Int) {
+            reviewedNonEmptyPages.remove(page)
+            if let hash {
+                enqueueBankWork { try await bank.invalidateReviewedPage(documentSHA256: hash, pageIndex: page) }
+            }
+        }
+        // Keep each bank operation independently recoverable and in the original decision order.
+        for index in pending {
+            let element = updated[index]
+            invalidate(element.pageIndex)
+            if element.observation == .physicalOriginal, let output = element.newDocumentPageIndex,
+               output != element.pageIndex {
+                invalidate(output)
+            }
+            enqueueBankWork { try await bank.remove(id: element.id) }
+            recordReviewDecision(element, state: .rejected)
+            if selectedElementID == element.id { selectedElementID = nil }
+        }
+        touchReview()
+        recomputePreflight()
+        return pending.count
     }
 
     func unmarkPageReviewed(_ pageIndex: Int) {
