@@ -1795,6 +1795,13 @@ final class SigningSessionStore {
         batchFailedCount = batchItems.filter { $0.state == .failed }.count
     }
 
+    /// Only terminal summaries and the export need the split. Progress uses the aggregate.
+    var batchFailureCounts: (retryable: Int, unconfirmed: Int) {
+        guard batchFailedCount > 0 else { return (0, 0) }
+        let retryable = batchItems.count(where: \.canRetry)
+        return (retryable, batchFailedCount - retryable)
+    }
+
     func retryFailedBatchItems() async {
         guard batchPhase == .completed || batchPhase == .cancelled else { return }
         let previousItems = batchItems
@@ -1837,7 +1844,7 @@ final class SigningSessionStore {
             var entries: [ASiCEPackager.Entry] = []
             var usedNames = Set<String>()
             for item in selectedItems {
-                try checkBatchGeneration(generation)
+                try checkBatchDispatch(generation)
                 let (original, document) = try Self.reviewedPDF(item)
                 var pdfData = original
                 // A signed PDF goes in untouched: the stamp and PDF/A rewrite would drop its signature.
@@ -1888,7 +1895,8 @@ final class SigningSessionStore {
                 throw SigningError.signingFailed("Dávka neobsahuje žiadne PDF dáta.")
             }
             let signed = try await middlewareInput.during(asksEIDForBOK(snapshot.selectedIdentityID)) {
-                try await signingProvider.sign(SigningRequest(
+                try checkBatchDispatch(generation)
+                return try await signingProvider.sign(SigningRequest(
                     pdfData: firstData,
                     identityID: snapshot.selectedIdentityID,
                     includeTimestamp: snapshot.includeQualifiedTimestamp,
@@ -2138,12 +2146,12 @@ final class SigningSessionStore {
             if handsKeyboardToEID { middlewareInput.begin() }
             defer { if handsKeyboardToEID { middlewareInput.end() } }
             do {
-                try checkBatchGeneration(generation)
+                try checkBatchDispatch(generation)
                 signed = try await signingProvider.sign(request)
                 try checkBatchGeneration(generation)
             } catch {
                 let text = error.localizedDescription
-                if snapshot.convertToPDFA, didPreparePDFA,
+                if !batchStopsAfterCurrent, snapshot.convertToPDFA, didPreparePDFA,
                    text.contains("SIGNING_UNAVAILABLE") || text.contains("SIGNING_FAILED") {
                     didFallbackToOriginal = true
                     var fallbackPDFData = originalPDFData
@@ -2154,7 +2162,7 @@ final class SigningSessionStore {
                             includeTimestamp: snapshot.includeQualifiedTimestamp,
                             stamper: stamper)
                     }
-                    try checkBatchGeneration(generation)
+                    try checkBatchDispatch(generation)
                     signed = try await signingProvider.sign(SigningRequest(
                         pdfData: fallbackPDFData,
                         identityID: snapshot.selectedIdentityID,
@@ -2257,6 +2265,16 @@ final class SigningSessionStore {
             return nil
         }
         return PDFDocument(data: pdfData)
+    }
+
+    /// Before dispatch Stop can still cancel the work. Once sent, keep the generation
+    /// alive until the provider returns so even a lost reply stays out of Sign All.
+    private func checkBatchDispatch(_ generation: UUID) throws {
+        try checkBatchGeneration(generation)
+        if batchStopsAfterCurrent {
+            cancelBatch()
+            throw BatchCancellationError()
+        }
     }
 
     private func checkBatchGeneration(_ generation: UUID) throws {
