@@ -81,44 +81,31 @@ public struct InputSignatureVerificationService: Sendable {
     public static func structuralInspection(at inputURL: URL) -> InputSignatureInspectionResult {
         let url = inputURL.standardizedFileURL
         guard FileManager.default.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url),
+              var data = try? Data(contentsOf: url),
               data.starts(with: Data("%PDF-".utf8)) else {
             return .unavailable(detail: "Vstupný dokument nie je dostupný alebo nie je platný PDF súbor.")
         }
 
-        let compact = data.filter { byte in
-            byte != 0 && byte != 9 && byte != 10 && byte != 12 && byte != 13 && byte != 32
-        }
-        var decoded = Data()
-        decoded.reserveCapacity(compact.count)
-        var index = 0
-        func hexValue(_ byte: UInt8) -> UInt8? {
-            switch byte {
-            case 48...57: byte - 48
-            case 65...70: byte - 55
-            case 97...102: byte - 87
-            default: nil
+        normalizePDFMarkers(in: &data)
+        lazy var text = String(decoding: data, as: UTF8.self)
+        func contains(_ marker: String) -> Bool {
+            guard let match = data.range(of: Data(marker.utf8)) else { return false }
+            // An adjacent Unicode scalar can join an ASCII marker into a grapheme.
+            // In that case preserve String.contains semantics, including later matches.
+            if (match.lowerBound > data.startIndex && data[match.lowerBound - 1] >= 128)
+                || (match.upperBound < data.endIndex && data[match.upperBound] >= 128) {
+                return text.contains(marker)
             }
+            return true
         }
-        while index < compact.count {
-            if compact[index] == 35, index + 2 < compact.count,
-               let high = hexValue(compact[index + 1]),
-               let low = hexValue(compact[index + 2]) {
-                decoded.append(high * 16 + low)
-                index += 3
-            } else {
-                decoded.append(compact[index])
-                index += 1
-            }
-        }
-        let source = String(decoding: decoded, as: UTF8.self)
-        if source.contains("/ObjStm") {
+
+        if contains("/ObjStm") {
             return .unavailable(detail: "Štruktúra PDF obsahuje komprimované objekty bez bezpečného lokálneho overenia podpisu.")
         }
 
-        let hasSignatureField = source.contains("/FT/Sig")
-            || source.contains("/Type/Sig")
-            || source.contains("/ByteRange[")
+        let hasSignatureField = contains("/FT/Sig")
+            || contains("/Type/Sig")
+            || contains("/ByteRange[")
         guard hasSignatureField else {
             return .completed(signatures: [])
         }
@@ -129,6 +116,48 @@ public struct InputSignatureVerificationService: Sendable {
             state: .unknown,
             detail: "V dokumente sa nachádza digitálny podpis, ale jeho kryptografické overenie nie je dostupné.")
         return .completed(signatures: [signature])
+    }
+
+    private static func normalizePDFMarkers(in data: inout Data) {
+        func hexValue(_ byte: UInt8) -> UInt8? {
+            switch byte {
+            case 48...57: byte - 48
+            case 65...70: byte - 55
+            case 97...102: byte - 87
+            default: nil
+            }
+        }
+
+        // Both passes only shrink the local buffer. Strip PDF whitespace first,
+        // then decode #xx exactly once, retaining any whitespace it produces.
+        let length = data.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
+            var compact = 0
+            for byte in bytes {
+                switch byte {
+                case 0, 9, 10, 12, 13, 32: continue
+                default:
+                    bytes[compact] = byte
+                    compact += 1
+                }
+            }
+
+            var read = 0
+            var written = 0
+            while read < compact {
+                if bytes[read] == 35, read + 2 < compact,
+                   let high = hexValue(bytes[read + 1]),
+                   let low = hexValue(bytes[read + 2]) {
+                    bytes[written] = high * 16 + low
+                    read += 3
+                } else {
+                    bytes[written] = bytes[read]
+                    read += 1
+                }
+                written += 1
+            }
+            return written
+        }
+        data.count = length
     }
 }
 public enum SessionResultGuard {
