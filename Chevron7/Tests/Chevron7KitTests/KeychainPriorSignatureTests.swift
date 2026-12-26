@@ -21,8 +21,29 @@ final class KeychainPriorSignatureTests: XCTestCase {
         XCTAssertEqual(status(form([parent, ordinary, "<< /FT /Sig >>"])), .clear)
     }
 
-    func testUnsignedFormsAndPageTextRemainEligible() {
-        for field in ["<< /FT /Tx /V (document) >>", "<< /FT /Sig >>", "<< /FT /Sig /V null >>"] {
+    func testFilledFormGuardDoesNotTreatAnUnsignedFormAsSigned() {
+        for entry in ["/FT /Tx /V (document)", "/FT /Tx /V <FEFF0041>",
+                      "/FT /Ch /V (Alpha)", "/FT /Ch /V [() (Beta)]",
+                      "/FT /Btn /V /Yes", "/FT /Btn /Ff 32768 /V /First"] {
+            let pdf = form(["<< \(entry) >>"], content: "BT (/ByteRange [0 20 31 90]) Tj ET")
+            XCTAssertEqual(status(pdf), .filledForm, entry)
+            XCTAssertEqual(status(pdf, format: .attachedASIC), .clear, entry)
+        }
+    }
+
+    func testInheritedFormValuesAndPriorSignatureTakePrecedence() {
+        XCTAssertEqual(status(form(["<< /FT /Tx /Kids [6 0 R] >>", "<< /V (Ada) >>"])), .filledForm)
+        XCTAssertEqual(status(form(["<< /V (Ada) /Kids [6 0 R] >>", "<< /FT /Tx >>"])), .filledForm)
+        XCTAssertEqual(status(form(["<< /V (Ada) /Kids [6 0 R] >>", "<< /FT /Tx /V () >>"])), .clear)
+        let fields = ["<< /Kids [6 0 R 7 0 R] >>", "<< /FT /Tx /V (Ada) >>", "<< /FT /Sig /V \(value) >>"]
+        XCTAssertEqual(status(form(fields)), .populated)
+    }
+
+    func testEmptyFormsAndPageTextRemainEligible() {
+        for field in ["<< /FT /Tx /V () >>", "<< /FT /Tx /V <FEFF> >>", "<< /FT /Tx /DV (Default) >>",
+                      "<< /FT /Ch /V [] >>", "<< /FT /Ch /V [() <FEFF>] >>",
+                      "<< /FT /Ch /V () >>", "<< /FT /Btn /V /Off >>", "<< /FT /Btn /Ff 65536 >>",
+                      "<< /FT /Sig >>", "<< /FT /Sig /V null >>"] {
             XCTAssertEqual(status(form([field], content: "BT (/ByteRange [0 20 31 90]) Tj ET")), .clear)
         }
         XCTAssertEqual(status(form(["<< /FT /Tx >>", "<< /FT /Sig /V \(value) >>"])), .clear)

@@ -25,6 +25,9 @@ public final class KeychainXAdESSigningProvider: QualifiedSigningProviding, @unc
         case .incomplete:
             throw SigningError.signingFailed(
                 "V PDF sa nepodarilo skontrolovať všetky podpisové polia. Skontrolujte dokument a použite úplnú verziu Chevron7 s podpisovým modulom.")
+        case .filledForm:
+            throw SigningError.signingFailed(
+                "PDF obsahuje vyplnený formulár. Pri podpise cez Kľúčenku by sa vyplnené polia mohli prestať zobrazovať. Použite úplnú verziu Chevron7 s podpisovým modulom.")
         case .populated:
             throw SigningError.signingFailed(
                 "PDF už obsahuje podpis. Ďalší podpis pridajte v úplnej verzii Chevron7 s podpisovým modulom, aby sa zachovali všetky podpisy.")
@@ -146,7 +149,7 @@ public final class KeychainXAdESSigningProvider: QualifiedSigningProviding, @unc
             timestampToken: nil)
     }
 
-    enum PriorFieldStatus { case clear, populated, incomplete }
+    enum PriorFieldStatus { case clear, populated, filledForm, incomplete }
 
     // The local writer replaces AcroForm.Fields. Inspect the active form tree rather
     // than matching a /ByteRange token in page text or an empty signature widget.
@@ -167,10 +170,13 @@ public final class KeychainXAdESSigningProvider: QualifiedSigningProviding, @unc
     }
 
     private static func inspect(_ fields: CGPDFArrayRef, byteCount: Int) -> PriorFieldStatus {
-        var pending = [(fields, false)]
+        // Field type and value are inheritable. Keep the dictionary owning /V so the
+        // value is read with the resolved type, even if they occur at different levels.
+        var pending: [(CGPDFArrayRef, String?, CGPDFDictionaryRef?)] = [(fields, nil, nil)]
         var visited = Set<CGPDFDictionaryRef>()
         var remaining = 100_000
-        while let (nodes, inheritedSignature) = pending.popLast() {
+        var result = PriorFieldStatus.clear
+        while let (nodes, inheritedType, inheritedValue) = pending.popLast() {
             for index in 0..<CGPDFArrayGetCount(nodes) {
                 guard remaining > 0 else { return .incomplete }
                 remaining -= 1
@@ -178,22 +184,60 @@ public final class KeychainXAdESSigningProvider: QualifiedSigningProviding, @unc
                 guard CGPDFArrayGetDictionary(nodes, index, &field), let field else { return .incomplete }
                 guard visited.insert(field).inserted else { continue }
                 var type: UnsafePointer<CChar>?
-                let isSignature: Bool
+                let kind: String?
                 if CGPDFDictionaryGetName(field, "FT", &type), let type {
-                    isSignature = String(cString: type) == "Sig"
+                    kind = String(cString: type)
                 } else {
-                    isSignature = inheritedSignature
+                    kind = inheritedType
                 }
-                if isSignature, hasSignatureValue(field, byteCount: byteCount) { return .populated }
+                let owner = CGPDFDictionaryGetObject(field, "V", nil) ? field : inheritedValue
+                // A widget inheriting both properties has already been checked with its parent.
+                if let owner, owner == field || kind != inheritedType {
+                    if kind == "Sig", hasSignatureValue(owner, byteCount: byteCount) { return .populated }
+                    // Continue looking for an existing signature, which takes precedence.
+                    if hasFormValue(owner, kind: kind) { result = .filledForm }
+                }
                 var kids: CGPDFArrayRef?
                 if CGPDFDictionaryGetArray(field, "Kids", &kids), let kids {
-                    pending.append((kids, isSignature))
+                    pending.append((kids, kind, owner))
                 } else if CGPDFDictionaryGetObject(field, "Kids", nil) {
                     return .incomplete
                 }
             }
         }
-        return .clear
+        return result
+    }
+
+    private static func hasFormValue(_ field: CGPDFDictionaryRef, kind: String?) -> Bool {
+        switch kind {
+        case "Tx", "Ch":
+            var text: CGPDFStringRef?
+            if CGPDFDictionaryGetString(field, "V", &text), let text {
+                return hasText(text)
+            }
+            var options: CGPDFArrayRef?
+            guard kind == "Ch", CGPDFDictionaryGetArray(field, "V", &options), let options else { return false }
+            for index in 0..<CGPDFArrayGetCount(options) {
+                if CGPDFArrayGetString(options, index, &text), let text, hasText(text) {
+                    return true
+                }
+            }
+            return false
+        case "Btn":
+            var selection: UnsafePointer<CChar>?
+            guard CGPDFDictionaryGetName(field, "V", &selection), let selection else { return false }
+            return String(cString: selection) != "Off"
+        default:
+            return false
+        }
+    }
+
+    private static func hasText(_ text: CGPDFStringRef) -> Bool {
+        let count = CGPDFStringGetLength(text)
+        guard count > 0 else { return false }
+        // A byte order mark alone is an empty field. Avoid decoding the full contents of long fields.
+        guard count <= 3, let decoded = CGPDFStringCopyTextString(text) else { return true }
+        return CFStringGetLength(decoded) > 0
     }
 
     // Structural presence only. Verification and trust decisions belong to the validator.
