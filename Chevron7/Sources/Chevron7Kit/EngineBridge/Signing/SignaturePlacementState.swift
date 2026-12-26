@@ -171,8 +171,8 @@ public final class SignaturePlacementState {
         }
         var x = current.pageRect.midX - width / 2
         var y = current.pageRect.minY
-        x = min(max(x, cropBox.minX), cropBox.maxX - width)
-        y = min(max(y, cropBox.minY), cropBox.maxY - height)
+        x = min(max(x, 0), cropBox.width - width)
+        y = min(max(y, 0), cropBox.height - height)
         current.pageRect = CGRect(x: x, y: y, width: width, height: height)
         return current
     }

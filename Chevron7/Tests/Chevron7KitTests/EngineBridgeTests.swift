@@ -210,6 +210,21 @@ final class EngineBridgeGeometryTests: XCTestCase {
 
 @MainActor
 final class VisibleSignatureLayoutTests: XCTestCase {
+    func testSwitchingLayoutsKeepsTheLocalBaselineOnAnOffsetCrop() throws {
+        let root = makeTemporaryDirectory("offset-layout")
+        let document = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.singlePageWhitePDF()))
+        let page = try XCTUnwrap(document.page(at: 0))
+        page.setBounds(CGRect(x: 50, y: 80, width: 450, height: 600), for: .cropBox)
+        let state = SignaturePlacementState(assetStore: SignatureAssetStore(applicationSupportRoot: root),
+                                            document: document, defaults: MemoryUserDefaults(), cacheRoot: root)
+        state.update(placement: VisibleSignaturePlacement(
+            pageIndex: 0, pageRect: CGRect(x: 0, y: 0, width: 160, height: 70), rotationDegrees: 0))
+        state.setLayout(.compact)
+        let rect = try XCTUnwrap(state.placement?.pageRect)
+        XCTAssertEqual(rect.minY, 0, accuracy: 0.01)
+        XCTAssertEqual(rect.midX, 80, accuracy: 0.01)
+    }
+
     func testLayoutChoicePersistsAndRefitsThePlacedBaseline() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("layout-\(UUID().uuidString)", isDirectory: true)
