@@ -1,0 +1,1 @@
+- **Kontrola veľkej dávky pred podpisom je rýchlejšia.** Chevron7 priradí výsledky kontroly k vybraným súborom v pôvodnom poradí aj pri tisícoch dokumentov.
