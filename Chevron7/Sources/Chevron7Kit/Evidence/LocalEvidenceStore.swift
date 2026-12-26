@@ -320,6 +320,19 @@ public final class LocalEvidenceStore: @unchecked Sendable {
         }
     }
 
+    /// Do not retire a number from a stale snapshot. The final deletion checks the
+    /// version again under the directory lock, in case another writer won meanwhile.
+    public func recordForDeletion(id: UUID) -> EvidenceRecord? {
+        queue.sync {
+            guard persistenceError == nil else { return nil }
+            guard FileVersion(fileURL) == fileVersion else {
+                persistenceError = "Register konverzií sa medzitým zmenil. Znovu spustite Chevron7."
+                return nil
+            }
+            return records.first { $0.id == id }
+        }
+    }
+
     @discardableResult
     public func delete(id: UUID) -> Bool {
         queue.sync {

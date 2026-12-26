@@ -325,6 +325,12 @@ extension ZakoSessionStore {
         }
         guard let checked = evidenceStore.record(id: pending.recordID) else { return endRecordFirst(nil) }
         submissionStatus = checked.status
+        // The watcher cannot advance a read-only register. Retain the pending conversion
+        // and show the write failure instead of promising background verification.
+        if let loadError = evidenceStore.loadError {
+            lastError = loadError
+            return .stopped
+        }
         switch checked.status {
         case .processed: return .processed
         case .rejected, .recordUnsigned: return endRecordFirst(checked)

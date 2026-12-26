@@ -385,11 +385,11 @@ final class EZZKStatusChecker {
     @discardableResult
     func delete(id: UUID) -> Bool {
         guard !isBusy(id) else { return false }
-        let number = evidenceStore.record(id: id)?.evidenceNumber
-        let deleted = evidenceStore.delete(id: id)
-        if deleted, let number { numberPool.remove(number) }
-        changeCount += 1
-        return deleted
+        defer { changeCount += 1 }
+        guard let record = evidenceStore.recordForDeletion(id: id) else { return false }
+        // A crash between the writes must never leave a reusable number without a row.
+        if let number = record.evidenceNumber { numberPool.remove(number) }
+        return evidenceStore.delete(id: id)
     }
 
     // MARK: - Internals

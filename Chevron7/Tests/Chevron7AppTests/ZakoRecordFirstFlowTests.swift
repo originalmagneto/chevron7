@@ -3,6 +3,7 @@
 
 import Chevron7TestSupport
 import CryptoKit
+import Darwin
 import Foundation
 import PDFKit
 import XCTest
@@ -176,6 +177,38 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
         XCTAssertNil(settingsStore.evidenceStore.record(id: store.currentRecordID), "and writes a new row")
         XCTAssertEqual(settingsStore.evidenceStore.records.first?.status, .rejected, "the refused row stays as it is")
         XCTAssertEqual(settingsStore.evidenceStore.records.count, 1)
+    }
+
+    func testFailedImmediateVerificationWriteKeepsTheConversionAndExplainsThePause() async throws {
+        try requireXMLLint()
+        let settingsStore = makeSettingsStore()
+        let provider = OrderRecordingProvider()
+        settingsStore.useRealSigningProvider(provider)
+        let store = try makeReadyStore(settingsStore: settingsStore)
+        let demo = try XCTUnwrap(settingsStore.ezzkService as? MockEZZKService)
+        let notifier = RecordingNotifier()
+        store.recordFirstNotifier = notifier
+        store.recordFirstLookup = { id in
+            let lock = open(settingsStore.storageRoot.appendingPathComponent("Evidence").path,
+                            O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_EXLOCK | O_NONBLOCK)
+            XCTAssertGreaterThanOrEqual(lock, 0)
+            defer { if lock >= 0 { close(lock) } }
+            return await settingsStore.statusChecker.verify(id: id)
+        }
+
+        await store.authorizeAndSign()
+
+        let failure = try XCTUnwrap(settingsStore.evidenceStore.loadError)
+        XCTAssertEqual(store.lastError, failure)
+        XCTAssertFalse(store.awaitsEZZKInBackground)
+        XCTAssertEqual(notifier.authorizationRequests, 0)
+        XCTAssertEqual(provider.kinds, [.record])
+        XCTAssertEqual(demo.submittedRecords.count, 1)
+        XCTAssertNil(store.outputDirectory)
+        XCTAssertEqual(store.recordFirstPending?.stage, .awaitingEZZK)
+        let reopened = makeRestartedSettingsStore(from: settingsStore)
+        XCTAssertEqual(reopened.evidenceStore.record(id: store.currentRecordID)?.status, .acceptedForProcessing)
+        XCTAssertEqual(reopened.recordFirstPendingStore.pending(id: store.currentRecordID)?.stage, .awaitingEZZK)
     }
 
     func testUnprocessedRecordGoesToTheBackground() async throws {
