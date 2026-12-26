@@ -537,6 +537,31 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         }
     }
 
+    func testPausedAutomaticSubmissionsStillAllowLookupsAndExplicitSends() async throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let receipt = EZZKSOAPSubmissionReceipt(messageID: "accepted", submittedAt: clock.now)
+        let submitter = ScriptedSubmitter([.success(receipt), .success(receipt)])
+        let lookup = ScriptedLookup([.success(.init(isProcessed: true, info: nil))])
+        let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: lookup, clock: clock)
+        var accepted = try addRow(.acceptedForProcessing, number: "1563-260924-1", to: store, clock: clock)
+        accepted.submittedAt = clock.now.addingTimeInterval(-600)
+        store.upsert(accepted)
+        let manual = try addRow(.queuedForSubmission, number: "1563-260924-2", to: store, clock: clock)
+        let later = try addRow(.signed, number: "1563-260924-3", to: store, clock: clock)
+
+        allowsAutomaticSubmission = false
+        for _ in 0...EZZKStatusChecker.automaticAttemptsPerDay { await checker.runOnce() }
+        XCTAssertEqual(submitter.calls, 0)
+        XCTAssertEqual(store.record(id: accepted.id)?.status, .processed)
+        _ = await checker.submit(id: manual.id)
+        XCTAssertEqual(submitter.calls, 1)
+        XCTAssertEqual(store.record(id: manual.id)?.status, .acceptedForProcessing)
+        allowsAutomaticSubmission = true
+        await checker.runOnce()
+        XCTAssertEqual(store.record(id: later.id)?.status, .acceptedForProcessing)
+        XCTAssertEqual(submitter.calls, 2, "paused passes must not use the daily attempt budget")
+    }
+
     func testChangedAccountSessionStopsManualAndAutomaticPassesEvenInTheSameMode() async throws {
         for manual in [true, false] {
             let clock = TestClock("2026-09-24T10:00:00Z")
@@ -835,6 +860,7 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
     /// The controller's mode as the checker sees it; tests switch it mid-pass.
     private var currentMode: AppSettings.EZZKMode = .test
     private var generation: UInt64 = 0
+    private var allowsAutomaticSubmission = true
     /// The mode of every coordinator the checker built, in order.
     private var coordinatorModes: [AppSettings.EZZKMode] = []
 
@@ -851,7 +877,9 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         let checker = EZZKStatusChecker(
             evidenceStore: store,
             numberPool: pool,
-            currentSession: { [unowned self] in .init(mode: currentMode, generation: generation) },
+            currentSession: { [unowned self] in
+                .init(mode: currentMode, generation: generation, allowsAutomaticSubmission: allowsAutomaticSubmission)
+            },
             makeCoordinator: { [unowned self] rowMode in
                 self.coordinatorModes.append(rowMode)
                 return EZZKSubmissionCoordinator(submitter: submitter, lookup: lookup, now: now)
