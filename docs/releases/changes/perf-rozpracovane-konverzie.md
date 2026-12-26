@@ -1,0 +1,1 @@
+- **Register rýchlejšie zobrazí stav konverzií.** Aj pri veľkom počte rozpracovaných konverzií skôr uvidíte, ktoré už môžete dokončiť.

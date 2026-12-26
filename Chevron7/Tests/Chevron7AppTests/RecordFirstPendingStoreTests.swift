@@ -3,6 +3,7 @@
 
 import Chevron7TestSupport
 import Foundation
+import Observation
 import XCTest
 @testable import Chevron7App
 @testable import Chevron7Kit
@@ -87,6 +88,63 @@ final class RecordFirstPendingStoreTests: XCTestCase {
         XCTAssertEqual(store.all.map(\.recordID), [earlier.recordID, later.recordID])
     }
 
+    func testLookupTracksReorderingRemovalAndReload() throws {
+        let directory = makeTemporaryDirectory("pending-store-positions")
+        let store = RecordFirstPendingStore(directory: directory)
+        let first = Self.samplePending(signedAt: Date(timeIntervalSince1970: 100))
+        let second = Self.samplePending(signedAt: Date(timeIntervalSince1970: 200))
+        try store.save(first)
+        try store.save(second)
+        XCTAssertEqual(store.pending(id: first.recordID), first)
+        let replacement = Self.samplePending(id: first.recordID, signedAt: Date(timeIntervalSince1970: 300),
+                                             stage: .signingClientContainer)
+        try store.save(replacement)
+        XCTAssertEqual(store.pending(id: first.recordID), replacement)
+        XCTAssertEqual(store.pending(id: second.recordID), second)
+        store.remove(id: second.recordID)
+        XCTAssertNil(store.pending(id: second.recordID))
+        XCTAssertEqual(store.pending(id: first.recordID), replacement)
+
+        try RecordFirstPendingStore(directory: directory).save(second)
+        store.reload()
+        XCTAssertEqual(store.pending(id: second.recordID), second)
+        XCTAssertEqual(store.pending(id: first.recordID), replacement)
+    }
+
+    func testDuplicateFilesKeepTheEarliestMatch() throws {
+        let directory = makeTemporaryDirectory("pending-store-duplicate")
+        let first = Self.samplePending(signedAt: Date(timeIntervalSince1970: 100))
+        let second = Self.samplePending(id: first.recordID, signedAt: Date(timeIntervalSince1970: 200))
+        try RecordFirstPendingStore(directory: directory).save(second)
+        try PropertyListEncoder().encode(first).write(to: directory.appending(path: "copy.plist"))
+        let store = RecordFirstPendingStore(directory: directory)
+        XCTAssertEqual(store.all, [first, second])
+        XCTAssertEqual(store.pending(id: first.recordID), first)
+    }
+
+    func testCachedHitsAndMissesObserveChanges() async throws {
+        let store = RecordFirstPendingStore(directory: makeTemporaryDirectory("pending-store-observation"))
+        let pending = Self.samplePending()
+        XCTAssertNil(store.pending(id: pending.recordID))
+        let added = expectation(description: "New pending conversion observed")
+        withObservationTracking {
+            XCTAssertNil(store.pending(id: pending.recordID))
+        } onChange: {
+            added.fulfill()
+        }
+        try store.save(pending)
+        XCTAssertEqual(store.pending(id: pending.recordID), pending)
+        let removed = expectation(description: "Removed pending conversion observed")
+        withObservationTracking {
+            XCTAssertEqual(store.pending(id: pending.recordID), pending)
+        } onChange: {
+            removed.fulfill()
+        }
+        store.remove(id: pending.recordID)
+        await fulfillment(of: [added, removed], timeout: 2)
+        XCTAssertNil(store.pending(id: pending.recordID))
+    }
+
     func testFailedWriteKeepsThePendingInMemory() throws {
         let file = makeTemporaryDirectory("pending-store-blocked").appendingPathComponent("blocker")
         try Data().write(to: file)
@@ -94,6 +152,7 @@ final class RecordFirstPendingStoreTests: XCTestCase {
         let store = RecordFirstPendingStore(directory: file)
         let pending = Self.samplePending()
 
+        XCTAssertNil(store.pending(id: pending.recordID))
         XCTAssertThrowsError(try store.save(pending))
         XCTAssertEqual(store.pending(id: pending.recordID), pending)
     }
