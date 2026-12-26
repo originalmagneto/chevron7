@@ -220,12 +220,16 @@ public struct EZZKSubmissionCoordinator: Sendable {
         return updated
     }
 
+    public func nextStatusCheck(for record: EvidenceRecord) -> Date? {
+        Self.scheduledStatusCheck(for: record)
+    }
+
     /// When the next status check is due: 5 minutes after `submittedAt`, then hourly after `lastLookupAt`.
     /// For `.outcomeUnknown` (see `resolveUnknown`): 5 minutes after `updatedAt`, then hourly
     /// after `lastLookupAt`. Never earlier than the last attempt plus its interval; only a
     /// lookup at or after the submission counts. Nil for every other row, and for an accepted
     /// row with neither time.
-    public func nextStatusCheck(for record: EvidenceRecord) -> Date? {
+    public static func scheduledStatusCheck(for record: EvidenceRecord) -> Date? {
         switch record.status {
         case .acceptedForProcessing:
             let first = record.submittedAt?.addingTimeInterval(Self.firstStatusCheckDelay)
