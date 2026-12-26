@@ -1,0 +1,1 @@
+- **Čakajúcu konverziu nemožno dokončovať dvakrát naraz.** Ak sa už podpisuje výstup pre klienta, ďalší pokus sa zastaví aj v inej spustenej kópii aplikácie. Ak sa po uložení výstupu prerušil zápis do registra, pri ďalšom dokončení Chevron7 overí súbor a doplní zápis bez nového podpisu.
