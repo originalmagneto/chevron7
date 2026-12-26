@@ -154,10 +154,17 @@ public enum AuthorizationContainer {
         guard xml.range(of: #"<([A-Za-z_][\w.-]*:)?SignatureTimeStamp[\s>]"#, options: .regularExpression) != nil else {
             throw Failure.timestampMissing
         }
-        let references = ASiCEContainerVerifier.parseReferences(xml: xml)
+        // A URI may appear with several digests. Match a complete pair from this signature.
+        struct Reference: Hashable {
+            let name: String
+            let digest: String
+        }
+        let references = Set(ASiCEContainerVerifier.parseReferences(xml: xml).lazy.map {
+            Reference(name: decodedURI($0.uri), digest: $0.digestBase64)
+        })
         for document in before.filter(isDataObject) {
             let digest = Data(SHA256.hash(data: document.data)).base64EncodedString()
-            guard references.contains(where: { decodedURI($0.uri) == document.name && $0.digestBase64 == digest }) else {
+            guard references.contains(Reference(name: document.name, digest: digest)) else {
                 throw Failure.notCovered(document.name)
             }
         }
