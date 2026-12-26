@@ -379,6 +379,10 @@ final class EZZKStatusChecker {
         inFlight.remove(id)
     }
 
+    var deletionFailureMessage: String {
+        evidenceStore.loadError ?? numberPool.loadError ?? Self.busyDeleteMessage
+    }
+
     /// Deletes a register row ("Vymazať z evidencie") and drops its number from the pool,
     /// so a deleted row's number is never offered to a new conversion. A row ZaKo still
     /// signs or the checker still sends is refused: its later write would bring it back.
@@ -388,7 +392,7 @@ final class EZZKStatusChecker {
         defer { changeCount += 1 }
         guard let record = evidenceStore.recordForDeletion(id: id) else { return false }
         // A crash between the writes must never leave a reusable number without a row.
-        if let number = record.evidenceNumber { numberPool.remove(number) }
+        if let number = record.evidenceNumber, !numberPool.remove(number) { return false }
         return evidenceStore.delete(id: id)
     }
 

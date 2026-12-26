@@ -213,7 +213,7 @@ public final class LocalEvidenceStore: @unchecked Sendable {
     private var revision: UInt64 = 0
     // Every atomic replacement has a new file identity. A store opened before another
     // writer's checkpoint must never replace it with its own stale copy.
-    private struct FileVersion: Equatable {
+    struct FileVersion: Equatable {
         let inode: ino_t
         let seconds: Int
         let nanoseconds: Int

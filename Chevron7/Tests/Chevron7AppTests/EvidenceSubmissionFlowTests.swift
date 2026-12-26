@@ -631,6 +631,26 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         XCTAssertEqual(reopened.record(id: row.id)?.status, .queuedForSubmission)
     }
 
+    func testFailedPoolWritePreservesTheRowAndReportsTheDeletionFailure() throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let (checker, store) = makeChecker(mode: .test, submitter: ScriptedSubmitter([]),
+                                           lookup: ScriptedLookup([]), clock: clock)
+        let number = "1563-260924-5"
+        pool.add(.init(number: number, mode: .test, allocatedAt: clock.now))
+        let row = try addRow(.recordUnsigned, number: number, to: store, clock: clock)
+        let file = storeRoot.appendingPathComponent("Evidence/allocated-numbers.json")
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path) }
+
+        XCTAssertFalse(checker.delete(id: row.id))
+        XCTAssertEqual(checker.deletionFailureMessage, try XCTUnwrap(pool.loadError))
+        XCTAssertNotNil(store.record(id: row.id))
+        let reopened = LocalEvidenceStore(directory: storeRoot)
+        XCTAssertNotNil(reopened.record(id: row.id))
+        let used = EvidenceRecord.usedEvidenceNumbers(in: reopened.records, mode: .test)
+        XCTAssertNil(EvidenceNumberPool(directory: storeRoot).reusable(mode: .test, at: clock.now, excluding: used))
+    }
+
     func testContendedDeleteRetiresTheNumberBeforeTryingToRemoveTheRow() throws {
         let clock = TestClock("2026-09-24T10:00:00Z")
         let (checker, store) = makeChecker(mode: .test, submitter: ScriptedSubmitter([]),

@@ -56,6 +56,40 @@ final class EvidenceNumberPoolTests: XCTestCase {
         XCTAssertNil(reopenedAgain.reusable(mode: .test, at: allocatedAt, excluding: []))
     }
 
+    func testOpenPoolsPreserveIndependentAllocationsAndNeverReviveSpentNumbers() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let now = Date()
+        let first = EvidenceNumberPool(directory: directory)
+        first.add(.init(number: "spent", mode: .test, allocatedAt: now))
+        let second = EvidenceNumberPool(directory: directory)
+        second.add(.init(number: "fresh", mode: .test, allocatedAt: now))
+
+        XCTAssertTrue(first.remove("spent"))
+        XCTAssertEqual(second.reusable(mode: .test, at: now, excluding: [])?.number, "fresh")
+        second.add(.init(number: "next", mode: .test, allocatedAt: now))
+
+        let reopened = EvidenceNumberPool(directory: directory)
+        XCTAssertEqual(reopened.reusable(mode: .test, at: now, excluding: [])?.number, "fresh")
+        XCTAssertEqual(reopened.reusable(mode: .test, at: now, excluding: ["fresh"])?.number, "next")
+        XCTAssertNil(reopened.reusable(mode: .test, at: now, excluding: ["fresh", "next"]))
+    }
+
+    func testReplacedUnreadablePoolIsNotRewrittenFromAnOlderSnapshot() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let pool = EvidenceNumberPool(directory: directory)
+        pool.add(.init(number: "old", mode: .test, allocatedAt: Date()))
+        let url = directory.appendingPathComponent("Evidence/allocated-numbers.json")
+        let unreadable = Data("invalid".utf8)
+        try unreadable.write(to: url, options: .atomic)
+
+        XCTAssertFalse(pool.remove("old"))
+        XCTAssertNotNil(pool.loadError)
+        XCTAssertNil(pool.reusable(mode: .test, at: Date(), excluding: []))
+        XCTAssertEqual(try Data(contentsOf: url), unreadable)
+    }
+
     func testUnreadableFileIsNeverOverwritten() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
