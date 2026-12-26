@@ -1,0 +1,1 @@
+- **Aj rozsiahle naskenované dokumenty môžete previesť do PDF/A.** Chevron7 pri väčšom počte strán správne načíta údaje na konci PDF.

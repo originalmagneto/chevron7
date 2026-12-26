@@ -129,6 +129,43 @@ final class PDFAConverterTests: XCTestCase {
         XCTAssertTrue(String(decoding: delivered, as: UTF8.self).contains("pdfaid:part=\"2\""))
     }
 
+    func testRasterModeRejectsAnUnrenderablePageInsteadOfDroppingIt() throws {
+        let source = PDFDocument()
+        for width in [24, 1, 24] {
+            let page = PDFPage()
+            page.setBounds(CGRect(x: 0, y: 0, width: width, height: 24), for: .mediaBox)
+            source.insert(page, at: source.pageCount)
+        }
+        XCTAssertEqual(source.pageCount, 3)
+        XCTAssertThrowsError(try PDFAConverter().convert(document: source, mode: .rasterGuaranteed)) {
+            XCTAssertEqual($0 as? PDFAError, .rasterizationFailed(page: 2))
+        }
+        XCTAssertThrowsError(try PDFAConverter.rasterizedPDFData(document: PDFDocument())) {
+            XCTAssertEqual($0 as? PDFAError, .emptyDocument)
+        }
+    }
+
+    func testRasterModeReadsTheTrailerBeyondALargeCrossReferenceTable() throws {
+        let source = PDFDocument()
+        for index in 0..<68 {
+            let page = PDFPage()
+            page.setBounds(CGRect(x: 0, y: 0, width: 24, height: 24), for: .mediaBox)
+            source.insert(page, at: index)
+        }
+        let output = try PDFAConverter().convert(document: source, mode: .rasterGuaranteed)
+        XCTAssertEqual(PDFDocument(data: output)?.pageCount, source.pageCount)
+        let root = try XCTUnwrap(PDFObjectScanner.rootObjectNumber(in: output))
+        XCTAssertNotNil(PDFObjectScanner.catalogDictionary(number: root.objectNumber, in: output))
+    }
+
+    func testRootScannerReadsXrefStreamDictionaryAndRejectsAnUnrelatedObject() {
+        let stream = "3 0 obj\n<< /Type /XRef /Size 4 /Root 1 0 R /Length 0 >>\nstream\nendstream\nendobj"
+        let tail = "\nstartxref\n0\n%%EOF\n"
+        XCTAssertEqual(PDFObjectScanner.rootObjectNumber(in: Data((stream + tail).utf8))?.objectNumber, 1)
+        let other = "3 0 obj\n<< /Type /Page /Root 2 0 R >>\nendobj"
+        XCTAssertNil(PDFObjectScanner.rootObjectNumber(in: Data((other + tail).utf8)))
+    }
+
     func testRasterModeFlattensAndPreservesPageCount() throws {
         let source = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.typicalContractPDF()))
         let converter = PDFAConverter()

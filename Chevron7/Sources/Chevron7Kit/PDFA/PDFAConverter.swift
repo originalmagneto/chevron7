@@ -20,6 +20,7 @@ public enum PDFAError: LocalizedError, Equatable, Sendable {
     case rootNotFound
     case catalogNotFound(Int)
     case serializationFailed
+    case rasterizationFailed(page: Int)
     case normalizerUnavailable
     case normalizedOutputInvalid(issues: [String])
 
@@ -32,6 +33,8 @@ public enum PDFAError: LocalizedError, Equatable, Sendable {
         case .rootNotFound: return "PDF nemá čitateľný koreňový katalóg."
         case .catalogNotFound(let num): return "Katalógová objekt #\(num) sa nepodarilo načítať."
         case .serializationFailed: return "Serializácia PDF zlyhala."
+        case .rasterizationFailed(let page):
+            return "Stranu č. \(page) sa nepodarilo spracovať. Aby v PDF nechýbala žiadna strana, prevod sa zastavil."
         case .normalizerUnavailable:
             return "PDF/A normalizácia nie je dostupná. Skontrolujte inštaláciu aplikácie Chevron7 a skúste znova."
         case .normalizedOutputInvalid(let issues):
@@ -157,28 +160,30 @@ public struct PDFAConverter: Sendable {
     }
 
     static func rasterize(document: PDFDocument, dpi: CGFloat = 200) throws -> Data {
+        guard document.pageCount > 0 else { throw PDFAError.emptyDocument }
         let scale = dpi / 72.0
         var pageImages: [(image: CGImage, widthPt: CGFloat, heightPt: CGFloat)] = []
 
         for index in 0..<document.pageCount {
             guard let page = document.page(at: index),
-                  let image = Self.renderPageImage(page: page, scale: scale) else { continue }
+                  let image = Self.renderPageImage(page: page, scale: scale) else {
+                throw PDFAError.rasterizationFailed(page: index + 1)
+            }
             let width = ceil(CGFloat(image.width) / scale)
             let height = ceil(CGFloat(image.height) / scale)
             pageImages.append((image, width, height))
         }
 
-        return Self.buildJPEGPDF(pages: pageImages, quality: 0.82)
+        return try Self.buildJPEGPDF(pages: pageImages, quality: 0.82)
     }
     public static func rasterizedPDFData(document: PDFDocument) throws -> Data {
         try rasterize(document: document)
     }
 
 
-    /// PDF s JPEG (DCTDecode) stránkami — raster PDF/A má tak desiatky KB, nie desiatky MB.
     static func buildJPEGPDF(pages: [(image: CGImage, widthPt: CGFloat, heightPt: CGFloat)],
-                             quality: CGFloat) -> Data {
-        precondition(!pages.isEmpty, "Žiadne stránky na rasterizáciu")
+                             quality: CGFloat) throws -> Data {
+        guard !pages.isEmpty else { throw PDFAError.emptyDocument }
         var out = Data([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x37, 0x0A,
                         0x25, 0xF6, 0xE4, 0xFC, 0xDF, 0x0A])
         var offsets: [Int] = []
@@ -206,7 +211,9 @@ public struct PDFAConverter: Sendable {
             let contentObject = pageObject + 1
             let imageObject = pageObject + 2
 
-            let jpeg = Self.jpegData(from: page.image, quality: quality) ?? Data()
+            guard let jpeg = Self.jpegData(from: page.image, quality: quality), !jpeg.isEmpty else {
+                throw PDFAError.rasterizationFailed(page: index + 1)
+            }
             let content = "q\n\(page.widthPt) 0 0 \(page.heightPt) 0 0 cm\n/Im0 Do\nQ"
             let pageBody = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 \(page.widthPt) \(page.heightPt)]"
                 + " /Resources << /XObject << /Im0 \(imageObject) 0 R >> >>"
@@ -266,8 +273,12 @@ public struct PDFAConverter: Sendable {
         let outputSize = rotation % 180 == 0
             ? bounds.size
             : CGSize(width: bounds.height, height: bounds.width)
-        let width = max(Int(outputSize.width * scale), 8)
-        let height = max(Int(outputSize.height * scale), 8)
+        guard scale > 0,
+              let pixelWidth = Int(exactly: (outputSize.width * scale).rounded(.down)),
+              let pixelHeight = Int(exactly: (outputSize.height * scale).rounded(.down)) else { return nil }
+        let width = max(pixelWidth, 8)
+        let height = max(pixelHeight, 8)
+        guard width <= Int.max / 4 / height else { return nil }
         guard let ctx = CGContext(
             data: nil,
             width: width,
@@ -413,13 +424,21 @@ public enum PDFObjectScanner {
               let xrefOffset = Int(rawOffset.trimmingCharacters(in: CharacterSet.whitespaces)),
               xrefOffset >= 0, xrefOffset < data.count else { return nil }
 
-        let regionEnd = min(xrefOffset + 4096, data.count)
-        let region = String(decoding: data.subdata(in: xrefOffset..<regionEnd), as: UTF8.self)
-
-        guard let rootRange = region.range(of: "/Root") else { return nil }
-        let rest = region[rootRange.upperBound...]
-        let nums = rest.split { $0 == " " || $0 == "\n" || $0 == "\r" || $0 == ">" }
-        guard nums.count >= 2, let num = Int(nums[0].trimmingCharacters(in: .whitespaces)) else { return nil }
+        // A classic table can be arbitrarily long. Read only the trailer dictionary
+        // belonging to this revision. A cross-reference stream carries it inline.
+        let section = data[(data.startIndex + xrefOffset)...]
+        let dictionary: String
+        if section.starts(with: "xref".utf8) {
+            guard let end = section.range(of: Data("startxref".utf8))?.lowerBound,
+                  let trailer = section[..<end].range(of: Data("trailer".utf8)),
+                  let value = catalogDictionary(at: trailer.upperBound, in: data[..<end]) else { return nil }
+            dictionary = value
+        } else {
+            guard let value = catalogDictionary(at: xrefOffset, in: data),
+                  value.range(of: #"/Type\s*/XRef\b"#, options: .regularExpression) != nil else { return nil }
+            dictionary = value
+        }
+        guard let num = integerReference(named: "Root", in: dictionary) else { return nil }
         return RootRef(objectNumber: num, xrefOffset: xrefOffset)
     }
 
