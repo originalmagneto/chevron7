@@ -974,19 +974,31 @@ final class ZakoSessionStore {
     }
 
     private func securityElementsChanged(from old: [SecurityElement]) {
-        guard !resettingSecurityReview, old != securityElements else { return }
+        guard !resettingSecurityReview else { return }
+        // Filtering by page preserves an equal prefix and suffix. Compare only the middle,
+        // usually the single finding being dragged, even when a page occurs on both sides.
+        let updated = securityElements
+        var start = 0, oldEnd = old.count, newEnd = updated.count
+        while start < oldEnd, start < newEnd, old[start] == updated[start] { start += 1 }
+        while start < oldEnd, start < newEnd, old[oldEnd - 1] == updated[newEnd - 1] {
+            oldEnd -= 1
+            newEnd -= 1
+        }
+        let before = old[start..<oldEnd], after = updated[start..<newEnd]
+        guard !before.isEmpty || !after.isEmpty else { return }
         attestation.noSecurityElementsConfirmed = false
         reconcileBlankPagesWithConfirmedElements()
-        let pages = Set((old + securityElements).flatMap { [$0.pageIndex] + ($0.newDocumentPageIndex.map { [$0] } ?? []) })
+        let pages = Set((before + after).flatMap { [$0.pageIndex] + ($0.newDocumentPageIndex.map { [$0] } ?? []) })
         func affects(_ element: SecurityElement, page: Int) -> Bool {
             element.pageIndex == page || (element.observation == .physicalOriginal && element.newDocumentPageIndex == page)
         }
-        for page in pages where old.filter({ affects($0, page: page) }) != securityElements.filter({ affects($0, page: page) }) {
+        for page in pages where before.filter({ affects($0, page: page) }) != after.filter({ affects($0, page: page) }) {
             reviewedNonEmptyPages.remove(page)
             invalidateTrainingPage(page)
         }
         // Changed or deleted crops must not continue teaching their previous label or geometry.
-        let changed = old.filter { prior in !securityElements.contains(prior) }
+        // Keep the full membership check because an identical crop may survive outside the middle.
+        let changed = before.filter { prior in !updated.contains(prior) }
         let bank = exampleBank
         if !changed.isEmpty {
             enqueueBankWork { for element in changed { try await bank.remove(id: element.id) } }
@@ -995,7 +1007,7 @@ final class ZakoSessionStore {
         // must still teach the detector: record it again with its new content. Review-state
         // changes record themselves in `updateReviewState`.
         for prior in changed where prior.reviewState == .confirmed {
-            if let current = securityElements.first(where: { $0.id == prior.id }), current.reviewState == .confirmed {
+            if let current = updated.first(where: { $0.id == prior.id }), current.reviewState == .confirmed {
                 recordReviewDecision(current, state: .confirmed)
             }
         }
