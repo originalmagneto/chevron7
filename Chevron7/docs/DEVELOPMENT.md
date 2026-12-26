@@ -50,6 +50,15 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 
 On some machines `SecurityElementsDetectorTests` exceeds the 60 second limit and takes the rest of the run down; `--skip SecurityElementsDetectorTests` helps. Run the engine's machine mode tests from a path without spaces, otherwise some of them do not find their resources (`%20` in the path). Tests never touch the real `~/Library/Application Support/Chevron7`, `~/Library/Caches/Chevron7` or named `UserDefaults` suites; `RealStorageGuard` fails a test that does (see CLAUDE.md).
 
+Run browser checks from `Chevron7/` with Node.js. The first three commands need no downloaded portal scripts. For the last command, use the reviewed scripts from `scripts/portal-checksums.txt` in `.build/portal-fixtures`. The download helper `scripts/fetch-portal-fixtures.sh` contacts public portals. Review checksum changes before replay. Omitting `--require-fixtures` allows a partial offline run and reports skipped groups.
+
+```bash
+node scripts/ditec-harness.mjs
+node scripts/background-harness.mjs
+node --test scripts/portal-contract.test.mjs
+node scripts/portal-contract.mjs --require-fixtures
+```
+
 Optional live tests:
 
 ```bash
