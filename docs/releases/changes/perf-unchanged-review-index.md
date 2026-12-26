@@ -1,0 +1,1 @@
+- **Úpravy návrhov bezpečnostných prvkov sú pri väčšom počte uložených príkladov rýchlejšie.** Ak sa pri kontrole zoznam príkladov ani skontrolovaných strán nezmení, Chevron7 ich zbytočne neukladá znova.
