@@ -1,0 +1,1 @@
+- **Podpis z Kľúčenky zachová odkazy a poznámky na strane PDF.** Ak ich má dokument uložené v samostatnom zozname, podpis už nezmení rozmery strany ani neprekryje zoznam odkazov. Ak sa zoznam nedá bezpečne prečítať, podpisovanie sa zastaví.
