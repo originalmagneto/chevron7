@@ -1,0 +1,1 @@
+- **Viditeľný podpis na konci dlhého PDF sa pripraví rýchlejšie.** Rozdiel pocítite najmä pri podpisovaní rozsiahlych skenov.

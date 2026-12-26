@@ -31,7 +31,10 @@ final class ZakoSessionStore {
     @ObservationIgnored var pdfaFromSignedRunner = PdfaFromSignedRunner()
     var sourceURL: URL?
     var document: PDFDocument?
-    var documentData: Data?
+    var documentData: Data? {
+        didSet { cachedTrainingDigest = nil }
+    }
+    @ObservationIgnored private var cachedTrainingDigest: String?
     let exampleBank: ExampleBank
     var bankRecorderFactory: (ExampleBank, String) -> ExampleBankRecorder = { bank, version in
         ExampleBankRecorder(bank: bank, detectorVersion: version)
@@ -688,23 +691,33 @@ final class ZakoSessionStore {
         if remoteHost != nil, !sendsPagesAway {
             pipeline = DetectionPipeline(builtin: pipeline.builtin, llmProvider: nil)
         }
-        let detectionOutcome = await Task.detached(priority: .userInitiated) { [doc, pipeline] in
-            await pipeline.detectWithStatus(in: doc.value, pageAnalyses: baseAnalysis.pageAnalyses)
-        }.value
+        let recall = recallingReviewedPages && selectedSettings.learnFromReviews
+        let digest = recall ? trainingDocumentDigest : nil
+        let detected: [SecurityElement]
+        if let digest, selectedSettings.aiMode == .builtInOnDevice,
+           pipeline.builtin is LayeredDetectionProvider, pipeline.llmProvider == nil,
+           let saved = await completeReview(for: digest, analysis: baseAnalysis) {
+            detected = saved
+        } else {
+            guard analysisRecordID == currentRecordID, !Task.isCancelled else { return }
+            let outcome = await Task.detached(priority: .userInitiated) { [doc, pipeline] in
+                await pipeline.detectWithStatus(in: doc.value, pageAnalyses: baseAnalysis.pageAnalyses)
+            }.value
+            guard analysisRecordID == currentRecordID, !Task.isCancelled else { return }
+            if let failureMessage = outcome.failureMessage {
+                analysisWarning = "\(failureMessage) Vstavaná detekcia zostáva aktívna."
+            }
+            if let bankLoadError = await exampleBank.loadError, !bankWarningShown {
+                showBankWarningOnce(bankLoadError)
+            }
+            // A review can change while detection runs. Always read it again here.
+            if let digest, let pages = try? await exampleBank.reviewedPages() {
+                detected = ReviewedPageRecall.apply(to: outcome.elements, documentSHA256: digest, reviewedPages: pages)
+            } else {
+                detected = outcome.elements
+            }
+        }
         guard analysisRecordID == currentRecordID, !Task.isCancelled else { return }
-        if let failureMessage = detectionOutcome.failureMessage {
-            analysisWarning = "\(failureMessage) Vstavaná detekcia zostáva aktívna."
-        }
-        if let bankLoadError = await exampleBank.loadError, !bankWarningShown {
-            showBankWarningOnce(bankLoadError)
-        }
-        var detected = detectionOutcome.elements
-        if recallingReviewedPages, selectedSettings.learnFromReviews, let documentData,
-           let reviewedPages = try? await exampleBank.reviewedPages() {
-            detected = ReviewedPageRecall.apply(
-                to: detected, documentSHA256: AttestationClauseGenerator.sha256Hex(of: documentData),
-                reviewedPages: reviewedPages)
-        }
 
         let manualElements = securityElements.filter { !$0.detectedByAI }
         var merged = enrich(detected)
@@ -751,6 +764,30 @@ final class ZakoSessionStore {
         }
         isAnalyzing = false
         analysisProgressText = ""
+    }
+
+    /// The local detector visits only nonempty pages. Skip it only when recall
+    /// would replace every result. An empty set of boxes is a valid page review.
+    private func completeReview(for digest: String, analysis: DocumentAnalysis) async -> [SecurityElement]? {
+        guard analysis.nonEmptyPages > 0 else { return nil }
+        // Opening the same PDF again can race a queued edit from the previous session.
+        await waitForBankWrites()
+        let writes = bankWork
+        guard let pages = try? await exampleBank.reviewedPages(), writes == bankWork else { return nil }
+        let matching = pages.filter { $0.documentSHA256 == digest }
+        guard matching.count == analysis.nonEmptyPages else { return nil }
+        var needed = Set(analysis.pageAnalyses.lazy.filter { !$0.isEmpty }.map(\.pageIndex))
+        for page in matching {
+            guard needed.remove(page.pageIndex) != nil else { return nil }
+            for item in page.boxes {
+                let box = item.box
+                guard item.kind.visualKind == item.kind,
+                      box.x >= 0, box.y >= 0, box.width > 0, box.height > 0,
+                      box.x + box.width <= 1, box.y + box.height <= 1 else { return nil }
+            }
+        }
+        guard needed.isEmpty else { return nil }
+        return ReviewedPageRecall.apply(to: [], documentSHA256: digest, reviewedPages: matching)
     }
 
     private func enrich(_ elements: [SecurityElement]) -> [SecurityElement] {
@@ -882,13 +919,43 @@ final class ZakoSessionStore {
     /// bank like a single one, and a rejected finding can be returned to review from its row.
     @discardableResult
     func rejectAllPendingElements(onPage pageIndex: Int? = nil) -> Int {
-        let ids = securityElements
-            .filter { $0.reviewState == .pending && (pageIndex == nil || $0.pageIndex == pageIndex) }
-            .map(\.id)
-        for id in ids {
-            rejectSecurityElement(id: id)
+        var updated = securityElements
+        let pending = updated.indices.filter {
+            updated[$0].reviewState == .pending && (pageIndex == nil || updated[$0].pageIndex == pageIndex)
         }
-        return ids.count
+        guard !pending.isEmpty else { return 0 }
+        for index in pending { updated[index].reviewState = .rejected }
+
+        // We know every edit here. Publish once and apply the same page and crop invalidations
+        // directly, without rediscovering the changes by diffing the whole document for each row.
+        resettingSecurityReview = true
+        securityElements = updated
+        resettingSecurityReview = false
+        reconcileBlankPagesWithConfirmedElements()
+
+        let hash = documentData.map { AttestationClauseGenerator.sha256Hex(of: $0) }
+        let bank = exampleBank
+        func invalidate(_ page: Int) {
+            reviewedNonEmptyPages.remove(page)
+            if let hash {
+                enqueueBankWork { try await bank.invalidateReviewedPage(documentSHA256: hash, pageIndex: page) }
+            }
+        }
+        // Keep each bank operation independently recoverable and in the original decision order.
+        for index in pending {
+            let element = updated[index]
+            invalidate(element.pageIndex)
+            if element.observation == .physicalOriginal, let output = element.newDocumentPageIndex,
+               output != element.pageIndex {
+                invalidate(output)
+            }
+            enqueueBankWork { try await bank.remove(id: element.id) }
+            recordReviewDecision(element, state: .rejected)
+            if selectedElementID == element.id { selectedElementID = nil }
+        }
+        touchReview()
+        recomputePreflight()
+        return pending.count
     }
 
     func unmarkPageReviewed(_ pageIndex: Int) {
@@ -924,27 +991,48 @@ final class ZakoSessionStore {
         }
     }
 
+    // A drag invalidates the same training page repeatedly. Reuse its document key
+    // until the underlying bytes change, and capture that key before queuing work.
+    private var trainingDocumentDigest: String? {
+        if let cachedTrainingDigest { return cachedTrainingDigest }
+        guard let documentData else { return nil }
+        let digest = AttestationClauseGenerator.sha256Hex(of: documentData)
+        cachedTrainingDigest = digest
+        return digest
+    }
+
     private func invalidateTrainingPage(_ pageIndex: Int) {
-        guard let documentData else { return }
-        let hash = AttestationClauseGenerator.sha256Hex(of: documentData)
+        guard let hash = trainingDocumentDigest else { return }
         let bank = exampleBank
         enqueueBankWork { try await bank.invalidateReviewedPage(documentSHA256: hash, pageIndex: pageIndex) }
     }
 
     private func securityElementsChanged(from old: [SecurityElement]) {
-        guard !resettingSecurityReview, old != securityElements else { return }
+        guard !resettingSecurityReview else { return }
+        // Filtering by page preserves an equal prefix and suffix. Compare only the middle,
+        // usually the single finding being dragged, even when a page occurs on both sides.
+        let updated = securityElements
+        var start = 0, oldEnd = old.count, newEnd = updated.count
+        while start < oldEnd, start < newEnd, old[start] == updated[start] { start += 1 }
+        while start < oldEnd, start < newEnd, old[oldEnd - 1] == updated[newEnd - 1] {
+            oldEnd -= 1
+            newEnd -= 1
+        }
+        let before = old[start..<oldEnd], after = updated[start..<newEnd]
+        guard !before.isEmpty || !after.isEmpty else { return }
         attestation.noSecurityElementsConfirmed = false
         reconcileBlankPagesWithConfirmedElements()
-        let pages = Set((old + securityElements).flatMap { [$0.pageIndex] + ($0.newDocumentPageIndex.map { [$0] } ?? []) })
+        let pages = Set((before + after).flatMap { [$0.pageIndex] + ($0.newDocumentPageIndex.map { [$0] } ?? []) })
         func affects(_ element: SecurityElement, page: Int) -> Bool {
             element.pageIndex == page || (element.observation == .physicalOriginal && element.newDocumentPageIndex == page)
         }
-        for page in pages where old.filter({ affects($0, page: page) }) != securityElements.filter({ affects($0, page: page) }) {
+        for page in pages where before.filter({ affects($0, page: page) }) != after.filter({ affects($0, page: page) }) {
             reviewedNonEmptyPages.remove(page)
             invalidateTrainingPage(page)
         }
         // Changed or deleted crops must not continue teaching their previous label or geometry.
-        let changed = old.filter { prior in !securityElements.contains(prior) }
+        // Keep the full membership check because an identical crop may survive outside the middle.
+        let changed = before.filter { prior in !updated.contains(prior) }
         let bank = exampleBank
         if !changed.isEmpty {
             enqueueBankWork { for element in changed { try await bank.remove(id: element.id) } }
@@ -953,7 +1041,7 @@ final class ZakoSessionStore {
         // must still teach the detector: record it again with its new content. Review-state
         // changes record themselves in `updateReviewState`.
         for prior in changed where prior.reviewState == .confirmed {
-            if let current = securityElements.first(where: { $0.id == prior.id }), current.reviewState == .confirmed {
+            if let current = updated.first(where: { $0.id == prior.id }), current.reviewState == .confirmed {
                 recordReviewDecision(current, state: .confirmed)
             }
         }

@@ -218,6 +218,38 @@ final class SigningSessionStore {
         case cancelled
     }
 
+    struct BatchCounts: Equatable {
+        var pending = 0
+        var signed = 0
+        var failed = 0
+        var skipped = 0
+        var cancelled = 0
+    }
+
+    /// Take one snapshot for the labels, progress bar and accessibility values.
+    /// Read only the state, without copying documents into filtered arrays.
+    var batchCounts: BatchCounts {
+        let items = batchItems
+        var counts = BatchCounts()
+        for index in items.indices {
+            switch items[index].state {
+            case .pending: counts.pending += 1
+            case .signing: break
+            case .signed: counts.signed += 1
+            case .failed: counts.failed += 1
+            case .skipped: counts.skipped += 1
+            case .cancelled: counts.cancelled += 1
+            }
+        }
+        return counts
+    }
+
+    private func updateBatchCounts() {
+        let counts = batchCounts
+        batchCompletedCount = counts.signed
+        batchFailedCount = counts.failed
+    }
+
     struct BatchItem: Identifiable, Hashable {
         let id: UUID
         let displayName: String
@@ -1284,6 +1316,11 @@ final class SigningSessionStore {
         queue.filter { $0.status == .ready || $0.status == .failed }
     }
 
+    /// Match firstIndex semantics. Each map is valid only for the current synchronous pass.
+    private static func firstPositions<Item: Identifiable>(in items: [Item]) -> [Item.ID: Int] {
+        Dictionary(items.indices.lazy.map { (items[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     func prepareBatch(ids: [UUID]) async {
         guard !externalSigningIsBusy() else { return }
         guard !isLoadingDrop, !isSigning, batchPhase != .preflighting, batchPhase != .signing else { return }
@@ -1303,11 +1340,14 @@ final class SigningSessionStore {
         var seenURLs = Set<URL>()
         var selectedItems: [SigningQueueItem] = []
         var inputErrors: [String] = []
+        let queuePositions = ids.count > 1 ? Self.firstPositions(in: queue) : [:]
         for id in ids {
-            guard let item = queue.first(where: { $0.id == id }) else {
+            let position = ids.count == 1 ? queue.firstIndex { $0.id == id } : queuePositions[id]
+            guard let position else {
                 inputErrors.append("Dokument s identifikátorom \(id.uuidString) sa nenachádza vo fronte.")
                 continue
             }
+            let item = queue[position]
             guard item.status == .ready || item.status == .failed else {
                 inputErrors.append("Dokument \(item.displayName) nie je pripravený na podpis.")
                 continue
@@ -1388,8 +1428,9 @@ final class SigningSessionStore {
         let inspections = await signingProvider.inspectInputSignatures(
             in: inspectableItems.map(\.url))
         guard batchGeneration == generation else { return }
+        let inspectionPositions = Self.firstPositions(in: batchItems)
         for item in inspectableItems {
-            guard let batchIndex = batchItems.firstIndex(where: { $0.id == item.id }) else {
+            guard let batchIndex = inspectionPositions[item.id] else {
                 continue
             }
             let inspection = inspections[EnginePaths.canonical(item.url)]
@@ -1485,9 +1526,10 @@ final class SigningSessionStore {
                 pageCount: nil) {
                 blockingErrors.append(placementError)
             } else if let placement = snapshot.visualPlacement {
+                let stampPositions = Self.firstPositions(in: batchItems)
                 for item in selectedItems {
                     guard let document = documents[item.id],
-                          let batchIndex = batchItems.firstIndex(where: { $0.id == item.id }) else {
+                          let batchIndex = stampPositions[item.id] else {
                         continue
                     }
                     // Each document gets its own page: the place chosen in one preview
@@ -1681,8 +1723,7 @@ final class SigningSessionStore {
                     queue[queueIndex].signedOutputURL = output.outputURL
                     queue[queueIndex].errorMessage = nil
                 }
-                batchCompletedCount = batchItems.filter { $0.state == .signed }.count
-                batchFailedCount = batchItems.filter { $0.state == .failed }.count
+                updateBatchCounts()
             } catch is BatchCancellationError {
                 return
             } catch {
@@ -1694,7 +1735,7 @@ final class SigningSessionStore {
                     queue[queueIndex].status = .failed
                     queue[queueIndex].errorMessage = message
                 }
-                batchFailedCount = batchItems.filter { $0.state == .failed }.count
+                batchFailedCount = batchCounts.failed
                 // The person already asked to stop: nothing is left to decide.
                 if batchStopsAfterCurrent { break }
                 batchErrorDecisionRequest = BatchFailureDecisionRequest(
@@ -1726,8 +1767,7 @@ final class SigningSessionStore {
         } else {
             batchPhase = .completed
         }
-        batchCompletedCount = batchItems.filter { $0.state == .signed }.count
-        batchFailedCount = batchItems.filter { $0.state == .failed }.count
+        updateBatchCounts()
         batchPIN = nil
     }
 
@@ -1766,8 +1806,7 @@ final class SigningSessionStore {
         batchErrorDecisionRequest = nil
         batchPIN = nil
         batchPhase = .cancelled
-        batchCompletedCount = batchItems.filter { $0.state == .signed }.count
-        batchFailedCount = batchItems.filter { $0.state == .failed }.count
+        updateBatchCounts()
     }
 
     func retryFailedBatchItems() async {
@@ -1779,8 +1818,7 @@ final class SigningSessionStore {
         guard batchPhase == .ready else { return }
         let preparedByID = Dictionary(uniqueKeysWithValues: batchItems.map { ($0.id, $0) })
         batchItems = previousItems.map { preparedByID[$0.id] ?? $0 }
-        batchCompletedCount = batchItems.filter { $0.state == .signed }.count
-        batchFailedCount = batchItems.filter { $0.state == .failed }.count
+        updateBatchCounts()
         // Retry only the bytes the user already approved. A replacement needs new consent.
         if previousItems.contains(where: { old in
             old.state == .failed && preparedByID[old.id]?.reviewedDigest != old.reviewedDigest
@@ -1891,8 +1929,7 @@ final class SigningSessionStore {
                     queue[queueIndex].errorMessage = nil
                 }
             }
-            batchCompletedCount = batchItems.filter { $0.state == .signed }.count
-            batchFailedCount = batchItems.filter { $0.state == .failed }.count
+            updateBatchCounts()
             batchCurrentIndex = nil
             batchPhase = .completed
             batchPIN = nil
@@ -1909,7 +1946,7 @@ final class SigningSessionStore {
                     queue[queueIndex].errorMessage = message
                 }
             }
-            batchFailedCount = batchItems.filter { $0.state == .failed }.count
+            batchFailedCount = batchCounts.failed
             batchPhase = .completed
             batchPIN = nil
         }
@@ -1943,7 +1980,7 @@ final class SigningSessionStore {
         batchItems[index].stampOmitted = true
         batchItems[index].stampPageIndex = nil
         batchItems[index].stampNote = "Bez vizuálnej pečiatky, podľa vašej voľby."
-        batchFailedCount = batchItems.filter { $0.state == .failed }.count
+        batchFailedCount = batchCounts.failed
         let planningError = planBatchOutputs(for: snapshot)
         batchOptionsError = Self.batchOptionsError(for: snapshot) ?? planningError
     }

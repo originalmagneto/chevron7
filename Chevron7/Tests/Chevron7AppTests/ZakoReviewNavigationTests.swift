@@ -75,6 +75,54 @@ final class ZakoReviewNavigationTests: XCTestCase {
         XCTAssertEqual(store.attestation.nonEmptyPageCount, 1)
     }
 
+    func testMiddleEditsPreserveOrderAndPhysicalPageMappings() async throws {
+        let store = try makeTwoPageStore()
+        let a = SecurityElement(kind: .officialStamp, pageIndex: 0, boundingBox: .zero, confidence: 1)
+        let b = SecurityElement(kind: .initial, pageIndex: 0, boundingBox: .zero, confidence: 1)
+        let other = SecurityElement(kind: .initial, pageIndex: 1, boundingBox: .zero, confidence: 1)
+        var physical = b
+        physical.observation = .physicalOriginal
+        physical.newDocumentPageIndex = 1
+
+        store.securityElements = [a, b, other, a]
+        store.reviewedNonEmptyPages = [0, 1]
+        store.securityElements = [a, other, b, a]
+        XCTAssertEqual(store.reviewedNonEmptyPages, [0, 1], "Order within each page did not change")
+        store.securityElements = [a, other, a, b]
+        XCTAssertEqual(store.reviewedNonEmptyPages, [1])
+
+        store.reviewedNonEmptyPages = [0, 1]
+        store.securityElements.insert(physical, at: 2)
+        XCTAssertTrue(store.reviewedNonEmptyPages.isEmpty)
+        store.reviewedNonEmptyPages = [0, 1]
+        store.securityElements[2].newDocumentPageIndex = nil
+        XCTAssertTrue(store.reviewedNonEmptyPages.isEmpty)
+        store.reviewedNonEmptyPages = [0, 1]
+        store.securityElements.remove(at: 2)
+        XCTAssertEqual(store.reviewedNonEmptyPages, [1])
+        await store.waitForBankWrites()
+        XCTAssertNil(store.analysisWarning)
+    }
+
+    func testIdenticalCropOutsideEditedRangeKeepsItsBankEntryUntilLastRemoval() async throws {
+        let store = try makeTwoPageStore()
+        let crop = SecurityElement(kind: .officialStamp, pageIndex: 0, boundingBox: .zero, confidence: 1)
+        let other = SecurityElement(kind: .initial, pageIndex: 1, boundingBox: .zero, confidence: 1)
+        store.securityElements = [other, crop, other, crop]
+        await store.waitForBankWrites()
+        try await store.exampleBank.add(BankEntry(id: crop.id, label: .kind(crop.kind),
+            documentSHA256: "synthetic", pageIndex: 0, box: crop.boundingBox,
+            featureVector: FeatureVector(values: [1]), detectorVersion: "test"))
+        store.securityElements.remove(at: 1)
+        await store.waitForBankWrites()
+        let retained = await store.exampleBank.entries()
+        XCTAssertEqual(retained.map(\.id), [crop.id])
+        store.securityElements.removeLast()
+        await store.waitForBankWrites()
+        let removed = await store.exampleBank.entries()
+        XCTAssertTrue(removed.isEmpty)
+    }
+
     private func makeTwoPageStore() throws -> ZakoSessionStore {
         let a4 = CGSize(width: 595, height: 842)
         let data = TestPDFBuilderApp.build(pages: [

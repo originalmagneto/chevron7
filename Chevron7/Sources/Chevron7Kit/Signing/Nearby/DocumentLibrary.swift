@@ -82,15 +82,16 @@ public enum DocumentLibrary {
     /// in iCloud and that `downloads` accepts start arriving.
     public static func list(_ grant: Data, downloads: (Item) -> Bool = { _ in true }) throws -> [Item] {
         try inFolder(grant) { folder in
-            let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey,
-                                             .fileSizeKey, .ubiquitousItemDownloadingStatusKey]
-            let found = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))
+            let basic: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey]
+            let keys = basic.union([.ubiquitousItemDownloadingStatusKey])
+            // Fetch metadata only for accepted names. A .icloud placeholder is already known to be remote.
+            let found = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [])
             var items = found.compactMap { file -> Item? in
                 var name = file.lastPathComponent
                 let placeholder = name.hasPrefix(".") && name.hasSuffix(".icloud")
                 if placeholder { name = String(name.dropFirst().dropLast(7)) }
                 guard !name.hasPrefix("."), kind(name) != nil,
-                      let info = try? file.resourceValues(forKeys: keys),
+                      let info = try? file.resourceValues(forKeys: placeholder ? basic : keys),
                       info.isRegularFile == true, info.isSymbolicLink != true else { return nil }
                 let url = folder.appendingPathComponent(name)
                 let local = !placeholder && info.ubiquitousItemDownloadingStatus != .notDownloaded
@@ -99,8 +100,11 @@ public enum DocumentLibrary {
                             isSigned: local ? isSigned(url, modified: modified, size: size) : nil)
             }
             items.sort { ($0.modified, $1.name) > ($1.modified, $0.name) }
-            for item in items.filter({ !$0.isLocal && $0.size <= maxBytes && downloads($0) }).prefix(automaticDownloads) {
+            var requested = 0
+            for item in items where !item.isLocal && item.size <= maxBytes && downloads(item) {
                 try? FileManager.default.startDownloadingUbiquitousItem(at: item.url)
+                requested += 1
+                if requested == automaticDownloads { break }
             }
             return items
         }

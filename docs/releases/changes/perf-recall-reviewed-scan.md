@@ -1,0 +1,1 @@
+- **Už skontrolovaný sken sa pri konverzii otvorí rýchlejšie.** Ak máte zapnuté učenie a pri tom istom dokumente ste skontrolovali všetky neprázdne strany, vstavaná detekcia obnoví vaše návrhy bez nového hľadania. Návrhy treba znova skontrolovať. Voľba „Znova analyzovať AI“ vždy spustí nové hľadanie.

@@ -1,0 +1,1 @@
+- **PDF s obrázkom podpisu sa pripraví rýchlejšie.** Pri podpisovaní certifikátom z Kľúčenky na Macu sa skracuje čakanie najmä pri väčšom obrázku podpisu.

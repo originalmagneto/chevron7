@@ -58,6 +58,56 @@ final class DocumentLibraryTests: XCTestCase {
         XCTAssertEqual(try DocumentLibrary.list(grant).first { $0.title == "a" }?.isSigned, true, "stale look")
     }
 
+    func testMixedFolderChecksMetadataAndDownloadsOnlyForEligibleDocuments() throws {
+        for name in ["notes.txt", "a.pdf.bak", ".hidden.pdf", ".notes.txt.icloud"] {
+            try plain.write(to: root.appendingPathComponent(name))
+        }
+        try manager.createDirectory(at: root.appendingPathComponent("folder.asice"), withIntermediateDirectories: false)
+        let local = root.appendingPathComponent("Žiadosť.PDF")
+        try signed.write(to: local)
+        try manager.createSymbolicLink(at: root.appendingPathComponent("alias.pdf"), withDestinationURL: local)
+        let placeholder = root.appendingPathComponent(".Návrh.pdf.icloud")
+        try plain.write(to: placeholder)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try manager.setAttributes([.modificationDate: date], ofItemAtPath: local.path)
+        try manager.setAttributes([.modificationDate: date.addingTimeInterval(10)], ofItemAtPath: placeholder.path)
+
+        var candidates: [String] = []
+        let listed = try DocumentLibrary.list(grant) { item in
+            candidates.append(item.name)
+            return false
+        }
+        XCTAssertEqual(listed.map(\.name), ["Návrh.pdf", "Žiadosť.PDF"])
+        XCTAssertEqual(listed.map(\.isLocal), [false, true])
+        XCTAssertEqual(listed.map(\.isSigned), [nil, true])
+        XCTAssertEqual(listed.map(\.size), [plain.count, signed.count])
+        XCTAssertEqual(listed.map(\.modified), [date.addingTimeInterval(10), date])
+        XCTAssertEqual(candidates, ["Návrh.pdf"])
+    }
+
+    func testPlaceholderDownloadsStopAtTwentyAcceptedFilesWithoutTruncatingTheList() throws {
+        for index in 0..<50 {
+            let placeholder = root.appendingPathComponent(".file-\(index).pdf.icloud")
+            try plain.write(to: placeholder)
+        }
+        let local = root.appendingPathComponent("local.pdf")
+        try signed.write(to: local)
+        try manager.createSymbolicLink(at: root.appendingPathComponent(".link.pdf.icloud"), withDestinationURL: local)
+        try manager.createDirectory(at: root.appendingPathComponent(".folder.pdf.icloud"), withIntermediateDirectories: false)
+        var considered: [String] = []
+        let listed = try DocumentLibrary.list(grant) { item in
+            considered.append(item.name)
+            return considered.count.isMultiple(of: 2)
+        }
+        XCTAssertEqual(listed.count, 51)
+        let remote = listed.filter { !$0.isLocal }
+        XCTAssertEqual(remote.count, 50)
+        XCTAssertTrue(remote.allSatisfy { $0.isSigned == nil && $0.size == plain.count })
+        XCTAssertEqual(considered, Array(remote.prefix(40).map(\.name)))
+        XCTAssertEqual(listed.first { $0.name == "local.pdf" }?.isSigned, true)
+        XCTAssertTrue(manager.fileExists(atPath: local.path))
+    }
+
     func testContainersKeepTheirKindAndShowTheirSignatures() throws {
         let xades = container("mimetype", "Zmluva.pdf", "META-INF/manifest.xml", "META-INF/signatures001.xml")
         let cades = container("a.txt", "META-INF/signature1.p7s")

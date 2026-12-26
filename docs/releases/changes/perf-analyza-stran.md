@@ -1,0 +1,1 @@
+- **Chevron7 rýchlejšie rozpozná prázdne strany v PDF.** Pri príprave na podpis alebo zaručenú konverziu sa počet neprázdnych strán zobrazí skôr, najmä pri dlhších skenoch.

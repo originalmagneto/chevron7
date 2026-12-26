@@ -33,7 +33,11 @@ enum SettingsStatus {
     }
 
     static func ezzk(mode: AppSettings.EZZKMode, state: EZZKAccountController.State,
-                     hasStoredCredentials: Bool, productionAllowed: Bool) -> [StatusPillModel] {
+                     hasStoredCredentials: Bool, productionAllowed: Bool, backgroundPaused: Bool = false) -> [StatusPillModel] {
+        if backgroundPaused {
+            return [StatusPillModel(tone: .attention, text: "Odhlásenie zlyhalo"),
+                    StatusPillModel(tone: .attention, text: "Odosielanie na pozadí pozastavené")]
+        }
         var pills: [StatusPillModel]
         switch mode {
         case .demo:

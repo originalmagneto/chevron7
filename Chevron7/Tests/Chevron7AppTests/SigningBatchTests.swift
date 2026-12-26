@@ -13,6 +13,27 @@ import Chevron7Kit
 
 @MainActor
 final class SigningBatchTests: XCTestCase {
+    func testBatchCountsTrackStateChangesWithoutCountingInFlightItemsAsDone() {
+        let store = makeStore(provider: RecordingSigningProvider())
+        typealias Counts = SigningSessionStore.BatchCounts
+        XCTAssertEqual(store.batchCounts, Counts())
+        let states: [SigningSessionStore.BatchItemState] = [
+            .pending, .pending, .signing, .signed, .signed, .failed, .skipped, .cancelled,
+        ]
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("batch.pdf")
+        store.batchItems = states.map {
+            .init(id: UUID(), displayName: "batch.pdf", url: url, state: $0)
+        }
+        let initial = store.batchCounts
+        XCTAssertEqual(initial, Counts(pending: 2, signed: 2, failed: 1, skipped: 1, cancelled: 1))
+        store.batchItems[2].state = .signed
+        store.batchItems[5].state = .pending
+        XCTAssertEqual(store.batchCounts, Counts(pending: 3, signed: 3, skipped: 1, cancelled: 1))
+        XCTAssertEqual(initial.signed, 2)
+        store.batchItems.removeAll()
+        XCTAssertEqual(store.batchCounts, Counts())
+    }
+
     func testLoadingADropHoldsTheSelectionAcrossCommands() async throws {
         let provider = RecordingSigningProvider()
         let store = makeStore(provider: provider)
@@ -789,6 +810,57 @@ final class SigningBatchTests: XCTestCase {
     }
 
 
+    func testBatchSelectionKeepsFirstQueueMatchAndRequestedOrder() async {
+        let store = makeStore(provider: RecordingSigningProvider())
+        let first = SigningSessionStore.SigningQueueItem(url: makePDF(named: "first.pdf"))
+        let second = SigningSessionStore.SigningQueueItem(url: makePDF(named: "second.pdf"))
+        let duplicate = SigningSessionStore.SigningQueueItem(id: first.id, url: second.url, status: .signed)
+        let alias = SigningSessionStore.SigningQueueItem(url: first.url.standardizedFileURL)
+        store.queue = [first, duplicate, second, alias]
+
+        await store.prepareBatch(ids: [second.id, first.id, alias.id, first.id])
+
+        XCTAssertEqual(store.batchPhase, .ready)
+        XCTAssertEqual(store.batchItems.map(\.id), [second.id, first.id])
+        XCTAssertEqual(store.batchItems.map(\.url), [second.url, first.url])
+    }
+
+    func testBatchMissingIDsBlockTheSelectionInRequestedOrder() async {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let item = SigningSessionStore.SigningQueueItem(url: makePDF(named: "selected.pdf"))
+        let missing = [UUID(), UUID()]
+        store.queue = [item]
+
+        await store.prepareBatch(ids: [missing[0], item.id, missing[1]])
+
+        XCTAssertEqual(store.batchPhase, .idle)
+        XCTAssertEqual(store.batchItems.map(\.state), [.failed])
+        XCTAssertEqual(store.lastError?.components(separatedBy: " ").filter { UUID(uuidString: $0) != nil },
+                       missing.map(\.uuidString))
+        let inspections = await provider.bulkInspectionCount()
+        XCTAssertEqual(inspections, 0)
+    }
+
+    func testBatchMatchesInspectionToCurrentRowsAfterAwait() async {
+        let provider = RecordingSigningProvider(
+            availableDelayNanoseconds: 50_000_000,
+            inputInspectionByName: ["second.pdf": .unavailable(detail: "Offline")])
+        let store = makeStore(provider: provider)
+        let urls = [makePDF(named: "first.pdf"), makePDF(named: "second.pdf")]
+        let ids = await store.addDocuments(at: urls, selectLast: false)
+        let task = Task { await store.prepareBatch(ids: ids) }
+        while !(await provider.availableStarted()) { await Task.yield() }
+        store.batchItems.reverse()
+        await task.value
+
+        XCTAssertEqual(store.batchPhase, .ready)
+        XCTAssertEqual(store.batchItems.map(\.id), ids.reversed())
+        XCTAssertEqual(store.batchItems.first?.inputSignatureState, .unavailable)
+        XCTAssertEqual(store.batchItems.first?.inputSignatureDetail, "Offline")
+        XCTAssertNotEqual(store.batchItems.last?.inputSignatureState, .unavailable)
+    }
+
     func testPrepareBatchDeduplicatesURLsAndSnapshotsSettings() async {
         let provider = RecordingSigningProvider()
         let store = makeStore(provider: provider)
@@ -854,6 +926,34 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(store.batchPhase, .ready)
     }
 
+
+    func testPreflightChecksEvenTheLastDocumentInALongBatch() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let root = makeTemporaryDirectory("batch-preflight")
+        let pdf = TestPDFBuilderApp.typicalContractPDF()
+        let urls = try (1...64).map { index in
+            let url = root.appending(path: "Document-\(index).pdf")
+            try pdf.write(to: url)
+            return url
+        }
+        await store.addDocuments(at: urls, selectLast: false)
+        store.selectedIdentityID = "identity"
+        store.includeQualifiedTimestamp = false
+        store.outputFormat = .embeddedPAdES
+        let last = try XCTUnwrap(store.queue.last)
+        try FileManager.default.removeItem(at: last.url)
+
+        await store.prepareBatch(ids: store.queue.map(\.id))
+
+        XCTAssertEqual(store.batchItems.count, urls.count)
+        XCTAssertEqual(store.batchItems.compactMap(\.reviewedDigest).count, urls.count - 1)
+        XCTAssertEqual(store.batchItems.last?.id, last.id)
+        XCTAssertEqual(store.batchItems.last?.state, .failed)
+        XCTAssertFalse(store.batchCanStart)
+        let requests = await provider.signCount()
+        XCTAssertEqual(requests, 0)
+    }
 
     func testUnreadablePDFBlocksBatchBeforeProviderSign() async {
         let provider = RecordingSigningProvider()

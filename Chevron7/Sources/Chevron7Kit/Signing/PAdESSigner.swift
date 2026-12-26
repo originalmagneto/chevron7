@@ -4,6 +4,7 @@
 import Foundation
 import Security
 import CryptoKit
+import zlib
 
 public enum PAdESError: LocalizedError, Sendable {
     case rootNotFound
@@ -381,9 +382,13 @@ public struct PAdESSigner: Sendable {
 
     private static func resolvePage(index: Int, dict: String, number: Int, data: Data) -> Int? {
         guard dict.contains("/Kids") else { return index == 0 ? number : nil }
+        let kids = kidsNumbers(in: dict)
+        // A few direct lookups cost less than indexing a wide tree for an early page.
+        let indexed = index >= 4 && kids.count > 1 ? kids : []
+        var siblings = PDFObjectScanner.SiblingLookup(indexing: indexed, in: data)
         var offset = 0
-        for kid in kidsNumbers(in: dict) {
-            guard let kidDict = PDFObjectScanner.catalogDictionary(number: kid, in: data) else { continue }
+        for kid in kids {
+            guard let kidDict = siblings.dictionary(number: kid) else { continue }
             let count = kidDict.contains("/Kids")
                 ? (PDFObjectScanner.integerReference(named: "Count", in: kidDict) ?? 1)
                 : 1
@@ -445,14 +450,21 @@ public struct PAdESSigner: Sendable {
     }
 
     static func splitAlpha(_ raster: RasterImage) -> (rgb: Data, alpha: Data) {
-        var rgb = Data(capacity: raster.width * raster.height * 3)
-        var alpha = Data(capacity: raster.width * raster.height)
-        let bytes = [UInt8](raster.rgba)
-        var i = 0
-        while i + 3 < bytes.count {
-            rgb.append(contentsOf: bytes[i..<(i + 3)])
-            alpha.append(bytes[i + 3])
-            i += 4
+        // Keep the premultiplied components exactly as drawn, including under transparent pixels.
+        let count = raster.rgba.count / 4
+        var rgb = Data(count: count * 3)
+        var alpha = Data(count: count)
+        raster.rgba.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
+            rgb.withUnsafeMutableBytes { (color: UnsafeMutableRawBufferPointer) in
+                alpha.withUnsafeMutableBytes { (mask: UnsafeMutableRawBufferPointer) in
+                    for i in 0..<count {
+                        color[3 * i] = source[4 * i]
+                        color[3 * i + 1] = source[4 * i + 1]
+                        color[3 * i + 2] = source[4 * i + 2]
+                        mask[i] = source[4 * i + 3]
+                    }
+                }
+            }
         }
         return (rgb, alpha)
     }
@@ -476,18 +488,10 @@ public struct PAdESSigner: Sendable {
     }
 
     static func adler32(_ data: Data) -> Data {
-        var a: UInt32 = 1, b: UInt32 = 0
-        for byte in [UInt8](data) {
-            a = (a + UInt32(byte)) % 65521
-            b = (b + a) % 65521
+        let checksum = data.withUnsafeBytes { bytes in
+            UInt32(adler32_z(1, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count))
         }
-        var value = (b << 16) | a
-        var out = Data(capacity: 4)
-        for _ in 0..<4 {
-            out.insert(UInt8(value & 0xFF), at: 0)
-            value >>= 8
-        }
-        return out
+        return withUnsafeBytes(of: checksum.bigEndian) { Data($0) }
     }
 
     static func asciiFold(_ text: String) -> String {

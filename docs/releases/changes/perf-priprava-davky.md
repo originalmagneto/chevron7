@@ -1,0 +1,1 @@
+- **Veľké dávky PDF sa pripravia na podpis rýchlejšie.** Chevron7 zachová poradie vybraných dokumentov a každý súbor zaradí do dávky len raz.

@@ -1,0 +1,1 @@
+- **Náhľad vo Finderi sa pri mnohých podpisoch otvorí rýchlejšie.** Pri kontajneroch ASiC-E s viacerými podpismi CAdES skôr uvidíte, ktoré súbory jednotlivé podpisy pokrývajú.

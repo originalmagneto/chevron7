@@ -531,8 +531,10 @@ public struct ElectronicOriginal: Sendable, Equatable {
     /// Entry names reduced to their file name; entries sharing one keep their full path.
     static func displayNames(_ entries: [String]) -> [String] {
         let short = entries.map { ($0 as NSString).lastPathComponent }
+        var counts: [String: Int] = [:]
+        for name in short { counts[name, default: 0] += 1 }
         return entries.indices.map { index in
-            let shared = short.filter { $0 == short[index] }.count > 1
+            let shared = counts[short[index], default: 0] > 1
             return String((shared ? entries[index] : short[index]).prefix(255))
         }
     }

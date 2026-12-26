@@ -5,12 +5,18 @@ import Observation
 /// What the Dokumenty screen of either app shows. File work runs off the main thread.
 @MainActor @Observable public final class DocumentShelf {
     /// Nil until the first listing of the connected folder.
-    public private(set) var items: [DocumentLibrary.Item]?
+    public private(set) var items: [DocumentLibrary.Item]? {
+        didSet { lastSearch = nil }
+    }
     /// The folder is connected but cannot be read now.
     public private(set) var unavailable = false
     public private(set) var working = false
     public var problem: String?
-    public var search = ""
+    public var search = "" {
+        didSet { lastSearch = nil }
+    }
+    // Changing the selection redraws the list. Reuse just this query on this listing.
+    @ObservationIgnored private var lastSearch: (locale: Locale, matches: [DocumentLibrary.Item])?
     private var grant: Data?
 
     /// Which of the files that are only in iCloud a listing may bring to this device.
@@ -27,7 +33,11 @@ import Observation
     public var found: [DocumentLibrary.Item] {
         let words = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let items, !words.isEmpty else { return items ?? [] }
-        return items.filter { $0.title.localizedStandardContains(words) }
+        let locale = Locale.current
+        if let lastSearch, lastSearch.locale == locale { return lastSearch.matches }
+        let matches = items.filter { $0.title.localizedStandardContains(words) }
+        lastSearch = (locale, matches)
+        return matches
     }
 
     public func connect(_ grant: Data?) {

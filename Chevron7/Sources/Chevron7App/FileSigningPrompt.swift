@@ -299,10 +299,11 @@ struct FileSigningPanel: View {
     }
 
     private var originPill: some View {
-        Chevron7PromptPill(symbol: "folder",
-                           emphasis: coordinator.sourceFolderName ?? "Finder",
-                           detail: "· podpis vedľa pôvodných súborov")
-            .accessibilityLabel("Pôvod: Finder\(coordinator.sourceFolderName.map { ", priečinok \($0)" } ?? "")")
+        let folder = coordinator.sourceFolderName
+        return Chevron7PromptPill(symbol: "folder",
+                                  emphasis: folder ?? "Finder",
+                                  detail: "· podpis vedľa pôvodných súborov")
+            .accessibilityLabel("Pôvod: Finder\(folder.map { ", priečinok \($0)" } ?? "")")
     }
 
     static func documents(_ count: Int) -> String {
@@ -451,19 +452,29 @@ struct FileSigningPanel: View {
             }
             .padding(.bottom, 8)
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                let documents = Group {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, document in
-                        if index > 0 { Divider().padding(.leading, 40) }
-                        documentRow(document)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if index > 0 { Divider().padding(.leading, 40) }
+                            documentRow(document)
+                        }
                     }
                     ForEach(Array(others.enumerated()), id: \.offset) { index, file in
-                        if index > 0 || !rows.isEmpty { Divider().padding(.leading, 40) }
-                        FileSigningRow(url: file.source, name: file.source.lastPathComponent, output: nil,
-                                       state: .notSigned, stateLabel: "Vynechané", detail: file.message,
-                                       detailIsError: false)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if index > 0 || !rows.isEmpty { Divider().padding(.leading, 40) }
+                            FileSigningRow(url: file.source, name: file.source.lastPathComponent, output: nil,
+                                           state: .notSigned, stateLabel: "Vynechané", detail: file.message,
+                                           detailIsError: false)
+                        }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // Keep short lists at their natural height. Large batches already fill the viewport.
+                if rows.count + others.count > 20 {
+                    LazyVStack(alignment: .leading, spacing: 0) { documents }
+                } else {
+                    VStack(alignment: .leading, spacing: 0) { documents }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .frame(maxHeight: 248)
             .fixedSize(horizontal: false, vertical: true)

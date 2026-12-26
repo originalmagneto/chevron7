@@ -1,0 +1,1 @@
+- **Autorizácia kontajnerov s mnohými prílohami je rýchlejšia.** Po podpise Chevron7 rýchlejšie skontroluje, či nový podpis pokrýva všetky pôvodné dokumenty aj doložku.

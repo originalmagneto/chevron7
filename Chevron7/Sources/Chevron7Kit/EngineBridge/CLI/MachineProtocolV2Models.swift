@@ -173,20 +173,11 @@ enum MachineV2ProtocolDecoder {
               MachineV2EventType(rawValue: typeValue) != nil,
               object["payload"] as? [String: Any] != nil,
               let emittedAt = object["emittedAt"] as? String,
-              validTimestamp(emittedAt),
+              MachineEventTimestamp.isValid(emittedAt),
               object["fileId"] == nil || object["fileId"] is NSNull || object["fileId"] is String,
               let event = try? JSONDecoder().decode(MachineV2Event.self, from: data) else {
             throw MachineV2ProtocolFailure.malformedPayload
         }
         return event
-    }
-
-    private static func validTimestamp(_ value: String) -> Bool {
-        let formatter = ISO8601DateFormatter()
-        if formatter.date(from: value) != nil {
-            return true
-        }
-        formatter.formatOptions.insert(.withFractionalSeconds)
-        return formatter.date(from: value) != nil
     }
 }

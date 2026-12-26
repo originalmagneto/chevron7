@@ -98,6 +98,42 @@ final class InputSignatureVerificationTests: XCTestCase {
         XCTAssertTrue(result.signatures.first?.detail?.contains("kryptografické overenie") == true)
     }
 
+    func testStructuralInspectionStripsOnlyPDFWhitespaceBeforeDecodingEscapesOnce() throws {
+        for marker in ["/F\0T\t/\nS\u{c}i\rg ", "# 2 fT#7\t9pe/S#69g", "/ByteR#61nge#5B"] {
+            XCTAssertEqual(try structuralState(Data(("%PDF-" + marker).utf8)), .unknown, marker)
+        }
+        for marker in ["/FT/\u{b}Sig", "/FT/#20Sig", "/FT/#2353ig", "/FT/#5", "/Type/#X3ig"] {
+            XCTAssertEqual(try structuralState(Data(("%PDF-" + marker).utf8)), .valid, marker)
+        }
+        XCTAssertEqual(try structuralState(Data("%P DF-/FT/Sig".utf8)), .unavailable)
+        XCTAssertEqual(try structuralState(Data("%PDF-/FT/Sig /Ob#6AStm".utf8)), .unavailable)
+    }
+
+    func testStructuralInspectionPreservesUnicodeBoundariesAndFindsLaterMarkers() throws {
+        for marker in ["/ObjStm", "/FT/Sig", "/Type/Sig", "/ByteRange["] {
+            for joined in ["%PDF-\u{600}" + marker, "%PDF-" + marker + "\u{301}"] {
+                XCTAssertEqual(try structuralState(Data(joined.utf8)), .valid, marker)
+                let repeated = joined + ";" + marker
+                XCTAssertEqual(try structuralState(Data(repeated.utf8)),
+                               marker == "/ObjStm" ? .unavailable : .unknown, marker)
+            }
+        }
+    }
+
+    func testStructuralInspectionRecognizesSignatureSurroundedByInvalidUTF8() throws {
+        let pdf = Data("%PDF-".utf8) + Data([0xc0, 0x80]) + Data("/FT/Sig".utf8) + Data([0xff])
+        XCTAssertEqual(try structuralState(pdf), .unknown)
+    }
+
+    private func structuralState(_ pdf: Data) throws -> InputSignatureInspectionResult.State {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try pdf.write(to: url)
+        let result = InputSignatureVerificationService.structuralInspection(at: url)
+        XCTAssertEqual(try Data(contentsOf: url), pdf)
+        return result.state
+    }
+
     func testDefaultInspectionBlocksCompressedObjectStreamPDF() async throws {
         let pdf = "%PDF-1.7\n1 0 obj\n<< /Type /ObjStm /N 1 /First 0 >>\nstream\ncompressed\nendstream\nendobj\n%%EOF\n"
         let inputURL = try temporaryInputFile(contents: Data(pdf.utf8))

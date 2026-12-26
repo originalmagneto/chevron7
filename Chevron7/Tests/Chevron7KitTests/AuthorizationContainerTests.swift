@@ -108,6 +108,22 @@ final class AuthorizationContainerTests: XCTestCase {
 
         let both = [(documentName, document), ("Doložka autorizácie.pdf", clauseBytes)]
         XCTAssertNoThrow(try AuthorizationContainer.verifySigned(try signed(both), from: repacked, clause: clause))
+        // A URI can occur with different digests. The matching pair may be first or last.
+        let wrong = (documentName, clauseBytes)
+        for references in [[wrong] + both, both + [wrong]] {
+            XCTAssertNoThrow(try AuthorizationContainer.verifySigned(try signed(references), from: repacked, clause: clause))
+        }
+        let equivalent = [(documentName, document), ("Doloz%CC%8Cka autorizácie.pdf", clauseBytes)]
+        XCTAssertNoThrow(try AuthorizationContainer.verifySigned(try signed(equivalent), from: repacked, clause: clause))
+        // The client's original signature and the right digest under another name cannot fill a gap.
+        let mismatched = [wrong, ("other.pdf", document), both[1]]
+        XCTAssertThrowsError(try AuthorizationContainer.verifySigned(try signed(mismatched), from: repacked, clause: clause)) {
+            XCTAssertEqual($0 as? AuthorizationContainer.Failure, .notCovered(self.documentName))
+        }
+        // Report the first uncovered entry in archive order even when all references are missing.
+        XCTAssertThrowsError(try AuthorizationContainer.verifySigned(try signed([]), from: repacked, clause: clause)) {
+            XCTAssertEqual($0 as? AuthorizationContainer.Failure, .notCovered("Doložka autorizácie.pdf"))
+        }
         XCTAssertThrowsError(try AuthorizationContainer.verifySigned(try signed([both[0]]), from: repacked, clause: clause)) {
             XCTAssertEqual($0 as? AuthorizationContainer.Failure, .notCovered("Doložka autorizácie.pdf"))
         }

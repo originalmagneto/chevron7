@@ -1,0 +1,1 @@
+- **Dokumenty sa v priečinkoch s množstvom iných súborov načítajú rýchlejšie.** Chevron7 pri obnove zoznamu zisťuje stav v iCloude iba pri PDF a podpisových kontajneroch.

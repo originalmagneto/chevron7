@@ -15,7 +15,11 @@ import OSLog
 @Observable
 final class RecordFirstPendingStore {
     /// Every pending conversion, oldest record signature first.
-    private(set) var all: [RecordFirstPending] = []
+    private(set) var all: [RecordFirstPending] = [] {
+        didSet { positions = nil }
+    }
+
+    @ObservationIgnored private var positions: [UUID: Int]?
 
     @ObservationIgnored let directory: URL
     @ObservationIgnored private let log = Logger(subsystem: ProductIdentity.bundleIdentifier, category: "EZZK")
@@ -32,7 +36,18 @@ final class RecordFirstPendingStore {
     }
 
     func pending(id: UUID) -> RecordFirstPending? {
-        all.first { $0.recordID == id }
+        // Observe the array even on cached misses so newly pending rows refresh.
+        let entries = all
+        if positions == nil {
+            // Keep the first match if two files describe the same record.
+            var index = [UUID: Int](minimumCapacity: entries.count)
+            for position in entries.indices.reversed() {
+                index[entries[position].recordID] = position
+            }
+            positions = index
+        }
+        guard let index = positions?[id] else { return nil }
+        return entries[index]
     }
 
     /// Keeps the conversion in memory, then writes it. Throws when the write failed; the

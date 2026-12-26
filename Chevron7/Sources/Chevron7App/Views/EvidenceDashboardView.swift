@@ -13,10 +13,7 @@ struct EvidenceDashboardView: View {
     @Binding var requestedRecordID: UUID?
     /// Opens a record-first conversion waiting for its clause signature in ZaKo.
     var onFinishPendingConversion: (UUID) -> Void = { _ in }
-    @State private var records: [EvidenceRecord] = []
-    @State private var filterText = ""
-    @State private var statusFilter: EvidenceRecord.Status?
-    @State private var environmentFilter: EvidenceRegisterFilter.Environment = .all
+    @State private var register = EvidenceRegisterFilter.Rows()
     @State private var selectedRecordID: UUID?
     @State private var showDetail = false
     @State private var isSubmitting = false
@@ -27,6 +24,8 @@ struct EvidenceDashboardView: View {
     @State private var showDeleteConfirmation = false
     @State private var exportError: String?
     @State private var recordSaveError: String?
+
+    private var records: [EvidenceRecord] { register.records }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,10 +53,10 @@ struct EvidenceDashboardView: View {
                 } description: {
                     Text("Po dokončení prvej zaručenej konverzie sa tu zobrazí evidenčný záznam.")
                 }
-            } else if filteredRecords.isEmpty && hasActiveFilter {
-                ContentUnavailableView.search(text: filterText)
+            } else if register.filtered.isEmpty && hasActiveFilter {
+                ContentUnavailableView.search(text: register.text)
             } else {
-                Table(filteredRecords, selection: $selectedRecordID) {
+                Table(register.filtered, selection: $selectedRecordID) {
                     TableColumn("Evidenčné číslo") { record in
                         HStack(spacing: 6) {
                             if record.isOverdue, record.ezzkMode != .demo { OverdueDot() }
@@ -127,10 +126,10 @@ struct EvidenceDashboardView: View {
             }
         }
         .chevronWorkspace()
-        .searchable(text: $filterText, prompt: "Hľadať podľa názvu alebo čísla")
+        .searchable(text: $register.text, prompt: "Hľadať podľa názvu alebo čísla")
         .toolbar {
             ToolbarItem(placement: .automatic) {
-                Picker("Stav", selection: $statusFilter) {
+                Picker("Stav", selection: $register.status) {
                     Text("Všetky stavy").tag(EvidenceRecord.Status?.none)
                     ForEach(EvidenceRecord.Status.allCases, id: \.self) { status in
                         Text(status.rawValue).tag(Optional(status))
@@ -140,7 +139,7 @@ struct EvidenceDashboardView: View {
                 .frame(minWidth: 130, idealWidth: 160)
             }
             ToolbarItem(placement: .automatic) {
-                Picker("Prostredie EZZK", selection: $environmentFilter) {
+                Picker("Prostredie EZZK", selection: $register.environment) {
                     ForEach(EvidenceRegisterFilter.Environment.allCases) { environment in
                         Text(environment.label).tag(environment)
                     }
@@ -194,6 +193,7 @@ struct EvidenceDashboardView: View {
         .onDisappear { refreshTimer?.invalidate() }
         // The periodic check, ZaKo and the detail sheet change rows through the checker.
         .onChange(of: settingsStore.statusChecker.changeCount) { reload() }
+        .onChange(of: ObjectIdentifier(settingsStore.evidenceStore)) { reload() }
         .sheet(isPresented: $showDetail) {
             if let record = detailRecord {
                 RecordDetailView(settingsStore: settingsStore,
@@ -288,7 +288,7 @@ struct EvidenceDashboardView: View {
 
     private var summaryHeader: some View {
         let summary = EvidenceRegisterSummary(records: records)
-        let overdue = records.filter { $0.isOverdue && $0.ezzkMode != .demo }.count
+        let overdue = records.count { $0.isOverdue && $0.ezzkMode != .demo }
         let tiles = EvidenceSummaryTile.tiles(summary: summary, overdue: overdue)
         return HStack(spacing: 12) {
             // Full titles while they fit, then the value alone with the title in the tooltip:
@@ -395,14 +395,11 @@ struct EvidenceDashboardView: View {
     }
 
     private var hasActiveFilter: Bool {
-        EvidenceRegisterFilter.isActive(status: statusFilter, environment: environmentFilter, text: filterText)
-    }
-    private var filteredRecords: [EvidenceRecord] {
-        EvidenceRegisterFilter.apply(records, status: statusFilter, environment: environmentFilter, text: filterText)
+        EvidenceRegisterFilter.isActive(status: register.status, environment: register.environment, text: register.text)
     }
 
     private func reload() {
-        records = settingsStore.evidenceStore.records
+        register.reload(from: settingsStore.evidenceStore)
     }
 
     /// Opens the detail of the row the sidebar asked for. The rows are reloaded first,

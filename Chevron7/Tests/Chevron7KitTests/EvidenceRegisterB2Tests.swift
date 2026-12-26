@@ -25,6 +25,36 @@ final class EvidenceRegisterB2Tests: XCTestCase {
         XCTAssertNil(store.loadError)
     }
 
+    func testRecordLookupKeepsFirstMatchAndReadsCurrentOrdering() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let folder = directory.appendingPathComponent("Evidence")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let now = Date(timeIntervalSince1970: 1_780_000_000)
+        var rows = (0..<256).map { offset in
+            EvidenceRecord(createdAt: now.addingTimeInterval(-Double(offset)), status: .signed,
+                           direction: .paperToElectronic, originalName: "row-\(offset)", newDocumentName: "a.pdf",
+                           evidenceNumber: nil, fingerprintSHA256Hex: "ab", attestationXML: "<x/>",
+                           conversionTime: now, performingPersonName: "M", securityElementCount: 0,
+                           totalPages: 1, totalSheets: 1)
+        }
+        rows[254].id = rows[200].id
+        try JSONEncoder.pretty.encode(Array(rows.reversed())).write(to: folder.appendingPathComponent("register.json"))
+        let store = LocalEvidenceStore(directory: directory)
+        let revision = store.snapshot().revision
+        XCTAssertEqual(store.record(id: rows[0].id)?.originalName, "row-0")
+        XCTAssertEqual(store.record(id: rows[200].id)?.originalName, "row-200")
+        XCTAssertEqual(store.record(id: rows[255].id)?.originalName, "row-255")
+        XCTAssertNil(store.record(id: UUID()))
+        XCTAssertEqual(store.snapshot().revision, revision)
+
+        store.delete(id: rows[0].id)
+        rows[255].status = .submitted
+        store.upsert(rows[255])
+        XCTAssertNil(store.record(id: rows[0].id))
+        XCTAssertEqual(store.record(id: rows[255].id)?.status, .submitted)
+    }
+
     /// The file ZaKo delivered to the client (the ASiC-E) is remembered on the row, so the
     /// Done screen exports that file and not a loose PDF/A that is no longer written.
     func testDeliveredFileNameRoundTrips() throws {

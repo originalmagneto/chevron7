@@ -1,0 +1,1 @@
+- **Chevron7 rýchlejšie načíta údaje o časových pečiatkach** pri zaručenej konverzii elektronických dokumentov s viacerými podpismi a prílohami.

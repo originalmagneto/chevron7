@@ -24,6 +24,7 @@ import org.bouncycastle.asn1.x509.PolicyQualifierId;
 import org.bouncycastle.asn1.x509.PolicyQualifierInfo;
 import org.bouncycastle.asn1.x509.UserNotice;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 import javax.imageio.ImageIO;
@@ -156,8 +157,10 @@ public final class ConversionEvidenceService {
         var signatures = new JsonArray();
         var diagnostic = reports.getDiagnosticData();
         var certificates = signingCertificates(validator);
-        for (var id : simple.getSignatureIdList()) {
-            signatures.add(signatureFacts(diagnostic, simple, id, etsi, unavailable, certificates));
+        var ids = simple.getSignatureIdList();
+        var slimReports = slimReports(etsi, ids);
+        for (var id : ids) {
+            signatures.add(signatureFacts(diagnostic, simple, id, slimReports.get(id), unavailable, certificates));
         }
         evidence.add("signatures", signatures);
         evidence.add("documentTimestamps", documentTimestamps(diagnostic, simple));
@@ -187,7 +190,7 @@ public final class ConversionEvidenceService {
         return certificates;
     }
 
-    private static JsonObject signatureFacts(DiagnosticData diagnostic, SimpleReport simple, String id, String etsi,
+    private static JsonObject signatureFacts(DiagnosticData diagnostic, SimpleReport simple, String id, String slimReport,
             Set<String> unavailable, Map<String, byte[]> certificates) {
         var facts = new JsonObject();
         facts.addProperty("id", id);
@@ -215,7 +218,7 @@ public final class ConversionEvidenceService {
         facts.addProperty("trustedListUnavailable",
                 simple.getIndication(id) == Indication.INDETERMINATE
                         && anchorCountry(signature).map(unavailable::contains).orElse(false));
-        facts.addProperty("etsiSignatureReportBase64", slimReport(etsi, id));
+        facts.addProperty("etsiSignatureReportBase64", slimReport);
         facts.add("timestamps", timestamps(signature, simple));
         return facts;
     }
@@ -393,39 +396,64 @@ public final class ConversionEvidenceService {
         return java.util.Optional.empty();
     }
 
-    /// A schema-valid ETSI report with only this signature's SignatureValidationReport and the
-    /// validation objects reduced to their identifiers and types, so the signed record stays small.
-    static String slimReport(String etsi, String signatureId) {
+    /// One reduced ETSI report per signature, with validation objects reduced to identifiers and types.
+    /// The DOM and transformer belong to this validation only. Keep the original ETSI report untouched.
+    static Map<String, String> slimReports(String etsi, List<String> signatureIds) {
+        if (signatureIds.isEmpty()) {
+            return Map.of();
+        }
         try {
             var factory = DocumentBuilderFactory.newInstance();
             factory.setNamespaceAware(true);
             factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             var document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(etsi.getBytes(StandardCharsets.UTF_8)));
-            var reports = document.getElementsByTagNameNS(ANY_NAMESPACE, "SignatureValidationReport");
-            for (var index = reports.getLength() - 1; index >= 0; index--) {
-                var report = (Element) reports.item(index);
-                if (!signatureId.equals(signatureIdentifier(report))) {
-                    report.getParentNode().removeChild(report);
-                }
-            }
-            var representations = document.getElementsByTagNameNS(ANY_NAMESPACE, "ValidationObjectRepresentation");
-            for (var index = representations.getLength() - 1; index >= 0; index--) {
-                var representation = representations.item(index);
-                representation.getParentNode().removeChild(representation);
-            }
-            var output = new ByteArrayOutputStream();
+            var reports = elementsNamed(document, "SignatureValidationReport");
+            var representations = elementsNamed(document, "ValidationObjectRepresentation");
             var transformer = TransformerFactory.newInstance().newTransformer();
             transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
-            transformer.transform(new DOMSource(document), new StreamResult(output));
-            return Base64.getEncoder().encodeToString(output.toByteArray());
+            var result = new HashMap<String, String>();
+            for (var id : signatureIds) {
+                var restore = new ArrayList<Runnable>();
+                for (var report : reports.reversed()) {
+                    if (!id.equals(signatureIdentifier(report))) {
+                        restore.add(detach(report));
+                    }
+                }
+                for (var representation : representations.reversed()) {
+                    restore.add(detach(representation));
+                }
+                var output = new ByteArrayOutputStream();
+                transformer.transform(new DOMSource(document), new StreamResult(output));
+                result.put(id, Base64.getEncoder().encodeToString(output.toByteArray()));
+                restore.reversed().forEach(Runnable::run);
+            }
+            return result;
         } catch (Exception exception) {
             throw new IllegalStateException("ETSI report could not be reduced", exception);
         }
     }
 
+    /// DOM NodeLists are live. Snapshot each list before changing the tree.
+    private static List<Element> elementsNamed(Document document, String name) {
+        var nodes = document.getElementsByTagNameNS(ANY_NAMESPACE, name);
+        var elements = new ArrayList<Element>(nodes.getLength());
+        for (var index = 0; index < nodes.getLength(); index++) {
+            elements.add((Element) nodes.item(index));
+        }
+        return elements;
+    }
+
+    /// Undo in reverse order so adjacent elements, whitespace and namespace scopes stay in place.
+    private static Runnable detach(Element element) {
+        var parent = element.getParentNode();
+        var next = element.getNextSibling();
+        parent.removeChild(element);
+        return () -> parent.insertBefore(element, next);
+    }
+
     private static String signatureIdentifier(Element report) {
-        var identifiers = report.getElementsByTagNameNS(ANY_NAMESPACE, "SignatureIdentifier");
-        return identifiers.getLength() == 0 ? null : ((Element) identifiers.item(0)).getAttribute("id");
+        var identifier = (Element) report.getElementsByTagNameNS(ANY_NAMESPACE, "SignatureIdentifier").item(0);
+        return identifier == null ? null : identifier.getAttribute("id");
     }
 
     /// In a container with several data objects, one larger than this is listed with its hash

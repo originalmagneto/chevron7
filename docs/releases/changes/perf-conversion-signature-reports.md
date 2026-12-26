@@ -1,0 +1,1 @@
+- **Pri zaručenej konverzii dokumentov s viacerými podpismi sa rýchlejšie pripravia výsledky overenia pre osvedčovaciu doložku.** Každý podpis má aj naďalej vlastný výsledok overenia.

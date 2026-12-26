@@ -1,0 +1,1 @@
+- **Chevron7 rýchlejšie zistí, či veľké PDF obsahuje podpis.** Pri otváraní rozsiahlych skenov v ukážkovom režime alebo pri podpisovaní cez Kľúčenku tak čakáte kratšie.

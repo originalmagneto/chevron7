@@ -42,6 +42,13 @@ final class SettingsStatusTests: XCTestCase {
                        [pill(.info, "Testovacia evidencia"), pill(.attention, "Neprihlásené")])
     }
 
+    func testEZZKFailedSignOutDoesNotAdvertiseAutomaticSubmission() {
+        let status = SettingsStatus.ezzk(mode: .production, state: .failed("x"), hasStoredCredentials: true,
+                                         productionAllowed: true, backgroundPaused: true)
+        XCTAssertEqual(status, [pill(.attention, "Odhlásenie zlyhalo"),
+                                pill(.attention, "Odosielanie na pozadí pozastavené")])
+    }
+
     func testEZZKFailedLoginAddsAttention() {
         XCTAssertEqual(SettingsStatus.ezzk(mode: .production, state: .failed("x"), hasStoredCredentials: false, productionAllowed: true),
                        [pill(.attention, "Nepripojené"), pill(.attention, "Prihlásenie zlyhalo")])
