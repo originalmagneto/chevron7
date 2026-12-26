@@ -1,0 +1,1 @@
+- **Súhrn v registri konverzií sa zobrazí rýchlejšie.** Pri tisícoch záznamov sa počty nad tabuľkou prepočítajú svižnejšie pri otvorení registra aj pri jeho obnovení.
