@@ -194,6 +194,46 @@ final class ContainerPreviewTests: XCTestCase {
         XCTAssertEqual(preview.summaryLines(containerName: "faktura.asice").first, "ASiC-E · CAdES · Neoverené")
     }
 
+    func testCadesCoverageKeepsManifestOrderAndMatchesEachSignatureOnlyOncePerManifest() throws {
+        let shared = """
+        <ASiCManifest xmlns="urn:example">
+          <SigReference URI="META-INF/b.p7s"/><SigReference URI="META-INF/a.p7s"/>
+          <SigReference URI="META-INF/b.p7s"/>
+          <DataObjectReference URI="first%20file.pdf"/><DataObjectReference/>
+          <DataObjectReference URI="other.txt"/><DataObjectReference URI="other.txt"/>
+        </ASiCManifest>
+        """
+        let second = """
+        <ASiCManifest><SigReference URI="META-INF/b.p7s"/><DataObjectReference URI="bad%XX"/></ASiCManifest>
+        """
+        let preview = try XCTUnwrap(ContainerPreview(container: try container([
+            ("META-INF/ASiCManifest01.xml", Data(shared.utf8)),
+            ("META-INF/ASiCManifest02.xml", Data(second.utf8)),
+            ("META-INF/b.p7s", QuickLookFixtures.timestampedCMS),
+            ("META-INF/a.p7s", QuickLookFixtures.timestampedCMS),
+            ("META-INF/broken.p7s", Data([0x30, 0x82])),
+        ])))
+        let files = ["first file.pdf", "other.txt", "other.txt"]
+        XCTAssertEqual(preview.signatures.map(\.covers), [files, files + ["bad%XX"]])
+        XCTAssertEqual(preview.unreadableSignatureCount, 1)
+    }
+
+    func testCadesIgnoresMissingNestedOrInexactSignatureReferences() throws {
+        let unmatched = """
+        <ASiCManifest>
+          <SigReference/><SigReference URI="META-INF/A.p7s"/><SigReference URI="META-INF/%61.p7s"/>
+          <Nested><SigReference URI="META-INF/a.p7s"/></Nested>
+          <DataObjectReference URI="unrelated.pdf"/>
+        </ASiCManifest>
+        """
+        let preview = try XCTUnwrap(ContainerPreview(container: try container([
+            ("META-INF/ASiCManifest.xml", Data(unmatched.utf8)),
+            ("META-INF/ASiCManifest-broken.xml", Data([0x00, 0xff])),
+            ("META-INF/a.p7s", QuickLookFixtures.timestampedCMS),
+        ])))
+        XCTAssertEqual(preview.signatures.map(\.covers), [[]])
+    }
+
     func testAnUnreadableCadesSignatureIsStillCounted() throws {
         let preview = try XCTUnwrap(ContainerPreview(container: try container([
             ("faktura.pdf", try pdf(pages: 1)),
