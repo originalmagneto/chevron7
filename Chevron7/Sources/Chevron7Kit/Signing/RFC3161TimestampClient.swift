@@ -81,7 +81,11 @@ public struct RFC3161TimestampClient: Sendable {
                 headers: ["Content-Type": "application/timestamp-query",
                           "Accept": "application/timestamp-reply"],
                 body: requestBody)
-            return try Self.parseResponse(response)
+            let reply = try Self.parseResponse(response)
+            guard !reply.token.isEmpty else {
+                throw TimestampError.malformedResponse("Chýba časová pečiatka.")
+            }
+            return reply
         } catch let error as AIProviderError {
             if case .httpStatus(let code) = error {
                 throw TimestampError.httpStatus(code)

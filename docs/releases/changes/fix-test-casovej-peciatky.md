@@ -1,0 +1,1 @@
+- **V nastaveniach sa overí iba vybraná služba časových pečiatok.** Ak služba neodpovie alebo nevráti pečiatku, kontrola oznámi chybu.

@@ -177,7 +177,7 @@ struct SigningSettingsPane: View {
             }
             do {
                 let reply = try await RFC3161TimestampClient()
-                    .requestToken(for: Data("chevron7-tsa-connectivity-test".utf8), tsaURL: url)
+                    .requestToken(for: Data("chevron7-tsa-connectivity-test".utf8), tsaURL: url, fallbacks: [])
                 if let time = reply.genTime {
                     finish(failed: false,
                            message: "Pečiatka prijatá (\(AttestationClauseGenerator.isoFormatter.string(from: time)))")

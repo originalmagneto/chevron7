@@ -44,6 +44,24 @@ final class TimestampClientTests: XCTestCase {
         XCTAssertTrue(reply?.token.isEmpty ?? false)
     }
 
+    func testAStatusWithoutATokenCannotPassTheServerCheck() async throws {
+        let url = try XCTUnwrap(URL(string: "https://selected.invalid/tsa"))
+        let fallback = try XCTUnwrap(URL(string: "https://second.invalid/tsa"))
+        for status in [0, 1] {
+            let response = DER.sequence([DER.sequence([DER.integer(UInt64(status))])])
+            let transport = URLRecordingTransport(response: response)
+            let client = RFC3161TimestampClient(transport: transport)
+            for fallbacks in [[], [fallback]] {
+                do {
+                    _ = try await client.requestToken(for: Data([1]), tsaURL: url, fallbacks: fallbacks)
+                    XCTFail("The server supplied no token")
+                } catch TimestampError.malformedResponse {}
+            }
+            let asked = await transport.asked()
+            XCTAssertEqual(asked, [url, url, fallback])
+        }
+    }
+
     func testMalformedResponseThrows() {
         XCTAssertThrowsError(try RFC3161TimestampClient.parseResponse(Data([0x04, 0x00])))
         XCTAssertThrowsError(try RFC3161TimestampClient.parseResponse(Data()))
