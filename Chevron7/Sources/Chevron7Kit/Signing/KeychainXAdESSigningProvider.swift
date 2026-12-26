@@ -25,6 +25,9 @@ public final class KeychainXAdESSigningProvider: QualifiedSigningProviding, @unc
         case .incomplete:
             throw SigningError.signingFailed(
                 "V PDF sa nepodarilo skontrolovať všetky podpisové polia. Skontrolujte dokument a použite úplnú verziu Chevron7 s podpisovým modulom.")
+        case .existingForm:
+            throw SigningError.signingFailed(
+                "PDF obsahuje formulár. Pri podpise cez Kľúčenku by sa mohli stratiť jeho polia alebo nastavenia. Použite úplnú verziu Chevron7 s podpisovým modulom.")
         case .filledForm:
             throw SigningError.signingFailed(
                 "PDF obsahuje vyplnený formulár. Pri podpise cez Kľúčenku by sa vyplnené polia mohli prestať zobrazovať. Použite úplnú verziu Chevron7 s podpisovým modulom.")
@@ -149,7 +152,7 @@ public final class KeychainXAdESSigningProvider: QualifiedSigningProviding, @unc
             timestampToken: nil)
     }
 
-    enum PriorFieldStatus { case clear, populated, filledForm, incomplete }
+    enum PriorFieldStatus { case clear, populated, filledForm, existingForm, incomplete }
 
     // The local writer replaces AcroForm.Fields. Inspect the active form tree rather
     // than matching a /ByteRange token in page text or an empty signature widget.
@@ -175,7 +178,9 @@ public final class KeychainXAdESSigningProvider: QualifiedSigningProviding, @unc
         var pending: [(CGPDFArrayRef, String?, CGPDFDictionaryRef?)] = [(fields, nil, nil)]
         var visited = Set<CGPDFDictionaryRef>()
         var remaining = 100_000
-        var result = PriorFieldStatus.clear
+        // The writer appends a second AcroForm even when Fields is empty. Keep
+        // inspecting so filled forms and prior signatures get specific guidance.
+        var result = PriorFieldStatus.existingForm
         while let (nodes, inheritedType, inheritedValue) = pending.popLast() {
             for index in 0..<CGPDFArrayGetCount(nodes) {
                 guard remaining > 0 else { return .incomplete }

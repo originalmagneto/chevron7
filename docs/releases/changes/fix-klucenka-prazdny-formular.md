@@ -1,0 +1,1 @@
+- **Chevron7 chráni aj nevyplnené formuláre v PDF.** Pri podpise cez Kľúčenku zastaví podpisovanie aj vtedy, keď formulár obsahuje len prázdne polia alebo predvolené hodnoty. Na zachovanie formulára použite úplnú verziu Chevron7 s podpisovým modulom.
