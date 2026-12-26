@@ -1,0 +1,1 @@
+- **Dokumenty sa obnovia rýchlejšie aj vo veľkom priečinku na iCloude.** Chevron7 pri výbere súborov na automatické stiahnutie prestane hľadať po prvých dvadsiatich vhodných súboroch. V zozname naďalej uvidíte všetky dokumenty.
