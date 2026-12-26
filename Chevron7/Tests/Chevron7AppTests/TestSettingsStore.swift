@@ -112,8 +112,11 @@ final class ScriptedTransport: EZZKHTTPTransport, @unchecked Sendable {
     private var replies: [String]
     private var recorded: [URLRequest] = []
 
-    init(_ replies: [String]) {
+    private let serverDate: Date?
+
+    init(_ replies: [String], serverDate: Date? = nil) {
         self.replies = replies
+        self.serverDate = serverDate
     }
 
     var requestCount: Int {
@@ -144,7 +147,7 @@ final class ScriptedTransport: EZZKHTTPTransport, @unchecked Sendable {
         // it, not the body) works against a script the same way it does against EZZK.
         return (Data(body.utf8),
                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
-                               headerFields: ["Date": Self.httpDateFormatter.string(from: Date())])!)
+                               headerFields: ["Date": Self.httpDateFormatter.string(from: serverDate ?? Date())])!)
     }
 
     private static let httpDateFormatter: DateFormatter = {

@@ -384,7 +384,7 @@ final class ZakoSessionStore {
     var needsFreshEvidenceNumber: Bool {
         guard let number = attestation.evidenceNumber, !number.isEmpty else { return true }
         if evidenceNumberModeError != nil { return true }
-        return !EZZKEvidenceNumberPolicy.isUsable(allocatedAt: attestation.evidenceNumberAllocatedAt, at: Date())
+        return !EZZKEvidenceNumberPolicy.isUsable(allocatedAt: attestation.evidenceNumberAllocatedAt, at: localNow())
     }
 
     var pendingSecurityElementCount: Int {
@@ -459,10 +459,15 @@ final class ZakoSessionStore {
     var profilePersister: ((AdvocateProfile) -> Void)?
     private(set) var currentRecordID = UUID()
 
+    /// The local clock only estimates the regime. EZZK supplies the actual conversion time.
+    let localNow: () -> Date
+
     init(settingsStore: AppSettingsStore,
          formPackRepository: FormPackRepository = FormPackRepository(),
          exampleBank: ExampleBank? = nil,
-         mobileSigning: MobileSigningCoordinator? = nil) {
+         mobileSigning: MobileSigningCoordinator? = nil,
+         localNow: @escaping () -> Date = Date.init) {
+        self.localNow = localNow
         self.settingsStore = settingsStore
         self.mobileSigning = mobileSigning ?? MobileSigningCoordinator(settingsStore: settingsStore)
         self.pdfaConverter = PDFAConverter()
@@ -1769,7 +1774,7 @@ final class ZakoSessionStore {
         let ezzkMode = settingsStore.ezzkAccountController.mode
         // A first look by the Mac's clock, before a number is allocated; the conversion time
         // from EZZK decides below.
-        let expectedRegime = ZakoRegime.resolve(conversionTime: Date(), mode: ezzkMode,
+        let expectedRegime = ZakoRegime.resolve(conversionTime: localNow(), mode: ezzkMode,
                                                 preview: settings.zakoRecordFirstPreview)
         if let refusal = expectedRegime.refusal {
             lastError = refusal

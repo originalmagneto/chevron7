@@ -397,12 +397,15 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
         XCTAssertEqual(row.deliveredFileName, "spis (2).asice", "beside the client's spis.asice, never replacing it")
     }
 
+    private static let beforeSwitch = ZakoRegime.recordFirstFrom.addingTimeInterval(-60)
+    private static let afterSwitch = ZakoRegime.recordFirstFrom.addingTimeInterval(60)
+
     // MARK: - Refusals before a number
 
     func testE2EUndeterminedQualificationRefusedBeforeNumber() async throws {
         var signature = E2EEvidenceFixtures.Signature()
         signature.qualification = "INDETERMINATE_QESIG"
-        let (store, provider, source, _) = try makeStore(signature: signature)
+        let (store, provider, source, _) = try makeStore(signature: signature, localDate: Self.beforeSwitch)
         let calls = ConversionCount()
         store.pdfaFromSignedRunner = PdfaFromSignedRunner(launch: { arguments in
             calls.increment()
@@ -415,7 +418,7 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
 
         await store.authorizeAndSign()
 
-        XCTAssertEqual(store.lastError, ZakoSessionStore.e2eUndeterminedQualificationMessage(try XCTUnwrap(store.electronicOriginal?.authorizations.first)))
+        XCTAssertEqual(store.lastError, ZakoSessionStore.e2eUndeterminedQualificationMessage(try XCTUnwrap(store.electronicOriginal?.authorizations.first), now: Self.beforeSwitch))
         XCTAssertEqual(store.lastError,
                        "Kvalifikáciu podpisu Ján Klient sa nepodarilo určiť. Záznam podľa postupu od 1. 1. 2027 musí uviesť druh autorizácie, preto tento podpis doň nemožno zapísať a dokument nemožno týmto postupom konvertovať. Do 31. 12. 2026 ho môžete konvertovať doterajším postupom: vypnite „Postup od 1. 1. 2027 vopred“ v Nastaveniach, časť Zaručená konverzia, Podrobnosti.")
         XCTAssertNil(store.attestation.evidenceNumber, "no number is spent on a refusal")
@@ -453,13 +456,13 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
     func testE2EUndeterminedQualificationIsShownAtVerification() async throws {
         var signature = E2EEvidenceFixtures.Signature()
         signature.qualification = "INDETERMINATE_QESIG"
-        let (store, _, source, settingsStore) = try makeStore(signature: signature)
+        let (store, _, source, settingsStore) = try makeStore(signature: signature, localDate: Self.beforeSwitch)
         await store.loadElectronicOriginal(at: source)
         if case .needsConfirmation = store.e2eDecision { store.confirmUndetermined() }
         prepareForAuthorization(store)
 
         XCTAssertEqual(store.e2eRecordFirstRefusal,
-                       ZakoSessionStore.e2eUndeterminedQualificationMessage(try XCTUnwrap(store.electronicOriginal?.authorizations.first)))
+                       ZakoSessionStore.e2eUndeterminedQualificationMessage(try XCTUnwrap(store.electronicOriginal?.authorizations.first), now: Self.beforeSwitch))
         XCTAssertFalse(store.canLeaveVerification)
         XCTAssertFalse(store.canBeginAuthorization)
 
@@ -515,16 +518,17 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
         try requireXMLLint()
         var signature = E2EEvidenceFixtures.Signature()
         signature.qualification = "INDETERMINATE_QESIG"
-        let (store, provider, source, settingsStore, transport) = try makeTestModeStore(signature: signature)
+        let (store, provider, source, settingsStore, transport) = try makeTestModeStore(
+            signature: signature, serverDate: Self.afterSwitch)
         store.pdfaFromSignedRunner = Self.convertingRunner(Data("%PDF-1.7 converted".utf8))
         await store.loadElectronicOriginal(at: source)
         if case .needsConfirmation = store.e2eDecision { store.confirmUndetermined() }
         prepareForAuthorization(store)
         let number = seedNumber(store: store, settingsStore: settingsStore)
-        let macClock = ZakoRegime.resolve(conversionTime: Date(), mode: .test, preview: false)
+        let macClock = ZakoRegime.resolve(conversionTime: Self.beforeSwitch, mode: .test, preview: false)
         XCTAssertEqual(macClock.regime, .clauseFirst)
 
-        // The preview stands in for EZZK's time after the switch.
+        // The clock advanced after verification. Only the server header determines the final form.
         await store.authorizeElectronicOriginal(viaMobile: false, ezzkMode: .test, expectedRegime: macClock)
 
         // EZZK's time decided the new order, so the builder's own words, without the hint
@@ -534,13 +538,14 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
         XCTAssertTrue(provider.requests.isEmpty, "nothing is signed")
         XCTAssertTrue(settingsStore.evidenceStore.records.isEmpty)
         XCTAssertNil(store.recordFirstPending)
-        XCTAssertEqual(settingsStore.evidenceNumberPool.reusable(mode: .test, at: Date(), excluding: [])?.number, number)
+        XCTAssertEqual(settingsStore.evidenceNumberPool.reusable(mode: .test, at: Self.afterSwitch, excluding: [])?.number, number)
         XCTAssertEqual(transport.operations, ["GetOptions"])
     }
 
     func testE2EClauseFirstRowCarriesRecord10Pack() async throws {
         try requireXMLLint()
-        let (store, provider, source, settingsStore) = try makeStore(preview: false)
+        let (store, provider, source, settingsStore, _) = try makeTestModeStore(serverDate: Self.beforeSwitch)
+        seedNumber(store: store, settingsStore: settingsStore)
         store.pdfaFromSignedRunner = Self.convertingRunner(Data("%PDF-1.7 converted".utf8))
         await store.loadElectronicOriginal(at: source)
         prepareForAuthorization(store)
@@ -594,7 +599,8 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
 
     /// The store's common setup: the client's signed PDF, the provider and the stubs of the one PDF.
     private func configure(_ settingsStore: AppSettingsStore, provider: E2ERecordFirstProvider,
-                           output: AppSettings.ZakoClientOutput, preview: Bool) -> ZakoSessionStore {
+                           output: AppSettings.ZakoClientOutput, preview: Bool,
+                           localDate: Date? = nil) -> ZakoSessionStore {
         settingsStore.useRealSigningProvider(provider)
         let original = settingsStore.settings
         addTeardownBlock { await MainActor.run { settingsStore.settings = original } }
@@ -602,7 +608,8 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
         settingsStore.settings.zakoRecordFirstPreview = preview
         settingsStore.settings.zakoClientOutput = output
         let store = ZakoSessionStore(settingsStore: settingsStore,
-                                     exampleBank: ExampleBank(directory: makeTemporaryDirectory("e2e-record-first-bank")))
+                                     exampleBank: ExampleBank(directory: makeTemporaryDirectory("e2e-record-first-bank")),
+                                     localNow: { localDate ?? Date() })
         store.direction = .electronicToElectronic
         store.clausePageRenderer = StubClausePageRenderer()
         store.pdfClauseCheckRunner = PdfClauseCheckRunner(launch: { _ in (0, "") })
@@ -624,7 +631,7 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
                            signature: E2EEvidenceFixtures.Signature = E2EEvidenceFixtures.Signature(),
                            facts: E2EEvidenceFixtures.PDF = E2EEvidenceFixtures.PDF(),
                            contentTimestamps: [E2EEvidenceFixtures.ContentTimestamp] = [],
-                           preview: Bool = true) throws
+                           preview: Bool = true, localDate: Date? = nil) throws
         -> (ZakoSessionStore, E2ERecordFirstProvider, URL, AppSettingsStore) {
         let settingsStore = makeSettingsStore()
         let (source, data) = try writeClientPDF()
@@ -632,16 +639,17 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
         signature.signedRevisionLength = data.count
         let provider = E2ERecordFirstProvider(payload: E2EEvidenceFixtures.payload(
             signatures: [signature], pdf: facts, contentTimestamps: contentTimestamps))
-        let store = configure(settingsStore, provider: provider, output: output, preview: preview)
+        let store = configure(settingsStore, provider: provider, output: output, preview: preview, localDate: localDate)
         return (store, provider, source, settingsStore)
     }
 
     /// Testovacia evidencia with the preview: the server time comes from the script, sending
     /// finds no credentials.
     private func makeTestModeStore(signature: E2EEvidenceFixtures.Signature = E2EEvidenceFixtures.Signature(),
-                                   output: AppSettings.ZakoClientOutput = .asicContainer) throws
+                                   output: AppSettings.ZakoClientOutput = .asicContainer,
+                                   serverDate: Date? = nil) throws
         -> (ZakoSessionStore, E2ERecordFirstProvider, URL, AppSettingsStore, ScriptedTransport) {
-        let transport = ScriptedTransport([Self.optionsReply])
+        let transport = ScriptedTransport([Self.optionsReply], serverDate: serverDate)
         let controller = EZZKAccountController(mode: .test, credentialStore: MemoryCredentialStore(),
                                                transportFactory: { _ in transport }, productionPolicy: .refused)
         let settingsStore = makeSettingsStore(ezzkAccountController: controller)
@@ -649,7 +657,7 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
         var signature = signature
         signature.signedRevisionLength = data.count
         let provider = E2ERecordFirstProvider(payload: E2EEvidenceFixtures.payload(signatures: [signature]))
-        let store = configure(settingsStore, provider: provider, output: output, preview: true)
+        let store = configure(settingsStore, provider: provider, output: output, preview: serverDate == nil, localDate: serverDate)
         return (store, provider, source, settingsStore, transport)
     }
 
@@ -675,7 +683,7 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
     @discardableResult
     private func seedNumber(store: ZakoSessionStore, settingsStore: AppSettingsStore) -> String {
         let number = "1563-261118-9"
-        let allocatedAt = Date()
+        let allocatedAt = store.localNow()
         settingsStore.evidenceNumberPool.add(.init(number: number, mode: .test, allocatedAt: allocatedAt))
         store.attestation.evidenceNumber = number
         store.attestation.evidenceNumberAllocatedAt = allocatedAt

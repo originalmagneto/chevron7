@@ -48,7 +48,7 @@ extension ZakoSessionStore {
     /// The order by the Mac's clock for the current EZZK mode and the preview setting. EZZK's
     /// own time still decides at authorization.
     var expectedRegimeNow: ZakoRegime {
-        ZakoRegime.resolve(conversionTime: Date(), mode: settingsStore.ezzkAccountController.mode,
+        ZakoRegime.resolve(conversionTime: localNow(), mode: settingsStore.ezzkAccountController.mode,
                            preview: settings.zakoRecordFirstPreview).regime
     }
 
@@ -62,7 +62,7 @@ extension ZakoSessionStore {
               let unmappable = ConversionRecordE2E12Renderer.unmappableAuthorizations(original).first else {
             return nil
         }
-        return Self.e2eUndeterminedQualificationMessage(unmappable)
+        return Self.e2eUndeterminedQualificationMessage(unmappable, now: localNow())
     }
 
     /// Whether the verification view lets the advocate go on to the clause: the gate, and the
@@ -272,7 +272,7 @@ extension ZakoSessionStore {
             lastError = E2EProductionPolicy.refusalMessage
             return
         }
-        let expected = expectedRegime ?? ZakoRegime.resolve(conversionTime: Date(), mode: ezzkMode,
+        let expected = expectedRegime ?? ZakoRegime.resolve(conversionTime: localNow(), mode: ezzkMode,
                                                             preview: settings.zakoRecordFirstPreview)
         // The client output is read once: the whole conversion delivers what was chosen here.
         let deliversSinglePDF = settings.zakoClientOutput == .singlePDF
@@ -304,7 +304,7 @@ extension ZakoSessionStore {
         // verification step says so already by the Mac's clock; this check stays as the guard.
         if expected.regime == .recordFirst,
            let unmappable = ConversionRecordE2E12Renderer.unmappableAuthorizations(original).first {
-            lastError = Self.e2eUndeterminedQualificationMessage(unmappable)
+            lastError = Self.e2eUndeterminedQualificationMessage(unmappable, now: localNow())
             return
         }
         // § 36 ods. 4 písm. c): the new document, made before an evidence number is allocated so
