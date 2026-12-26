@@ -545,10 +545,10 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
     func testE2EClauseFirstRowCarriesRecord10Pack() async throws {
         try requireXMLLint()
         let (store, provider, source, settingsStore, _) = try makeTestModeStore(serverDate: Self.beforeSwitch)
-        seedNumber(store: store, settingsStore: settingsStore)
         store.pdfaFromSignedRunner = Self.convertingRunner(Data("%PDF-1.7 converted".utf8))
         await store.loadElectronicOriginal(at: source)
         prepareForAuthorization(store)
+        seedNumber(store: store, settingsStore: settingsStore)
 
         await store.authorizeAndSign()
 
