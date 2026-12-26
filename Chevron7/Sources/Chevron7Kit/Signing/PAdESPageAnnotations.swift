@@ -50,34 +50,60 @@ enum PAdESPageAnnotations {
         return page
     }
 
-    static func widgetRect(_ r: NormalizedRect, in box: CGRect) -> CGRect {
-        CGRect(x: box.minX + r.x * box.width,
-               y: box.minY + (1 - r.y - r.height) * box.height,
-               width: max(r.width * box.width, 90),
-               height: max(r.height * box.height, 30))
+    private static let invalidPlacement = PAdESError.signingFailed(
+        "Zobrazenie podpisu na vybranej strane PDF sa nepodarilo overiť. Použite podpisový modul Chevron7.")
+
+    /// Resolve inherited boxes on the actual source page. PDFKit presents their intersection.
+    static func widgetRect(for stamp: VisualStampSpec, in data: Data) throws -> CGRect {
+        guard let source = CGDataProvider(data: data as CFData), let document = CGPDFDocument(source),
+              (0..<document.numberOfPages).contains(stamp.pageIndex),
+              let page = document.page(at: stamp.pageIndex + 1) else { throw invalidPlacement }
+        return try requestedRect(for: stamp, in: page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox)))
+    }
+
+    private static func requestedRect(for stamp: VisualStampSpec, in box: CGRect) throws -> CGRect {
+        // Page rotation applies to the widget too. This writer cannot rotate the stamp independently.
+        guard stamp.rotationDegrees.truncatingRemainder(dividingBy: 360) == 0,
+              !box.isEmpty, !box.isInfinite else { throw invalidPlacement }
+        let rect: CGRect
+        if let explicit = stamp.pdfPageRect {
+            // A hand-picked placement is crop-local. Never resize it or substitute the relative one.
+            let minimum = PDFCoordinateConverter.minimumPlacementSize
+            guard explicit.size.width >= minimum.width, explicit.size.height >= minimum.height else {
+                throw invalidPlacement
+            }
+            rect = PDFCoordinateConverter().pageRect(explicit, in: box)
+        } else {
+            // Batches and conversion use a relative position on the target page.
+            let r = stamp.normalizedRect
+            guard r.x >= 0, r.y >= 0, r.width > 0, r.height > 0,
+                  r.x + r.width <= 1, r.y + r.height <= 1 else { throw invalidPlacement }
+            rect = CGRect(x: box.minX + r.x * box.width,
+                          y: box.minY + (1 - (r.y + r.height)) * box.height,
+                          width: max(r.width * box.width, 90),
+                          height: max(r.height * box.height, 30))
+        }
+        guard rect.minX.isFinite, rect.minY.isFinite, rect.maxX.isFinite, rect.maxY.isFinite,
+              box.contains(rect) else { throw invalidPlacement }
+        return rect
     }
 
     /// Resolve the new signature from the draft PDF before invoking the signer.
     /// The scanner can fall back to another page or identify an unrelated annotations key.
     static func checkPlacement(of stamp: VisualStampSpec, byteRange: [Int], in draft: Data) throws {
         let index = stamp.pageIndex
-        let failed = PAdESError.signingFailed(
-            "Zobrazenie podpisu na vybranej strane PDF sa nepodarilo overiť. Použite podpisový modul Chevron7.")
-        // This writer has no transform for an independently rotated stamp.
-        guard stamp.rotationDegrees.truncatingRemainder(dividingBy: 360) == 0,
-              let source = CGDataProvider(data: draft as CFData), let document = CGPDFDocument(source),
+        guard let source = CGDataProvider(data: draft as CFData), let document = CGPDFDocument(source),
               (0..<document.numberOfPages).contains(index), let page = document.page(at: index + 1),
-              let dictionary = page.dictionary, let catalog = document.catalog else { throw failed }
+              let dictionary = page.dictionary, let catalog = document.catalog else { throw invalidPlacement }
         try withExtendedLifetime((document, page)) {
             let visible = page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox))
-            // A hand-picked rectangle is crop-box-local. Batches retain the relative placement.
-            let expected = stamp.pdfPageRect.map { PDFCoordinateConverter().pageRect($0, in: visible) }
-                ?? widgetRect(stamp.normalizedRect, in: visible)
+            let expected = try requestedRect(for: stamp, in: visible)
             var form: CGPDFDictionaryRef?
-            guard expected.size.width > 0, expected.size.height > 0,
-                  CGPDFDictionaryGetDictionary(catalog, "AcroForm", &form), let form,
+            guard CGPDFDictionaryGetDictionary(catalog, "AcroForm", &form), let form,
                   hasNewWidget(in: form, key: "Fields", byteRange: byteRange, visible: visible, expected: expected),
-                  hasNewWidget(in: dictionary, key: "Annots", byteRange: byteRange, visible: visible, expected: expected) else { throw failed }
+                  hasNewWidget(in: dictionary, key: "Annots", byteRange: byteRange, visible: visible, expected: expected) else {
+                throw invalidPlacement
+            }
         }
     }
 
@@ -111,10 +137,12 @@ enum PAdESPageAnnotations {
             guard CGPDFArrayGetNumber(rect, index, &values[index]) else { return false }
         }
         let bounds = CGRect(x: values[0], y: values[1], width: values[2] - values[0], height: values[3] - values[1])
-        // The writer rounds rectangle coordinates to whole PDF points.
-        guard bounds.size.width > 0, bounds.size.height > 0, box.integral.contains(bounds) else { return false }
+        // The widget and appearance use the same hundredth-of-a-point precision.
+        let tolerance = 0.01
+        guard bounds.size.width > 0, bounds.size.height > 0,
+              box.insetBy(dx: -tolerance, dy: -tolerance).contains(bounds) else { return false }
         let edges = [expected.minX, expected.minY, expected.maxX, expected.maxY]
-        return zip(values, edges).allSatisfy { abs($0 - $1) <= 1 }
+        return zip(values, edges).allSatisfy { abs($0 - $1) <= tolerance }
     }
 
     /// Check the resolved array in the active revision before touching the page dictionary.
