@@ -1,0 +1,1 @@
+- **Pri podpisovaní z Findera vidíte aj v úzkom okne celý názov tlačidla s počtom dokumentov.** Ak sa tlačidlá nezmestia vedľa seba, zobrazia sa v dvoch riadkoch.
