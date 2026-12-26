@@ -1,0 +1,1 @@
+- **Chevron7 vás pri podpise cez Kľúčenku upozorní na už podpísané PDF.** Ak nájde podpis alebo nedokáže skontrolovať všetky podpisové polia, podpisovanie zastaví. Na pridanie ďalšieho podpisu použite úplnú verziu Chevron7 s podpisovým modulom.
