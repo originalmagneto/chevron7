@@ -96,6 +96,42 @@ final class ConversionEvidenceTests: XCTestCase {
         XCTAssertEqual(decoded.pdf?.changesAfterLastSignature, ["FORM_FILL"])
     }
 
+    func testMixedTimestampFormatsKeepTheirOwnOffsetAndValidity() throws {
+        var signature = E2EEvidenceFixtures.Signature()
+        let plain = "2026-10-25T02:30:00+02:00"
+        let fraction = "2026-10-25T02:30:00.125+01:00"
+        signature.timestamps = [plain, fraction, "invalid", plain, "invalid"].enumerated().map { index, text in
+            var stamp = E2EEvidenceFixtures.Timestamp()
+            stamp.id = "T-\(index)"
+            stamp.productionTime = text
+            return stamp
+        }
+        var nested = E2EEvidenceFixtures.DataObject(name: "nested.pdf")
+        nested.nestedValidationTime = fraction
+        nested.nestedSignatures = [signature]
+        var broken = nested
+        broken.name = "broken.pdf"
+        broken.nestedValidationTime = "invalid"
+        var document = E2EEvidenceFixtures.DocumentTimestamp()
+        document.productionTime = fraction
+        var content = E2EEvidenceFixtures.ContentTimestamp()
+        content.productionTime = plain
+        let evidence = try ConversionEvidence.decode(payloadJSON: E2EEvidenceFixtures.payload(
+            signatures: [signature], dataObjects: [broken, nested],
+            documentTimestamps: [document], contentTimestamps: [content]))
+
+        let early = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-25T00:30:00Z"))
+        let late = early.addingTimeInterval(3600.125)
+        let expected: [Date?] = [early, late, nil, early, nil]
+        XCTAssertEqual(evidence.signatures.first?.timestamps.map(\.productionTime), expected)
+        XCTAssertEqual(evidence.documentTimestamps.first?.productionTime, late)
+        XCTAssertEqual(evidence.contentTimestamps.first?.productionTime, early)
+        XCTAssertEqual(evidence.pdf?.dataObjects.first?.problem, "NESTED_UNREADABLE")
+        let inner = try XCTUnwrap(evidence.pdf?.dataObjects.last?.nested)
+        XCTAssertEqual(inner.validationTime, late)
+        XCTAssertEqual(inner.signatures.first?.timestamps.map(\.productionTime), expected)
+    }
+
     func testOldPayloadHasNoDataObjects() throws {
         let evidence = try ConversionEvidence.decode(payloadJSON: E2EEvidenceFixtures.payload(
             signatures: [E2EEvidenceFixtures.Signature()]))

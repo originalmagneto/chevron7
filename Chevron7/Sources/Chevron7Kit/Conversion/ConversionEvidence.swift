@@ -182,7 +182,7 @@ extension ConversionEvidence {
         return try decode(payload: payload)
     }
 
-    private struct Raw: Decodable {
+    private final class Raw: Decodable {
         struct RawSignature: Decodable {
             var id: String
             var signatureValueBase64: String?
@@ -306,14 +306,25 @@ extension ConversionEvidence {
         var documentTimestamps: [RawDocumentTimestamp]?
         var contentTimestamps: [RawContentTimestamp]?
 
-        private static func parseDate(_ text: String?) -> Date? {
+        // Lazy properties stay out of the decoded fields. Reuse the parsers and dates
+        // across nested evidence in this payload only, never across parallel conversions.
+        private lazy var fractional: ISO8601DateFormatter = {
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let plain = ISO8601DateFormatter()
-            return text.flatMap { formatter.date(from: $0) ?? plain.date(from: $0) }
+            return formatter
+        }()
+        private lazy var plain = ISO8601DateFormatter()
+        private lazy var dates: [String: Date?] = [:]
+
+        private func parseDate(_ text: String?) -> Date? {
+            guard let text else { return nil }
+            if let cached = dates[text] { return cached }
+            let parsed = fractional.date(from: text) ?? plain.date(from: text)
+            dates.updateValue(parsed, forKey: text)
+            return parsed
         }
 
-        private static func signature(_ raw: RawSignature) throws -> Signature {
+        private func signature(_ raw: RawSignature) throws -> Signature {
             guard let value = raw.signatureValueBase64.flatMap({ Data(base64Encoded: $0) }),
                   let slim = raw.etsiSignatureReportBase64.flatMap({ Data(base64Encoded: $0) }) else {
                 throw ProtocolFailure.malformedPayload
@@ -333,7 +344,7 @@ extension ConversionEvidence {
                              signatureFilename: raw.signatureFilename)
         }
 
-        private static func documentTimestamps(_ raw: [RawDocumentTimestamp]?) -> [DocumentTimestamp] {
+        private func documentTimestamps(_ raw: [RawDocumentTimestamp]?) -> [DocumentTimestamp] {
             (raw ?? []).map {
                 DocumentTimestamp(id: $0.id, productionTime: parseDate($0.productionTime),
                                   producerCommonName: $0.producerCommonName, indication: $0.indication,
@@ -341,7 +352,7 @@ extension ConversionEvidence {
             }
         }
 
-        private static func contentTimestamps(_ raw: [RawContentTimestamp]?) -> [ContentTimestamp] {
+        private func contentTimestamps(_ raw: [RawContentTimestamp]?) -> [ContentTimestamp] {
             (raw ?? []).map {
                 ContentTimestamp(id: $0.id, signatureID: $0.signatureId ?? "", type: $0.type,
                                  productionTime: parseDate($0.productionTime),
@@ -350,7 +361,7 @@ extension ConversionEvidence {
             }
         }
 
-        private static func facts(_ raw: RawPDF) throws -> PDFFacts {
+        private func facts(_ raw: RawPDF) throws -> PDFFacts {
             PDFFacts(declaredPdfaPart: raw.declaredPdfaPart, declaredPdfaConformance: raw.declaredPdfaConformance,
                      pdfaCompliant: raw.pdfaCompliant ?? false, pdfaErrors: raw.pdfaErrors ?? [],
                      hasEmbeddedFiles: raw.hasEmbeddedFiles ?? false,
@@ -361,7 +372,7 @@ extension ConversionEvidence {
                      duplicateDataObjectName: raw.duplicateDataObjectName)
         }
 
-        private static func dataObject(_ raw: RawDataObject) throws -> DataObject {
+        private func dataObject(_ raw: RawDataObject) throws -> DataObject {
             guard let hash = raw.sha256Base64.flatMap({ Data(base64Encoded: $0) }), let size = raw.size else {
                 throw ProtocolFailure.malformedPayload
             }
@@ -389,14 +400,14 @@ extension ConversionEvidence {
         }
 
         func evidence(tree: SignatureTree) throws -> ConversionEvidence {
-            guard let time = Self.parseDate(validationTime), let report = Data(base64Encoded: etsiReportBase64) else {
+            guard let time = parseDate(validationTime), let report = Data(base64Encoded: etsiReportBase64) else {
                 throw ProtocolFailure.malformedPayload
             }
             return ConversionEvidence(tree: tree, validationTime: time, dssVersion: dssVersion, etsiReport: report,
-                                      signatures: try signatures.map(Self.signature),
-                                      pdf: try pdf.map(Self.facts),
-                                      documentTimestamps: Self.documentTimestamps(documentTimestamps),
-                                      contentTimestamps: Self.contentTimestamps(contentTimestamps))
+                                      signatures: try signatures.map(signature),
+                                      pdf: try pdf.map(facts),
+                                      documentTimestamps: documentTimestamps(documentTimestamps),
+                                      contentTimestamps: contentTimestamps(contentTimestamps))
         }
     }
 }
