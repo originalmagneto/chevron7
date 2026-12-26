@@ -110,6 +110,164 @@ final class ZakoBankRecordingTests: XCTestCase {
         XCTAssertEqual(entriesAfterConfirm.first?.label, .kind(.officialStamp))
     }
 
+    private actor CropPrints: FeaturePrintProviding {
+        private(set) var count = 0
+        private var blocked = false
+        private var hold: CheckedContinuation<Void, Never>?
+        private var blockedIndex: URL?
+
+        func block() { blocked = true }
+        func release() {
+            blocked = false
+            hold?.resume()
+            hold = nil
+        }
+        func blockFinalWrite(to url: URL) { blockedIndex = url }
+
+        func featureVector(for image: CGImage) async throws -> FeatureVector {
+            count += 1
+            if blocked { await withCheckedContinuation { hold = $0 } }
+            // Block the index write only after the previous crop has been removed.
+            if let index = blockedIndex {
+                blockedIndex = nil
+                try FileManager.default.removeItem(at: index)
+                try FileManager.default.createDirectory(at: index, withIntermediateDirectories: false)
+            }
+            return FeatureVector(values: [0.5])
+        }
+    }
+
+    private func cropStore() throws -> (ZakoSessionStore, ExampleBank, CropPrints) {
+        let (store, bank) = try makeStore(learn: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: await bank.directory) }
+        let prints = CropPrints()
+        store.bankRecorderFactory = { bank, version in
+            ExampleBankRecorder(bank: bank, featurePrints: prints, detectorVersion: version)
+        }
+        store.securityElements = [SecurityElement(kind: .officialStamp, pageIndex: 0,
+            boundingBox: box(0.1), confidence: 0.8)]
+        return (store, bank, prints)
+    }
+
+    private func box(_ x: Double) -> NormalizedRect {
+        .init(x: x, y: 0.1, width: 0.2, height: 0.2)
+    }
+
+    func testOnlyQueuedCorrectionsAreReplacedAndTheReviewedPageIsInvalidated() async throws {
+        let (store, bank, prints) = try cropStore()
+        let id = store.securityElements[0].id
+        store.confirmSecurityElement(id: id)
+        for i in 1...30 { store.updateElementBoundingBox(id: id, boundingBox: box(0.1 + Double(i) / 100)) }
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.4)) // No-op keeps the queued crop.
+        store.markPageReviewed(0)
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.5))
+        await store.waitForBankWrites()
+
+        let count = await prints.count
+        XCTAssertEqual(count, 3, "The first confirmation and the corrections on either side of page review must run")
+        let persisted = ExampleBank(directory: await bank.directory)
+        let entries = await persisted.entries()
+        let pages = try await persisted.reviewedPages()
+        XCTAssertEqual(entries.map(\.id), [id])
+        XCTAssertEqual(entries.map(\.box), [box(0.5)])
+        XCTAssertTrue(pages.isEmpty)
+        XCTAssertFalse(store.reviewedNonEmptyPages.contains(0))
+        XCTAssertNil(store.analysisWarning)
+    }
+
+    func testCorrectionsDoNotCrossElementsDocumentsOrOtherDecisions() async throws {
+        let (store, bank, prints) = try cropStore()
+        let id = store.securityElements[0].id
+        let other = SecurityElement(kind: .officialStamp, pageIndex: 0, boundingBox: box(0.7), confidence: 0.8)
+        store.securityElements.append(other)
+        store.confirmSecurityElement(id: id)
+        store.confirmSecurityElement(id: other.id)
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.2))
+        store.updateElementBoundingBox(id: other.id, boundingBox: box(0.6))
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.3))
+        store.document = try XCTUnwrap(PDFDocument(data: XCTUnwrap(store.documentData)))
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.4))
+        store.documentData?.append(10)
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.5))
+        store.returnSecurityElementToReview(id: id)
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.55))
+        store.rejectSecurityElement(id: id)
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.7))
+        await store.waitForBankWrites()
+
+        let count = await prints.count
+        XCTAssertEqual(count, 8)
+        let entries = await bank.entries()
+        XCTAssertEqual(entries.count, 2)
+        XCTAssertEqual(entries.first { $0.id == id }?.label, .negative)
+        XCTAssertEqual(entries.first { $0.id == id }?.box, box(0.55))
+        XCTAssertEqual(entries.first { $0.id == other.id }?.box, box(0.6))
+        XCTAssertNil(store.analysisWarning)
+    }
+
+    func testInFlightCorrectionAndExplicitWaitSurviveLaterChanges() async throws {
+        let (store, bank, prints) = try cropStore()
+        let id = store.securityElements[0].id
+        store.confirmSecurityElement(id: id)
+        await store.waitForBankWrites()
+        await prints.block()
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.2))
+        for _ in 0..<200 {
+            if await prints.count == 2 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let started = await prints.count
+        XCTAssertEqual(started, 2)
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.3))
+        let flush = Task.immediate { @MainActor in await store.waitForBankWrites() }
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.4))
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.5))
+        await prints.release()
+        await flush.value
+
+        let count = await prints.count
+        XCTAssertEqual(count, 4)
+        let entries = await bank.entries()
+        XCTAssertEqual(entries.map(\.box), [box(0.5)])
+        XCTAssertNil(store.analysisWarning)
+    }
+
+    func testFailedFinalCorrectionWarnsAndLeavesNoStaleExample() async throws {
+        let (store, bank, prints) = try cropStore()
+        let id = store.securityElements[0].id
+        store.confirmSecurityElement(id: id)
+        store.markPageReviewed(0)
+        await store.waitForBankWrites()
+        let initial = await bank.entries()
+        XCTAssertEqual(initial.map(\.id), [id])
+        let index = await bank.indexURL
+        await prints.blockFinalWrite(to: index)
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.2))
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.3))
+        await store.waitForBankWrites()
+
+        let persisted = ExampleBank(directory: await bank.directory)
+        let entries = await persisted.entries()
+        let pages = try await persisted.reviewedPages()
+        let count = await prints.count
+        XCTAssertEqual(count, 2)
+        XCTAssertTrue(entries.isEmpty)
+        XCTAssertTrue(pages.isEmpty)
+        XCTAssertEqual(store.securityElements[0].reviewState, .confirmed)
+        XCTAssertEqual(store.securityElements[0].boundingBox, box(0.3))
+        XCTAssertNotNil(store.analysisWarning)
+
+        // The bank has the attempted final crop in memory but no successful on-disk write.
+        let attempted = await bank.entries()
+        XCTAssertEqual(attempted.map(\.box), [box(0.3)])
+        try FileManager.default.removeItem(at: index)
+        store.updateElementBoundingBox(id: id, boundingBox: box(0.4))
+        await store.waitForBankWrites()
+        let recovered = ExampleBank(directory: await bank.directory)
+        let saved = await recovered.entries()
+        XCTAssertEqual(saved.map(\.box), [box(0.4)])
+    }
+
     func testReviewStampCarriesDetectorIdentifier() throws {
         let (store, _) = try makeStore(learn: true)
         XCTAssertTrue(store.securityReviewStamp.detectorIdentifier.hasPrefix("LayeredDetectionProvider/"))
