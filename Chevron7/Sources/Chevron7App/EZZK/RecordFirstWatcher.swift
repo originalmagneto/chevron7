@@ -131,11 +131,16 @@ final class RecordFirstWatcher {
         }
     }
 
-    /// Brings the conversion in line with its row. Returns false when it was dropped.
+    /// Continue only if the register is current and the conversion still needs work.
     private func reconcile(_ pending: RecordFirstPending) -> Bool {
         let id = pending.recordID
-        guard let row = evidenceStore.record(id: id) else {
+        guard let row = evidenceStore.recordIfCurrent(id: id) else {
+            guard evidenceStore.loadError == nil else { return false }
             // The row was deleted in the Register: nothing is left to finish.
+            forget(id)
+            return false
+        }
+        if row.deliveredFileName?.isEmpty == false {
             forget(id)
             return false
         }

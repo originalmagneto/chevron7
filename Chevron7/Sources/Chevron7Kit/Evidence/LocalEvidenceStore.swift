@@ -320,9 +320,9 @@ public final class LocalEvidenceStore: @unchecked Sendable {
         }
     }
 
-    /// Do not retire a number from a stale snapshot. The final deletion checks the
-    /// version again under the directory lock, in case another writer won meanwhile.
-    public func recordForDeletion(id: UUID) -> EvidenceRecord? {
+    /// Check for an external write before retiring a number or signing a pending output.
+    /// The next write checks again under the directory lock.
+    public func recordIfCurrent(id: UUID) -> EvidenceRecord? {
         queue.sync {
             guard persistenceError == nil else { return nil }
             guard FileVersion(fileURL) == fileVersion else {

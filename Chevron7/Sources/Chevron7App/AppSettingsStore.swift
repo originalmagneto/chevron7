@@ -57,7 +57,7 @@ final class AppSettingsStore {
         self.statusChecker = EZZKStatusChecker(evidenceStore: evidenceStore, numberPool: numberPool,
                                                controller: controller)
         self.recordFirstPendingStore = RecordFirstPendingStore(
-            directory: RecordFirstPendingStore.directory(inStorageRoot: storageRoot))
+            directory: RecordFirstPendingStore.directory(inStorageRoot: storageRoot), evidenceStore: evidenceStore)
         self.exampleBank = ExampleBank(directory: Self.exampleBankDirectory(in: storageRoot))
         self.signingProvider = signingProvider ?? SigningProviderFactory.makeDefault()
         self.ezzkAccountController.configure(

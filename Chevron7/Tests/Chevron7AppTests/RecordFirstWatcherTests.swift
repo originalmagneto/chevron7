@@ -108,6 +108,20 @@ final class RecordFirstWatcherTests: XCTestCase {
         XCTAssertEqual(verifies, [id], "a ready conversion is not looked up again")
     }
 
+    func testDeliveredRowDoesNotAnnounceASecondClientSignature() async throws {
+        let id = try seed(status: .processed)
+        var row = try XCTUnwrap(evidenceStore.record(id: id))
+        row.deliveredFileName = "signed.asice"
+        XCTAssertTrue(evidenceStore.upsert(row))
+
+        await makeWatcher().runOnce()
+
+        XCTAssertTrue(notifier.processed.isEmpty)
+        XCTAssertTrue(submits.isEmpty)
+        XCTAssertTrue(verifies.isEmpty)
+        XCTAssertNil(pendingStore.pending(id: id))
+    }
+
     func testRowMovedElsewhereIsNoticedWithoutACall() async throws {
         let id = try seed(status: .acceptedForProcessing)
         let watcher = makeWatcher()

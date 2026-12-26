@@ -18,10 +18,12 @@ final class RecordFirstPendingStore {
     private(set) var all: [RecordFirstPending] = []
 
     @ObservationIgnored let directory: URL
+    @ObservationIgnored private let evidenceStore: LocalEvidenceStore?
     @ObservationIgnored private let log = Logger(subsystem: ProductIdentity.bundleIdentifier, category: "EZZK")
 
-    init(directory: URL) {
+    init(directory: URL, evidenceStore: LocalEvidenceStore? = nil) {
         self.directory = directory
+        self.evidenceStore = evidenceStore
         reload()
     }
 
@@ -47,9 +49,22 @@ final class RecordFirstPendingStore {
         try encoder.encode(pending).write(to: fileURL(for: pending.recordID), options: [.atomic])
     }
 
-    func remove(id: UUID) {
+    @discardableResult
+    func remove(id: UUID) -> Bool {
         all.removeAll { $0.recordID == id }
-        try? FileManager.default.removeItem(at: fileURL(for: id))
+        return removeFile(for: id)
+    }
+
+    private func removeFile(for id: UUID) -> Bool {
+        do {
+            try FileManager.default.removeItem(at: fileURL(for: id))
+            return true
+        } catch CocoaError.fileNoSuchFile {
+            return true
+        } catch {
+            log.error("A pending conversion file could not be removed.")
+            return false
+        }
     }
 
     /// Reads every file again. A file that cannot be decoded is left where it is and logged.
@@ -60,7 +75,16 @@ final class RecordFirstPendingStore {
         var loaded: [RecordFirstPending] = []
         for file in files where file.pathExtension == "plist" {
             do {
-                loaded.append(try decoder.decode(RecordFirstPending.self, from: Data(contentsOf: file)))
+                let pending = try decoder.decode(RecordFirstPending.self, from: Data(contentsOf: file))
+                // Delivery is recorded before cleanup. A crash or failed unlink can leave
+                // either pending stage on disk. A processed record alone still needs signing.
+                if evidenceStore?.recordIfCurrent(id: pending.recordID)?.deliveredFileName?.isEmpty == false {
+                    if file.lastPathComponent == fileURL(for: pending.recordID).lastPathComponent {
+                        _ = removeFile(for: pending.recordID)
+                    }
+                    continue
+                }
+                loaded.append(pending)
             } catch {
                 log.error("Pending conversion \(file.lastPathComponent, privacy: .public) could not be read: \(String(describing: type(of: error)), privacy: .public)")
             }

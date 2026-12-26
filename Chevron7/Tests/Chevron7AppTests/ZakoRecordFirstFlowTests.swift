@@ -53,6 +53,36 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
                      "the number \(number) is spent")
     }
 
+    func testFailedPendingCleanupWarnsWithoutOfferingTheDeliveredFileForSigningAgain() async throws {
+        try requireXMLLint()
+        let settingsStore = makeSettingsStore()
+        let provider = OrderRecordingProvider()
+        settingsStore.useRealSigningProvider(provider)
+        let store = try makeReadyStore(settingsStore: settingsStore)
+        let file = settingsStore.recordFirstPendingStore.directory
+            .appendingPathComponent("\(store.currentRecordID.uuidString).plist")
+        provider.onClientSigning = {
+            do {
+                try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: file.path)
+            } catch {
+                XCTFail(error.localizedDescription)
+            }
+        }
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path) }
+
+        await store.authorizeAndSign()
+
+        XCTAssertEqual(store.step, .done)
+        XCTAssertNotNil(store.lastError)
+        XCTAssertEqual(provider.kinds, [.record, .client])
+        let target = try XCTUnwrap(store.deliveredFile)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        let restarted = makeRestartedSettingsStore(from: settingsStore)
+        XCTAssertNil(restarted.recordFirstPendingStore.pending(id: store.currentRecordID))
+        XCTAssertEqual(restarted.evidenceStore.record(id: store.currentRecordID)?.deliveredFileName, target.lastPathComponent)
+    }
+
     func testFailedDeliveryWriteShowsErrorAndKeepsOutputWithoutOfferingAnotherSignature() async throws {
         try requireXMLLint()
         let settingsStore = makeSettingsStore()
@@ -285,6 +315,12 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
         XCTAssertNil(restarted.recordFirstPendingStore.pending(id: id))
         XCTAssertTrue(RecordFirstPendingStore(directory: restarted.recordFirstPendingStore.directory).all.isEmpty)
         XCTAssertNotNil(restarted.evidenceStore.record(id: id)?.deliveredFileName)
+
+        // The earlier app instance still has its own pending snapshot.
+        XCTAssertEqual(store.openPendingConversion(id: id), .opened)
+        await store.authorizeAndSign()
+        XCTAssertEqual(store.lastError, try XCTUnwrap(settingsStore.evidenceStore.loadError))
+        XCTAssertEqual(provider.kinds, [.record, .client])
     }
 
     func testOpenPendingAsksBeforeDiscardingWork() async throws {
