@@ -1,0 +1,1 @@
+- **V Registri konverzií sa čas ďalšieho overenia v EZZK zobrazí rýchlejšie.** Pri otvorení detailu už Chevron7 nemusí prejsť celý register.

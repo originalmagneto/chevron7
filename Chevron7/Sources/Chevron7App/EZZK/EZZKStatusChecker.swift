@@ -344,7 +344,8 @@ final class EZZKStatusChecker {
 
     /// When the row's next automatic lookup is due, or nil when none is planned.
     func nextStatusCheck(for record: EvidenceRecord) -> Date? {
-        makeCoordinator(record.ezzkMode ?? currentSession().mode).nextStatusCheck(for: record)
+        // A display date needs only this row. Building the service would scan the register for used numbers.
+        EZZKSubmissionCoordinator.scheduledStatusCheck(for: record)
     }
 
     func isBusy(_ id: UUID) -> Bool {

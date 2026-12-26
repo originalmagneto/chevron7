@@ -350,6 +350,24 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         XCTAssertFalse(summary.isSuccess)
     }
 
+    func testDisplayingNextCheckNeverBuildsAService() throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let (checker, store) = makeChecker(mode: .test, submitter: ScriptedSubmitter([]),
+                                           lookup: ScriptedLookup([]), clock: clock)
+        var row = try addRow(.acceptedForProcessing, number: "1563-260924-1", to: store, clock: clock)
+        XCTAssertNil(checker.nextStatusCheck(for: row))
+        row.submittedAt = clock.now
+        for mode in AppSettings.EZZKMode.allCases.map(Optional.some) + [nil] {
+            row.ezzkMode = mode
+            for status in EvidenceRecord.Status.allCases {
+                row.status = status
+                let scheduled = status == .acceptedForProcessing || status == .outcomeUnknown
+                XCTAssertEqual(checker.nextStatusCheck(for: row), scheduled ? clock.now.addingTimeInterval(300) : nil)
+            }
+        }
+        XCTAssertTrue(coordinatorModes.isEmpty)
+    }
+
     // MARK: - Periodic check
 
     func testPeriodicPassHandlesEveryActionableStatusAmongInactiveRows() async throws {
