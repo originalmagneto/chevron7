@@ -250,20 +250,21 @@ public struct PDFAConverter: Sendable {
                                   properties: [.compressionFactor: quality])
     }
 
-    static func mergePageDatas(_ datas: [Data]) -> Data {
-        guard !datas.isEmpty else { return Data() }
+    static func mergePageDatas(_ datas: [Data]) -> Data? {
+        guard !datas.isEmpty else { return nil }
         let output = PDFDocument()
         var insertionIndex = 0
         for data in datas {
-            guard let document = PDFDocument(data: data) else { continue }
+            guard let document = PDFDocument(data: data), document.pageCount > 0 else { return nil }
             for pageIndex in 0..<document.pageCount {
-                if let page = document.page(at: pageIndex) {
-                    output.insert(page, at: insertionIndex)
-                    insertionIndex += 1
-                }
+                guard let page = document.page(at: pageIndex) else { return nil }
+                output.insert(page, at: insertionIndex)
+                insertionIndex += 1
             }
         }
-        return output.dataRepresentation() ?? Data()
+        guard let data = output.dataRepresentation(),
+              PDFDocument(data: data)?.pageCount == insertionIndex else { return nil }
+        return data
     }
 
     static func renderPageImage(page: PDFPage, scale: CGFloat) -> CGImage? {

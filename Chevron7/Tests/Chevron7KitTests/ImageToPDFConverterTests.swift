@@ -63,6 +63,41 @@ final class ImageToPDFConverterTests: XCTestCase {
         XCTAssertEqual(document.pageCount, 3, "Viacstránkový TIFF musí dať viacstránkové PDF")
     }
 
+    func testDamagedMiddleTIFFFrameCannotProduceAShorterDocument() throws {
+        let valid = try XCTUnwrap(ImageToPDFConverter.pdf(fromImageData: threePageTIFF()))
+        XCTAssertEqual(PDFDocument(data: valid)?.pageCount, 3)
+        // Zero bits per sample prevents decoding. Unknown compression can also make
+        // ImageIO report fewer frames than the file's directory chain contains.
+        XCTAssertNil(ImageToPDFConverter.pdf(fromImageData: threePageTIFF(bits: 0)))
+        XCTAssertNil(ImageToPDFConverter.pdf(fromImageData: threePageTIFF(compression: 65_000)))
+    }
+
+    func testMergeDoesNotSkipADamagedInputOrProduceAnEmptyDocument() throws {
+        let data = try XCTUnwrap(ImageToPDFConverter.pdf(fromImageData: makeJPEG()))
+        XCTAssertNil(PDFAConverter.mergePageDatas([]))
+        XCTAssertNil(PDFAConverter.mergePageDatas([data, Data("invalid".utf8), data]))
+        let merged = try XCTUnwrap(PDFAConverter.mergePageDatas([data, data]))
+        XCTAssertEqual(PDFDocument(data: merged)?.pageCount, 2)
+    }
+
+    // Minimal little-endian classic TIFF. Each directory describes a 4 x 4 grayscale strip.
+    private func threePageTIFF(bits: UInt16 = 8, compression: UInt16 = 1) -> Data {
+        var words: [UInt16] = [0x4949, 42, 8, 0]
+        let directorySize: UInt16 = 2 + 9 * 12 + 4
+        for index: UInt16 in 0..<3 {
+            let strip = 8 + 3 * directorySize + 16 * index
+            let tags: [(UInt16, UInt16, UInt16)] = [
+                (256, 4, 4), (257, 4, 4), (258, 3, index == 1 ? bits : 8),
+                (259, 3, index == 1 ? compression : 1), (262, 3, 1), (273, 4, strip),
+                (277, 3, 1), (278, 4, 4), (279, 4, 16)
+            ]
+            words.append(UInt16(tags.count))
+            for (tag, type, value) in tags { words += [tag, type, 1, 0, value, 0] }
+            words += [index == 2 ? 0 : 8 + (index + 1) * directorySize, 0]
+        }
+        return words.map(\.littleEndian).withUnsafeBytes { Data($0) } + Data(0..<48)
+    }
+
     func testRejectsNonImageData() throws {
         XCTAssertFalse(ImageToPDFConverter.isSupportedImage(Data("%PDF-1.7 fake".utf8)))
         XCTAssertNil(ImageToPDFConverter.pdf(fromImageData: Data("not an image".utf8)))
