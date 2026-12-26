@@ -39,13 +39,26 @@ final class EZZKAccountController {
     /// One transport (and so one URLSession) per environment for the controller's lifetime.
     @ObservationIgnored private var transports: [EZZKEnvironment: any EZZKHTTPTransport] = [:]
     @ObservationIgnored private var generation: UInt64 = 0
+    private let defaults: UserDefaults?
+    @ObservationIgnored private var pausedEnvironments: Set<EZZKEnvironment>
+    private static let pauseMessage =
+        "Odhlásenie z EZZK sa nepodarilo. Odosielanie na pozadí je pozastavené. Skúste sa znova odhlásiť alebo prihlásiť."
+
+    private static func pauseKey(for environment: EZZKEnvironment) -> String {
+        "ezzk.pauseAfterFailedSignOut.\(environment.rawValue)"
+    }
 
     init(mode: AppSettings.EZZKMode,
          credentialStore: any EZZKSOAPCredentialStoring = EZZKSOAPCredentialStore(),
          transportFactory: @escaping @Sendable (EZZKEnvironment) -> any EZZKHTTPTransport = {
              URLSessionEZZKSOAPTransport(environment: $0)
          },
-         productionPolicy: EZZKProductionPolicy = .current(defaults: .standard)) {
+         productionPolicy: EZZKProductionPolicy = .current(defaults: .standard),
+         defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        self.pausedEnvironments = Set(EZZKEnvironment.allCases.filter {
+            defaults?.bool(forKey: Self.pauseKey(for: $0)) == true
+        })
         self.mode = mode
         self.credentialStore = credentialStore
         self.productionPolicy = productionPolicy
@@ -64,9 +77,13 @@ final class EZZKAccountController {
     struct SubmissionSession: Equatable {
         let mode: AppSettings.EZZKMode
         let generation: UInt64
+        var allowsAutomaticSubmission = true
     }
 
-    var submissionSession: SubmissionSession { .init(mode: mode, generation: generation) }
+    var submissionSession: SubmissionSession {
+        .init(mode: mode, generation: generation,
+              allowsAutomaticSubmission: environment.map { !pausedEnvironments.contains($0) } ?? true)
+    }
 
     var isDemoMode: Bool { mode == .demo }
     var environment: EZZKEnvironment? { mode.environment }
@@ -113,6 +130,7 @@ final class EZZKAccountController {
             // verification client, whose credentials closure holds the password.
             clients.removeValue(forKey: environment)?.invalidate()
             try credentialStore.save(candidate, environment: environment)
+            clearPause(for: environment)
             generation &+= 1  // Also stop passes started during verification.
             storedLogin = login
             state = .signedIn(accountName: accountName, checkedAt: Date())
@@ -130,11 +148,21 @@ final class EZZKAccountController {
         do {
             try credentialStore.delete(environment: environment)
         } catch {
-            state = .failed(Self.message(for: error))
+            // The credentials may still be readable. Do not let a later background pass
+            // silently sign in with them, including after a mode switch or restart.
+            pausedEnvironments.insert(environment)
+            defaults?.set(true, forKey: Self.pauseKey(for: environment))
+            state = .failed("\(Self.message(for: error)) \(Self.pauseMessage)")
             return
         }
+        clearPause(for: environment)
         storedLogin = ""
         state = .signedOut
+    }
+
+    private func clearPause(for environment: EZZKEnvironment) {
+        pausedEnvironments.remove(environment)
+        defaults?.removeObject(forKey: Self.pauseKey(for: environment))
     }
 
     func lookUp(evidenceNumber: String) async throws -> EZZKRecordLookup {
@@ -189,6 +217,7 @@ final class EZZKAccountController {
         }
         do {
             storedLogin = try credentialStore.load(environment: environment)?.login ?? ""
+            if pausedEnvironments.contains(environment) { state = .failed(Self.pauseMessage) }
         } catch {
             // An unreadable Keychain item (an access the person denied, a build Keychain no
             // longer recognises) is said, never shown as a plain "Neprihlásené".

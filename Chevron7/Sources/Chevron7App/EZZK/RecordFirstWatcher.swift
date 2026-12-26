@@ -115,7 +115,7 @@ final class RecordFirstWatcher {
             switch row.status {
             case .signed, .queuedForSubmission:
                 // An inactive row still needs its first attempt when its mode becomes active.
-                guard row.ezzkMode == session.mode, !submitted.contains(id) else { continue }
+                guard session.allowsAutomaticSubmission, row.ezzkMode == session.mode, !submitted.contains(id) else { continue }
                 lastCheck[id] = now()
                 submitted.insert(id)
                 _ = await submit(id)

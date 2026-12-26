@@ -28,6 +28,7 @@ final class RecordFirstWatcherTests: XCTestCase {
     private var clock = Date(timeIntervalSince1970: 1_800_000_000)
     private var mode: AppSettings.EZZKMode = .test
     private var generation: UInt64 = 0
+    private var allowsAutomaticSubmission = true
     private var submits: [UUID] = []
     private var verifies: [UUID] = []
     /// What a lookup or send does to the row.
@@ -45,7 +46,9 @@ final class RecordFirstWatcherTests: XCTestCase {
     private func makeWatcher() -> RecordFirstWatcher {
         RecordFirstWatcher(
             pendingStore: pendingStore, evidenceStore: evidenceStore,
-            currentSession: { [unowned self] in .init(mode: mode, generation: generation) },
+            currentSession: { [unowned self] in
+                .init(mode: mode, generation: generation, allowsAutomaticSubmission: allowsAutomaticSubmission)
+            },
             submit: { [unowned self] id in
                 submits.append(id)
                 onCall(id)
@@ -170,6 +173,18 @@ final class RecordFirstWatcherTests: XCTestCase {
         XCTAssertTrue(submits.isEmpty)
         await watcher.runOnce()
         XCTAssertEqual(submits, [second])
+    }
+
+    func testPausedWatcherLeavesFirstAttemptForAfterReconnect() async throws {
+        let id = try seed(status: .signed)
+        let watcher = makeWatcher()
+        allowsAutomaticSubmission = false
+        await watcher.runOnce()
+        XCTAssertTrue(submits.isEmpty)
+
+        allowsAutomaticSubmission = true
+        await watcher.runOnce()
+        XCTAssertEqual(submits, [id])
     }
 
     func testInactiveEnvironmentDoesNotConsumeFirstSubmissionAttempt() async throws {

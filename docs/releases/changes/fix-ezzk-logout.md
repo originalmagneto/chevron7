@@ -1,0 +1,1 @@
+- **Ak odhlásenie z EZZK zlyhá, odosielanie čakajúcich záznamov na pozadí sa pozastaví.** Upozornenie zostane viditeľné aj po opätovnom spustení aplikácie. V danom prostredí sa znova prihláste alebo zopakujte odhlásenie. Záznam môžete naďalej odoslať ručne.

@@ -45,7 +45,7 @@ final class AppSettingsStore {
         self.defaults = defaults
         self.settings = loaded
         self.storageRoot = storageRoot
-        let controller = ezzkAccountController ?? EZZKAccountController(mode: loaded.ezzkMode)
+        let controller = ezzkAccountController ?? EZZKAccountController(mode: loaded.ezzkMode, defaults: defaults)
         self.ezzkAccountController = controller
         // LocalEvidenceStore.init appends its own "Evidence" folder to whatever
         // directory it is given, so pass storageRoot itself here. EvidenceNumberPool
