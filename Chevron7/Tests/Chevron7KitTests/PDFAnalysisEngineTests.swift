@@ -28,6 +28,51 @@ final class PDFAnalysisEngineTests: XCTestCase {
         XCTAssertLessThan(analysis.pageAnalyses[0].inkCoverage, 0.006)
     }
 
+    func testCoverageAndBlankDecisionAtThePixelThreshold() throws {
+        let size = CGSize(width: 480, height: 100)
+        let data = TestPDFBuilder.build(pages: [49, 50, 51].map { pixels in
+            (size, { context, _ in
+                context.setFillColor(gray: 0, alpha: 1)
+                context.fill(CGRect(x: 10, y: 10, width: pixels, height: 1))
+            })
+        })
+        let document = try XCTUnwrap(PDFDocument(data: data))
+        let analysis = PDFAnalysisEngine().analyze(document: document)
+        let pixels = try (0..<3).map { index in
+            PDFAnalysisEngine.inkPixelCount(of: try XCTUnwrap(document.page(at: index)))
+        }
+        XCTAssertEqual(pixels, [49, 50, 51])
+        XCTAssertEqual(analysis.pageAnalyses.map(\.isEmpty), [true, false, false])
+        XCTAssertEqual(analysis.pageAnalyses.map(\.inkCoverage), [49, 50, 51].map { Double($0) / 48_000 })
+        XCTAssertEqual(analysis.nonEmptyPages, 2)
+        XCTAssertEqual(analysis.estimatedSheetsDuplex, 1)
+    }
+
+    func testPageIsDrawnOnceEvenWhenRotated() throws {
+        final class Page: PDFPage {
+            var reads = 0
+            var source: CGPDFPage?
+            override var pageRef: CGPDFPage? {
+                reads += 1
+                return source
+            }
+            override var string: String? { nil }
+        }
+        let source = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.typicalContractPDF()))
+        let page = Page()
+        page.source = try XCTUnwrap(source.page(at: 0)?.pageRef)
+        page.setBounds(CGRect(x: 0, y: 0, width: 595, height: 842), for: .mediaBox)
+        page.rotation = 90
+        let document = PDFDocument()
+        document.insert(page, at: 0)
+        page.reads = 0
+        let result = try XCTUnwrap(PDFAnalysisEngine().analyze(document: document).pageAnalyses.first)
+        XCTAssertEqual(page.reads, 1)
+        XCTAssertEqual(result.sizeClass, .a4Landscape)
+        XCTAssertFalse(result.isEmpty)
+        XCTAssertEqual(result.inkCoverage, PDFAnalysisEngine.inkCoverage(of: page))
+    }
+
     func testPaperSizeClassification() throws {
         let document = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.typicalContractPDF()))
         let analysis = PDFAnalysisEngine().analyze(document: document)
