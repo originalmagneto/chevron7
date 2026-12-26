@@ -84,7 +84,8 @@ public enum DocumentLibrary {
         try inFolder(grant) { folder in
             let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey,
                                              .fileSizeKey, .ubiquitousItemDownloadingStatusKey]
-            let found = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))
+            // Fetch metadata, including iCloud status, only after the name passes the document filter.
+            let found = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [])
             var items = found.compactMap { file -> Item? in
                 var name = file.lastPathComponent
                 let placeholder = name.hasPrefix(".") && name.hasSuffix(".icloud")
