@@ -293,6 +293,7 @@ struct FileSigningPanel: View {
             let outcome = coordinator.outcome
             let signed = outcome?.signed.count ?? 0
             if outcome?.cancelled == true { return signed == 0 ? "Podpisovanie zastavené" : "Zastavené po \(signed) z \(count)" }
+            if coordinator.unconfirmedCount > 0 { return "Výsledok podpisu treba overiť" }
             if signed == 0 { return "Nič sa nepodpísalo" }
             return signed == count ? "Podpísané: \(Self.documents(signed))" : "Podpísané \(signed) z \(count)"
         }
@@ -378,7 +379,7 @@ struct FileSigningPanel: View {
         let signed = outcome?.signed.count ?? 0
         // PDFs the check refused and the person left out are "Vynechané", as their rows say.
         let leftOut = coordinator.skipped.count + coordinator.setAside.count
-        let failed = max((outcome?.failed.count ?? 0) - coordinator.setAside.count, 0)
+        let failed = max((outcome?.failed.count ?? 0) - coordinator.setAside.count - coordinator.unconfirmedCount, 0)
         let notSigned = outcome?.files.filter { $0.state == .notSigned }.count ?? 0
         return VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
@@ -402,6 +403,7 @@ struct FileSigningPanel: View {
     private func summaryMetrics(signed: Int, failed: Int, notSigned: Int, leftOut: Int) -> some View {
         metric("Podpísané", count: signed, tint: .green)
         if failed > 0 { metric("Zlyhalo", count: failed, tint: .red) }
+        if coordinator.unconfirmedCount > 0 { metric("Nepotvrdené", count: coordinator.unconfirmedCount, tint: .orange) }
         if notSigned > 0 { metric("Nepodpísané", count: notSigned, tint: .orange) }
         if leftOut > 0 { metric("Vynechané", count: leftOut, tint: .secondary) }
     }
@@ -418,7 +420,8 @@ struct FileSigningPanel: View {
         var parts: [String] = []
         if signed > 0 { parts.append("Podpísané súbory sú vedľa pôvodných, nič sa neprepísalo.") }
         if stopped { parts.append("Po zastavení sa ďalšie dokumenty nezačali podpisovať.") }
-        if failed > 0 { parts.append("Dôvod je pri každom súbore, ktorý sa nepodpísal.") }
+        if coordinator.unconfirmedCount > 0 { parts.append("Pred novým podpisom overte nepotvrdené výsledky.") }
+        if failed > 0 { parts.append("Dôvod je pri každom súbore, pri ktorom podpis zlyhal.") }
         if parts.isEmpty { parts.append("Pôvodné súbory zostali bez zmeny.") }
         return parts.joined(separator: " ")
     }
@@ -479,7 +482,7 @@ struct FileSigningPanel: View {
         let detail: String?
         let isError: Bool
         switch state {
-        case .failed:
+        case .failed, .unconfirmed:
             detail = item?.errorMessage
             isError = true
         case .notSigned:
@@ -502,6 +505,7 @@ struct FileSigningPanel: View {
         case .signing: return "Podpisuje sa"
         case .signed: return "Podpísané"
         case .failed: return "Zlyhalo"
+        case .unconfirmed: return "Nepotvrdené"
         case .notSigned: return "Nepodpísané"
         }
     }
@@ -596,7 +600,7 @@ struct FileSigningPanel: View {
 
     private func failureDecision(_ decision: SigningSessionStore.BatchFailureDecisionRequest) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("\(decision.displayName) sa nepodpísal", systemImage: "exclamationmark.triangle.fill")
+            Label("\(decision.displayName): \(decision.title)", systemImage: "exclamationmark.triangle.fill")
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.red)
             Text(decision.errorMessage)
@@ -735,7 +739,7 @@ private struct FileSigningRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .foregroundStyle(state == .notSigned ? .secondary : .primary)
-                if let output, state != .notSigned, state != .failed {
+                if let output, state != .notSigned, state != .failed, state != .unconfirmed {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.turn.down.right")
                             .accessibilityHidden(true)
@@ -797,7 +801,7 @@ private struct FileSigningRow: View {
         case .waiting: "clock"
         case .signing: "signature"
         case .signed: "checkmark.circle.fill"
-        case .failed: "exclamationmark.triangle.fill"
+        case .failed, .unconfirmed: "exclamationmark.triangle.fill"
         case .notSigned: "minus.circle"
         }
     }
@@ -808,6 +812,7 @@ private struct FileSigningRow: View {
         case .signing: .accentColor
         case .signed: .green
         case .failed: .red
+        case .unconfirmed: .orange
         case .notSigned: .secondary
         }
     }

@@ -694,7 +694,7 @@ struct RootView: View {
         case .ready: "doc.richtext"
         case .signing: "hourglass"
         case .signed: "checkmark.seal.fill"
-        case .failed: "exclamationmark.triangle.fill"
+        case .failed, .unconfirmed: "exclamationmark.triangle.fill"
         }
     }
     private func queueStatusLabel(_ status: SigningSessionStore.SigningQueueItem.Status) -> String {
@@ -703,6 +703,7 @@ struct RootView: View {
         case .signing: "Podpisuje sa"
         case .signed: "Podpísané"
         case .failed: "Podpis zlyhal"
+        case .unconfirmed: "Výsledok podpisu nie je potvrdený"
         }
     }
 
@@ -712,6 +713,7 @@ struct RootView: View {
         case .signing: .orange
         case .signed: .green
         case .failed: .red
+        case .unconfirmed: .orange
         }
     }
 

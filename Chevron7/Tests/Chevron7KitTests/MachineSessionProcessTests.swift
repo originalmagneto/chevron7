@@ -40,6 +40,7 @@ final class MachineSessionProcessTests: XCTestCase {
 
         let cancelled = Task { try await session.send(Self.validate("req-A"), configuration: configuration) }
         let other = Task { try await session.send(Self.validate("req-B"), configuration: configuration) }
+        try await session.waitForPendingRequests(2)
         cancelled.cancel()
         do {
             _ = try await cancelled.value
