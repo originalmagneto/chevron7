@@ -1,0 +1,1 @@
+- **Okno podpisovania z Findera sa pri veľkom výbere otvorí rýchlejšie.** Aj pri stovkách PDF si môžete pred podpisom prejsť celý zoznam dokumentov a názvy výstupov.
