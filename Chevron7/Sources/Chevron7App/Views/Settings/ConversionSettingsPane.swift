@@ -34,7 +34,8 @@ struct ConversionSettingsPane: View {
     var body: some View {
         let pills = SettingsStatus.profile(settingsStore.settings) + SettingsStatus.ezzk(
             mode: controller.mode, state: controller.state,
-            hasStoredCredentials: controller.hasStoredCredentials, productionAllowed: productionAllowed)
+            hasStoredCredentials: controller.hasStoredCredentials, productionAllowed: productionAllowed,
+            backgroundPaused: !controller.submissionSession.allowsAutomaticSubmission)
         SettingsPaneForm(pane: .conversion, pills: pills) {
             AdvocateProfileSection(settingsStore: settingsStore)
             accountSection
@@ -179,7 +180,11 @@ struct ConversionSettingsPane: View {
     }
 
     private var submissionStatus: (title: String, symbol: String, detail: String) {
-        switch controller.mode {
+        if !controller.submissionSession.allowsAutomaticSubmission {
+            return ("Na pozadí pozastavené", "pause.circle",
+                    "Čakajúce záznamy môžete odoslať ručne z registra konverzií.")
+        }
+        return switch controller.mode {
         case .demo:
             ("Lokálna simulácia", "desktopcomputer",
              "Podpísaný záznam o konverzii sa vytvorí, ale do EZZK sa neodošle.")

@@ -236,7 +236,7 @@ final class EZZKStatusChecker {
             switch snapshot.status {
             case .signed, .queuedForSubmission, .submissionFailed, .late:
                 // A suspended pass must never start another send under a new login or mode.
-                guard rowMode == session.mode, currentSession() == session else { continue }
+                guard session.allowsAutomaticSubmission, rowMode == session.mode, currentSession() == session else { continue }
                 let sender = coordinator(for: session.mode)
                 guard takeAutomaticAttempt(for: snapshot.id) else {
                     // Still marked late when its day has passed, even without a send.

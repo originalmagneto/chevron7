@@ -4,6 +4,7 @@
 import Foundation
 import XCTest
 import Chevron7Kit
+import Chevron7TestSupport
 @testable import Chevron7App
 
 @MainActor
@@ -207,11 +208,50 @@ final class EZZKAccountControllerTests: XCTestCase {
 
         controller.signOut()
 
-        XCTAssertEqual(controller.state, .failed("Bezpečné úložisko (Keychain) nie je dostupné (kód -25308)."))
+        guard case .failed(let reason) = controller.state else { return XCTFail("expected sign-out error") }
+        XCTAssertTrue(reason.contains("kód -25308"))
+        XCTAssertTrue(reason.contains("Odosielanie na pozadí je pozastavené"))
         XCTAssertEqual(controller.storedLogin, "ucet")
         _ = try await controller.requestTestNumbers()
         XCTAssertEqual(transport.operations,
                        ["LogIn", "GetConversionRecordEvidenceNumber", "LogIn", "GetConversionRecordEvidenceNumber"])
+    }
+
+    func testFailedSignOutPausesOnlyItsEnvironmentAcrossRelaunchUntilLoginSucceeds() async throws {
+        let defaults = MemoryUserDefaults()
+        let store = MemoryCredentialStore()
+        try store.save(.init(login: "previous", password: "test"), environment: .sandbox)
+        store.deleteFailure = EZZKTokenStoreError.keychainFailure(status: -25308)
+        let transport = ScriptedTransport([loginRejected, loginSucceeded])
+        func makeAccount() -> EZZKAccountController {
+            EZZKAccountController(mode: .test, credentialStore: store, transportFactory: { _ in transport },
+                                  productionPolicy: .refused, defaults: defaults)
+        }
+
+        makeAccount().signOut()
+        let reopened = makeAccount()
+        XCTAssertTrue(reopened.hasStoredCredentials)
+        XCTAssertFalse(reopened.submissionSession.allowsAutomaticSubmission)
+        guard case .failed = reopened.state else { return XCTFail("the failed sign-out must remain visible") }
+        reopened.setMode(.demo)
+        XCTAssertTrue(reopened.submissionSession.allowsAutomaticSubmission)
+        reopened.setMode(.production)
+        XCTAssertTrue(reopened.submissionSession.allowsAutomaticSubmission)
+        reopened.setMode(.test)
+        XCTAssertFalse(reopened.submissionSession.allowsAutomaticSubmission)
+        XCTAssertEqual(transport.requestCount, 0)
+
+        await reopened.signIn(login: "test", password: "wrong")
+        XCTAssertFalse(makeAccount().submissionSession.allowsAutomaticSubmission)
+        await reopened.signIn(login: "test", password: "new")
+        XCTAssertTrue(makeAccount().submissionSession.allowsAutomaticSubmission)
+
+        reopened.signOut()
+        XCTAssertFalse(reopened.submissionSession.allowsAutomaticSubmission)
+        store.deleteFailure = nil
+        reopened.signOut()
+        XCTAssertFalse(makeAccount().hasStoredCredentials)
+        XCTAssertTrue(makeAccount().submissionSession.allowsAutomaticSubmission)
     }
 
     func testFirstCallAfterSignInLogsInWithTheStoredCredentials() async throws {
