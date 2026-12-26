@@ -78,7 +78,7 @@ enum MachineProtocolDecoder {
         guard let sessionID = object["sessionId"] as? String, !sessionID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ProtocolFailure.missingSessionID
         }
-        guard let emittedAt = object["emittedAt"] as? String, isValidTimestamp(emittedAt) else {
+        guard let emittedAt = object["emittedAt"] as? String, MachineEventTimestamp.isValid(emittedAt) else {
             throw ProtocolFailure.malformedPayload
         }
         let fileID = object["fileId"] as? String
@@ -92,13 +92,42 @@ enum MachineProtocolDecoder {
         }
         return event
     }
+}
 
-    private static func isValidTimestamp(_ value: String) -> Bool {
+enum MachineEventTimestamp {
+    static func isValid(_ value: String) -> Bool {
+        if isCanonicalInstant(value) { return true }
+
+        // Preserve the protocol's existing acceptance of offsets and other spellings.
         let formatter = ISO8601DateFormatter()
         if formatter.date(from: value) != nil {
             return true
         }
         formatter.formatOptions.insert(.withFractionalSeconds)
         return formatter.date(from: value) != nil
+    }
+
+    /// Java Instant.now().toString() uses UTC with 0, 3, 6 or 9 fractional digits.
+    /// For 2000 to 2099, round-trip whole seconds so a lenient parse cannot admit a normalized date,
+    /// trailing bytes or a different separator. The original timestamp stays in the event.
+    private static func isCanonicalInstant(_ value: String) -> Bool {
+        let bytes = value.utf8
+        guard bytes.starts(with: "20".utf8), bytes.last == UInt8(ascii: "Z") else { return false }
+        let seconds: String
+        switch bytes.count {
+        case 20:
+            seconds = value
+        case 24, 27, 30:
+            let fraction = bytes.dropFirst(19).dropLast()
+            guard fraction.first == UInt8(ascii: "."), fraction.dropFirst().allSatisfy({ (48...57).contains($0) }) else {
+                return false
+            }
+            seconds = String(decoding: bytes.prefix(19), as: UTF8.self) + "Z"
+        default:
+            return false
+        }
+        let style = Date.ISO8601FormatStyle()
+        guard let date = try? style.parse(seconds) else { return false }
+        return style.format(date).utf8.elementsEqual(seconds.utf8)
     }
 }
