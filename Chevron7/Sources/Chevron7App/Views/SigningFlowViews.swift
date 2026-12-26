@@ -1239,8 +1239,7 @@ struct SigningDoneView: View {
                 .padding(4)
             }
 
-            if store.result != nil, store.lastMobileSigningMethod == nil,
-               let identity = store.identities.first(where: { $0.id == store.selectedIdentityID }) {
+            if let identity = store.resultIdentity {
                 GroupBox("Použitý certifikát") {
                     VStack(alignment: .leading, spacing: 5) {
                         detailRow("Názov", identity.label)

@@ -479,6 +479,65 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["contract.pdf"])
     }
 
+    func testFormatChangeDuringSigningKeepsTheRequestedOutputAndHistory() async throws {
+        for format in [SigningOutputFormat.attachedASIC, .embeddedPAdES] {
+            let source = makePDF(named: "contract.pdf")
+            let original = try Data(contentsOf: source)
+            let signedPDF = TestPDFBuilderApp.build(pages: [
+                (CGSize(width: 612, height: 792), TestPDFBuilderApp.text("Synthetic result", at: CGPoint(x: 60, y: 120)))
+            ])
+            let provider = RecordingSigningProvider(embeddedPDF: signedPDF)
+            let store = makeStore(provider: provider)
+            let history = SignedDocumentStore(defaults: MemoryUserDefaults())
+            store.signedDocumentStore = history
+            await store.loadDocument(at: source)
+            store.outputFormat = format
+            store.includeQualifiedTimestamp = false
+            store.includeVisibleSignature = false
+            store.convertToPDFA = false
+            store.identities.append(SigningIdentityInfo(
+                id: "another", label: "Another identity", issuerSummary: "Test issuer", requiresPIN: false))
+            let next: SigningOutputFormat = format == .attachedASIC ? .embeddedPAdES : .attachedASIC
+            await provider.onSign { [weak store] in
+                XCTAssertEqual(store?.isSigning, true)
+                store?.outputFormat = next
+                store?.chooseIdentity("another")
+            }
+
+            await store.sign()
+
+            let requests = await provider.recordedRequests()
+            XCTAssertEqual(requests.map(\.outputFormat), [format])
+            XCTAssertEqual(requests.first?.identityID, "identity")
+            XCTAssertEqual(store.selectedIdentityID, "identity")
+            XCTAssertEqual(store.outputFormat, next)
+            XCTAssertNil(store.lastError)
+            XCTAssertEqual(store.step, .done)
+            let saved = try XCTUnwrap(store.signedOutputURL)
+            XCTAssertEqual(store.queue.first?.signedOutputURL, saved)
+            XCTAssertEqual(history.entries.count, 1)
+            XCTAssertEqual(history.entries.first?.path, saved.path)
+            XCTAssertEqual(history.entries.first?.signatureLevel,
+                           format == .attachedASIC ? "XAdES_BASELINE_B" : "PAdES_BASELINE_B")
+            XCTAssertEqual(saved.pathExtension, format == .attachedASIC ? "asice" : "pdf")
+            let bytes = try Data(contentsOf: saved)
+            XCTAssertNotEqual(bytes, original)
+            if format == .attachedASIC {
+                XCTAssertEqual(bytes, store.result?.asicData)
+            } else {
+                XCTAssertEqual(bytes, signedPDF)
+            }
+            let files = try FileManager.default.contentsOfDirectory(atPath: source.deletingLastPathComponent().path)
+            XCTAssertEqual(Set(files), [source.lastPathComponent, saved.lastPathComponent])
+
+            store.applyReaderIdentities([try XCTUnwrap(store.identities.first { $0.id == "another" })])
+            XCTAssertEqual(store.selectedIdentityID, "another")
+            XCTAssertEqual(store.resultIdentity?.id, "identity")
+            store.reset()
+            XCTAssertNil(store.resultIdentity)
+        }
+    }
+
     func testSingleSignaturePreservesEarlierOutputsAndReportsTheActualFile() async throws {
         for ext in ["pdf", "asice"] {
             let store = makeStore(provider: RecordingSigningProvider())
@@ -940,6 +999,68 @@ final class SigningBatchTests: XCTestCase {
 
     }
 
+    func testBatchPDFASigningFailureDoesNotSubmitTheOriginal() async throws {
+        let provider = RecordingSigningProvider(failOnceNames: ["first.pdf"])
+        let store = makeStore(provider: provider)
+        let first = makePDF(named: "first.pdf")
+        let original = try Data(contentsOf: first)
+        await store.addDocuments(at: [first, makePDF(named: "second.pdf")], selectLast: false)
+        store.identities = await provider.availableIdentities()
+        store.selectedIdentityID = "identity"
+        store.includeQualifiedTimestamp = false
+        store.includeVisibleSignature = false
+        store.convertToPDFA = true
+        store.outputFormat = .attachedASIC
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        XCTAssertEqual(store.batchPhase, .ready)
+
+        let task = Task { await store.startBatch() }
+        while store.batchErrorDecisionRequest == nil && (store.batchPhase == .ready || store.batchPhase == .signing) {
+            await Task.yield()
+        }
+        XCTAssertEqual(store.batchErrorDecisionRequest?.itemID, store.batchItems.first?.id)
+        store.decideBatchFailure(.stopBatch)
+        await task.value
+
+        let requests = await provider.recordedRequests()
+        XCTAssertEqual(requests.count, 1)
+        let request = try XCTUnwrap(requests.first)
+        XCTAssertEqual(request.filename, "first.pdf")
+        XCTAssertNotEqual(request.pdfData, original)
+        XCTAssertTrue(PDFAValidator().validate(request.pdfData).isValid)
+        XCTAssertEqual(request.extraFiles.first?.data, request.pdfData)
+        XCTAssertEqual(store.batchItems.map(\.state), [.failed, .skipped])
+        XCTAssertEqual(store.queue.map(\.status), [.failed, .ready])
+        XCTAssertTrue(store.batchOutputs.isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: first.deletingLastPathComponent().path),
+                       ["first.pdf"])
+    }
+
+    func testCancelledBatchNeverDispatchesAPreparedRequest() async {
+        for packaging in [AppSettings.BatchASiCPackaging.perDocument, .combined] {
+            let provider = RecordingSigningProvider()
+            let store = makeStore(provider: provider)
+            await store.addDocuments(at: [makePDF(named: "a.pdf"), makePDF(named: "b.pdf")], selectLast: false)
+            store.identities = await provider.availableIdentities()
+            store.selectedIdentityID = "identity"
+            store.outputFormat = .attachedASIC
+            store.batchASiCPackaging = packaging
+            await store.prepareBatch(ids: store.queue.map(\.id))
+            XCTAssertEqual(store.batchPhase, .ready)
+
+            let task = Task { await store.startBatch() }
+            task.cancel()
+            await task.value
+
+            let count = await provider.signCount()
+            XCTAssertEqual(count, 0)
+            XCTAssertEqual(store.batchPhase, .cancelled)
+            XCTAssertEqual(store.batchItems.map(\.state), [.cancelled, .cancelled])
+            XCTAssertNil(store.batchErrorDecisionRequest)
+            XCTAssertTrue(store.batchOutputs.isEmpty)
+        }
+    }
+
     func testFailureDecisionContinueProcessesFollowingItems() async {
         let provider = RecordingSigningProvider(failingNames: ["first.pdf"])
         let store = makeStore(provider: provider)
@@ -1042,8 +1163,12 @@ final class SigningBatchTests: XCTestCase {
         store.signingPIN = "1234"
         await store.prepareBatch(ids: store.queue.map(\.id))
         XCTAssertEqual(store.batchPhase, .ready, store.lastError ?? "batch did not become ready")
-        let resolveCount = await provider.resolveCount()
+        await provider.onSign { [weak store] in
+            store?.signingPIN = "5678"
+            await store?.resolveCertificateForPreview(force: true)
+        }
         await store.startBatch()
+        let resolveCount = await provider.resolveCount()
         let requestPINs = await provider.requestPINs()
         XCTAssertEqual(resolveCount, 1)
         XCTAssertEqual(requestPINs, ["1234", "1234"])
@@ -1118,6 +1243,26 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(store.batchSettingsSnapshot?.identityLabel, resolved.label)
     }
 
+    func testChangingPINDuringBatchDiscoveryInvalidatesPreflight() async {
+        let provider = RecordingSigningProvider(identityRequiresPIN: true)
+        let store = makeStore(provider: provider)
+        await store.addDocuments(at: [makePDF(named: "preflight.pdf")], selectLast: false)
+        store.signingPIN = "1234"
+        await provider.onResolve { [weak store] pin in
+            XCTAssertEqual(pin, "1234")
+            store?.signingPIN = "5678"
+        }
+
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        await store.startBatch()
+
+        XCTAssertEqual(store.batchPhase, .idle)
+        XCTAssertNil(store.batchSettingsSnapshot)
+        XCTAssertTrue(store.lastError?.contains("PIN") == true)
+        let count = await provider.signCount()
+        XCTAssertEqual(count, 0)
+    }
+
     func testChangingPINInvalidatesReadyBatchSnapshot() async {
         let provider = RecordingSigningProvider(identityRequiresPIN: true)
         let store = makeStore(provider: provider)
@@ -1189,11 +1334,11 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(store.queue.first?.status, .ready)
         XCTAssertNil(store.batchErrorDecisionRequest)
     }
-    func testStampHelperRebuildsOriginalPDFInputForFallback() async {
-        let sourceURL = makePDF(named: "fallback.pdf")
-        let sourceData = try! Data(contentsOf: sourceURL)
+    func testStampHelperPreservesThePageCount() async throws {
+        let sourceURL = makePDF(named: "stamp.pdf")
+        let sourceData = try Data(contentsOf: sourceURL)
         let stamp = VisibleSignatureStamper.StampData(
-            fullName: "Fallback signer",
+            fullName: "Test signer",
             timestamp: Date(timeIntervalSince1970: 1_700_000_000),
             pageIndex: 0,
             normalizedRect: NormalizedRect(x: 0.1, y: 0.1, width: 0.3, height: 0.1))
@@ -1209,6 +1354,71 @@ final class SigningBatchTests: XCTestCase {
 
 
     // MARK: - Existing signatures and container layout
+
+    func testCardDiscoveryUsesTheConfirmedPINAndCertificateDespiteLaterChanges() async throws {
+        let placeholder = SigningIdentityInfo(id: "engine:secure_store", label: "Card",
+                                              issuerSummary: "Test", requiresPIN: true)
+        let chosen = SigningIdentityInfo(id: "engine-cert:123", label: "Chosen",
+                                         issuerSummary: "Test", requiresPIN: true)
+        let other = SigningIdentityInfo(id: "engine-cert:456", label: "Other",
+                                        issuerSummary: "Test", requiresPIN: true)
+        // The reader can show a placeholder while the previously chosen serial is still selected.
+        let selections: [String?] = [chosen.id, placeholder.id, nil]
+        for selection in selections {
+            let provider = RecordingSigningProvider(availableIdentity: placeholder, resolvedIdentities: [other, chosen])
+            let store = makeStore(provider: provider)
+            await store.loadDocument(at: makePDF(named: "certificate.pdf"))
+            store.selectedIdentityID = selection
+            store.settingsStore.settings.signingPreferences.certificateID = selection == chosen.id ? other.id : chosen.id
+            store.signingPIN = "1234"
+            store.outputFormat = .embeddedPAdES
+            store.includeVisibleSignature = true
+            await provider.onResolve { [weak store] pin in
+                XCTAssertEqual(pin, "1234")
+                store?.signingPIN = "5678"
+                store?.settingsStore.settings.signingPreferences.certificateID = other.id
+                store?.chooseIdentity(other.id)
+            }
+            await provider.onSign { [weak store] in
+                await store?.resolveCertificateForPreview(force: true)
+            }
+
+            await store.sign()
+
+            XCTAssertNil(store.lastError)
+            let requests = await provider.recordedRequests()
+            let reads = await provider.resolveCount()
+            XCTAssertEqual(reads, 1)
+            XCTAssertEqual(requests.count, 1)
+            let request = try XCTUnwrap(requests.first)
+            XCTAssertEqual(request.identityID, chosen.id)
+            XCTAssertEqual(request.pin, "1234")
+            XCTAssertEqual(request.visualStamp?.certificateName, chosen.label)
+            XCTAssertEqual(store.selectedIdentityID, chosen.id)
+            XCTAssertEqual(store.signingPIN, "5678")
+        }
+    }
+
+    func testMissingSelectedSerialStopsBeforeTheProviderSigns() async {
+        let provider = RecordingSigningProvider(
+            availableIdentity: SigningIdentityInfo(id: "engine:secure_store", label: "Card",
+                                                   issuerSummary: "Test", requiresPIN: true),
+            resolvedIdentities: [SigningIdentityInfo(id: "engine-cert:456", label: "Other",
+                                                     issuerSummary: "Test", requiresPIN: true)])
+        let store = makeStore(provider: provider)
+        await store.loadDocument(at: makePDF(named: "missing.pdf"))
+        store.selectedIdentityID = "engine-cert:123"
+        store.signingPIN = "1234"
+        store.includeVisibleSignature = true
+
+        await store.sign()
+
+        let count = await provider.signCount()
+        XCTAssertEqual(count, 0)
+        XCTAssertNil(store.selectedIdentityID)
+        XCTAssertNotNil(store.lastError)
+        XCTAssertNil(store.signedOutputURL)
+    }
 
     /// A card that takes its PIN from the app, pressed "Podpísať KEP" with an empty field:
     /// the window asks for the PIN instead of failing with "Certifikát nie je dostupný",
@@ -1265,7 +1475,12 @@ final class SigningBatchTests: XCTestCase {
         let provider = RecordingSigningProvider(
             failOnceNames: ["retry.pdf"], delayedNames: ["retry.pdf"])
         let store = makeStore(provider: provider)
-        await store.addDocuments(at: [makePDF(named: "retry.pdf")], selectLast: true)
+        let source = makePDF(named: "retry.pdf")
+        let original = try Data(contentsOf: source)
+        await store.addDocuments(at: [source], selectLast: true)
+        store.outputFormat = .attachedASIC
+        store.convertToPDFA = true
+        store.includeVisibleSignature = false
         store.identities = await provider.availableIdentities()
         store.selectedIdentityID = "identity"
         store.includeQualifiedTimestamp = false
@@ -1287,12 +1502,26 @@ final class SigningBatchTests: XCTestCase {
         let message = try XCTUnwrap(store.lastError)
         XCTAssertEqual(phase(), .error(message))
 
-        // Retry clears the error and navigates to Done.
+        let attempted = await provider.recordedRequests()
+        XCTAssertEqual(attempted.count, 1)
+        let request = try XCTUnwrap(attempted.first)
+        XCTAssertNotEqual(request.pdfData, original)
+        XCTAssertTrue(PDFAValidator().validate(request.pdfData).isValid)
+        XCTAssertEqual(request.extraFiles.first?.data, request.pdfData)
+        XCTAssertTrue(store.pdfaPrepared)
+        XCTAssertNil(store.signedOutputURL)
+        XCTAssertNil(store.result)
+        XCTAssertEqual(store.queue.first?.status, .failed)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: source.deletingLastPathComponent().path),
+                       ["retry.pdf"])
+
+        // Only a second action can retry. The PDF/A choice remains in effect.
         await store.sign()
         XCTAssertEqual(store.step, .done)
         XCTAssertNil(store.lastError)
-        let signCount = await provider.signCount()
-        XCTAssertEqual(signCount, 2)
+        let retried = await provider.recordedRequests()
+        XCTAssertEqual(retried.count, 2)
+        XCTAssertTrue(retried.allSatisfy { $0.pdfData != original })
     }
 
     func testCombinedASiCBatchSignsEveryPDFAsItsOwnDataObject() async throws {
@@ -2463,6 +2692,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
     private let availableDelayNanoseconds: UInt64
     private let identityAvailable: Bool
     private let returnsContainer: Bool
+    private let embeddedPDF: Data?
     nonisolated let addsSignatureToExistingContainer: Bool
     private let containerSigner: (@Sendable (Data) throws -> Data)?
     private let containerTimestampQualification: TimestampQualification?
@@ -2480,6 +2710,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
         identityRequiresPIN: Bool = false,
         identityAvailable: Bool = true,
         returnsContainer: Bool = true,
+        embeddedPDF: Data? = nil,
         availableDelayNanoseconds: UInt64 = 0,
         availableIdentity: SigningIdentityInfo? = nil,
         resolvedIdentities: [SigningIdentityInfo]? = nil,
@@ -2506,6 +2737,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
         self.delayedNames = delayedNames
         self.identityAvailable = identityAvailable
         self.returnsContainer = returnsContainer
+        self.embeddedPDF = embeddedPDF
         self.availableDelayNanoseconds = availableDelayNanoseconds
     }
 
@@ -2517,8 +2749,15 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
         return identityAvailable ? available : []
     }
 
+    private var resolveAction: (@MainActor @Sendable (String) -> Void)?
+
+    func onResolve(_ action: @escaping @MainActor @Sendable (String) -> Void) {
+        resolveAction = action
+    }
+
     func resolveIdentities(pin: String) async -> [SigningIdentityInfo]? {
         resolveCalls += 1
+        await resolveAction?(pin)
         return resolvedIdentities
     }
 
@@ -2540,8 +2779,15 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
     }
 
 
+    private var signAction: (@MainActor @Sendable () async -> Void)?
+
+    func onSign(_ action: @escaping @MainActor @Sendable () async -> Void) {
+        signAction = action
+    }
+
     func sign(_ request: SigningRequest) async throws -> SignedConversionResult {
         requests.append(request)
+        await signAction?()
         let name = request.extraFiles.first?.path ?? ""
         attempts[name, default: 0] += 1
         if delayedNames.contains(name) {
@@ -2560,7 +2806,7 @@ private actor RecordingSigningProvider: QualifiedSigningProviding {
             return result
         }
         return SignedConversionResult(
-            pdfData: request.pdfData,
+            pdfData: request.outputFormat == .embeddedPAdES ? (embeddedPDF ?? request.pdfData) : request.pdfData,
             asicData: returnsContainer && request.outputFormat == .attachedASIC
                 ? Data([0x50, 0x4B, 0x03, 0x04]) : nil,
             signedAt: Date(),
