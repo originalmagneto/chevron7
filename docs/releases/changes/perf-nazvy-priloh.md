@@ -1,0 +1,1 @@
+- **Zaručená konverzia rýchlejšie pripraví zoznam príloh v kontajneri ASiC-E.** Pri súboroch s rovnakým názvom naďalej uvidíte aj cestu k priečinku.
