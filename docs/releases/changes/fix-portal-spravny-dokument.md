@@ -1,0 +1,1 @@
+- **Pri podpisovaní na portáli sa výsledok priradí k správnemu dokumentu.** Ak portál medzitým otvorí nové podpisovanie, Chevron7 mu neodovzdá podpis ani meno podpisujúceho z predošlej požiadavky.

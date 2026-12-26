@@ -16,8 +16,8 @@
 //
 // Usage (repo root, no dependencies):
 //   Chevron7/scripts/fetch-portal-fixtures.sh
-//   node Chevron7/scripts/portal-contract.mjs
-// A missing fixture skips its portal visibly; exit 1 on any failed check.
+//   node Chevron7/scripts/portal-contract.mjs --require-fixtures
+// Omit the flag for a partial offline replay. Failures always exit 1.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,6 +39,20 @@ const FIXTURES = {
 
 const XDC_MIME = 'application/vnd.gov.sk.xmldatacontainer+xml';
 const SIGNED = 'c2lnbmVkLWNvbnRhaW5lcg==';
+
+const requireFixtures = process.argv.includes('--require-fixtures');
+if (process.argv.slice(2).some((arg) => arg !== '--require-fixtures')) {
+    throw new Error('Usage: node scripts/portal-contract.mjs [--require-fixtures]');
+}
+
+let skipped = 0;
+function haveFixtures(name, ...files) {
+    const missing = files.filter((file) => !fs.existsSync(file));
+    if (!missing.length) return true;
+    skipped += 1;
+    console.log(`SKIP: ${name} missing ${missing.map((file) => path.basename(file)).join(', ')}`);
+    return false;
+}
 
 let failures = 0;
 function check(name, cond, extra) {
@@ -126,7 +140,8 @@ function newPage(portalFile, host) {
         JSON,
         btoa: (s) => Buffer.from(String(s), 'binary').toString('base64'),
         atob: (s) => Buffer.from(String(s), 'base64').toString('binary'),
-        setTimeout: (fn, ms, ...args) => realSetTimeout(fn, Math.min(ms || 0, 10), ...args),
+        // Shorten portal delays without making a native reply race a 10 ms timeout.
+        setTimeout: (fn, ms, ...args) => realSetTimeout(fn, ms >= 6000 ? ms : Math.min(ms || 0, 10), ...args),
         clearTimeout: (...args) => clearTimeout(...args),
     };
     if (host) sandbox.location = { protocol: 'https:', hostname: host };
@@ -241,10 +256,7 @@ const oldSignerShown = (page) => page.shell.errors.some((e) => e.includes('najno
     || page.thrown.some((e) => e instanceof SyntaxError);
 
 async function portalScenarios(name, file) {
-    if (!fs.existsSync(file)) {
-        console.log(`SKIP: ${name} fixture missing, run Chevron7/scripts/fetch-portal-fixtures.sh`);
-        return;
-    }
+    if (!haveFixtures(name, file)) return;
     // nove's default onError throws the bare code instead of opening a dialog.
     const showsDialog = name === 'schranka';
     const failedVisibly = (page, text) => showsDialog
@@ -374,10 +386,7 @@ function signWithErrorCallback(page, request, language) {
 }
 
 async function noveComposerScenarios(file) {
-    if (!fs.existsSync(file)) {
-        console.log('SKIP: nove composer fixture missing, run Chevron7/scripts/fetch-portal-fixtures.sh');
-        return;
-    }
+    if (!haveFixtures('nove composer', file)) return;
     const clean = (page) => page.thrown.length === 0 && page.shell.errors.length === 0 && page.shell.alerts.length === 0;
     const dump = (page, out) => JSON.stringify({ result: out.result, error: out.error, requests: page.requests.length, thrown: page.thrown.map(String) });
 
@@ -565,11 +574,31 @@ async function pfsScenario() {
 // sign() and getSignatureWithASiCEnvelopeBase64 once sign() answers with nothing.
 // Both scripts run verbatim as page scripts; only jQuery and the page are doubles.
 
-async function rpvsScenarios() {
-    if (!fs.existsSync(FIXTURES.rpvsBridge) || !fs.existsSync(FIXTURES.rpvsSign)) {
-        console.log('SKIP: rpvs (run scripts/fetch-portal-fixtures.sh)');
-        return;
+// These three statements in the pinned scripts extend read-only adapter
+// objects. Browsers continue to the next script after the conflict. A change
+// of statement, location or error needs a new review of the portal script.
+const prototypeError = "Cannot read properties of undefined (reading 'prototype')";
+const bridgeConflicts = new Map([
+    ['rpvs-DBridge.min.js', ['1:4244', prototypeError]], // ditec.utils.ChainedCallback.prototype
+    ['dbridge-dCommon.min.js', ['7:13', "Cannot assign to read only property 'utils' of object '#<Object>'"]],
+    ['dbridge-dSigXadesBp.min.js', ['352:31', prototypeError]], // ditec.AbstractDotNetWrapper.prototype
+]);
+
+function runBridge(file, sandbox) {
+    const filename = path.basename(file);
+    const script = new vm.Script(fs.readFileSync(file, 'utf8'), { filename });
+    try {
+        script.runInContext(sandbox);
+    } catch (error) {
+        const conflict = bridgeConflicts.get(filename);
+        if (!conflict || error?.name !== 'TypeError' || error.message !== conflict[1]
+            || !error.stack?.includes(`    at ${filename}:${conflict[0]}\n`)
+            || !Object.isFrozen(sandbox.ditec.utils)) throw error;
     }
+}
+
+async function rpvsScenarios() {
+    if (!haveFixtures('rpvs', FIXTURES.rpvsBridge, FIXTURES.rpvsSign)) return;
     const page = newPage(null);
     const sb = page.sandbox;
     const dom = { hide() {}, removeAttr() { return dom; }, data() { return undefined; } };
@@ -579,16 +608,8 @@ async function rpvsScenarios() {
     sb.ditec = page.ditec;
     const ours = page.ditec.dSigXadesBpJs;
 
-    let bridgeError = null;
-    try {
-        vm.runInContext(fs.readFileSync(FIXTURES.rpvsBridge, 'utf8'), sb, { filename: 'rpvs-DBridge.min.js' });
-    } catch (error) {
-        bridgeError = error;
-    }
-    // D.Bridge stops where it extends the frozen ditec.utils; the page loads
-    // DitecSign as its own script, so only the adapter matters.
-    check('rpvs: D.Bridge leaves the adapter ours', sb.ditec === page.ditec && page.ditec.dSigXadesBpJs === ours,
-        bridgeError && bridgeError.message);
+    runBridge(FIXTURES.rpvsBridge, sb);
+    check('rpvs: D.Bridge leaves the adapter ours', sb.ditec === page.ditec && page.ditec.dSigXadesBpJs === ours);
 
     vm.runInContext(fs.readFileSync(FIXTURES.rpvsSign, 'utf8'), sb, { filename: 'rpvs-DitecSign.min.js' });
     const signer = new sb.Rpvs.App.ElektronickeSluzby.DitecSign();
@@ -639,10 +660,7 @@ async function rpvsScenarios() {
 // with ditec.utils.generateGuid and reads errors with isDitecError.
 
 async function kosiceScenarios() {
-    if (!fs.existsSync(FIXTURES.kosice)) {
-        console.log('SKIP: kosice (run scripts/fetch-portal-fixtures.sh)');
-        return;
-    }
+    if (!haveFixtures('kosice', FIXTURES.kosice)) return;
     const source = fs.readFileSync(FIXTURES.kosice, 'utf8');
 
     // Elsewhere ditec.utils stays frozen, and this script stops inside D.Bridge.
@@ -742,23 +760,14 @@ async function kosiceScenarios() {
 // files are the real ones.
 
 async function bratislavaScenarios() {
-    if (!FIXTURES.dbridge.every((file) => fs.existsSync(file))) {
-        console.log('SKIP: bratislava (run scripts/fetch-portal-fixtures.sh)');
-        return;
-    }
+    if (!haveFixtures('bratislava', ...FIXTURES.dbridge)) return;
     const page = newPage(null, 'konto.bratislava.sk');
     const sb = page.sandbox;
     sb.navigator = { userAgent: 'Mozilla/5.0 (Macintosh) Safari/605.1.15', platform: 'MacIntel' };
     sb.ditec = page.ditec;
     const bp = page.ditec.dSigXadesBpJs;
-    for (const file of FIXTURES.dbridge) {
-        try {
-            vm.runInContext(fs.readFileSync(file, 'utf8'), sb, { filename: path.basename(file) });
-        } catch (error) {
-            // A separate script element: its load event still fires.
-        }
-    }
-    check('bratislava: ditec.utils stays frozen and the adapter ours', Object.isFrozen(page.ditec.utils) && page.ditec.dSigXadesBpJs === bp);
+    for (const file of FIXTURES.dbridge) runBridge(file, sb);
+    check('bratislava: ditec.utils stays frozen and the adapter ours', sb.ditec === page.ditec && Object.isFrozen(page.ditec.utils) && page.ditec.dSigXadesBpJs === bp);
 
     const step = (fn) => new Promise((resolve) => fn({ onSuccess: (value) => resolve(['ok', value]), onError: (error) => resolve(['error', error]) }));
     const platforms = await step((cb) => page.ditec.dSigXadesBpJs.detectSupportedPlatforms(null, cb));
@@ -785,10 +794,7 @@ async function bratislavaScenarios() {
 async function socpoistScenarios() {
     const page = newPage(null, 'eformulare.socpoist.sk');
     check('socpoist: D.Bridge 1.5 platform name', page.ditec.AbstractJsCore?.PLATFORM_DLAUNCHER2 === 'dLauncher2');
-    if (!fs.existsSync(FIXTURES.socpoist)) {
-        console.log('SKIP: socpoist signer (run scripts/fetch-portal-fixtures.sh)');
-        return;
-    }
+    if (!haveFixtures('socpoist signer', FIXTURES.socpoist)) return;
 
     // The portal decodes the schemas before addXmlObject. Browser atob rejects
     // literal XML, whereas Buffer.from(..., 'base64') silently drops characters.
@@ -872,19 +878,31 @@ async function surfaceScenarios() {
     }
 }
 
-await portalScenarios('schranka', FIXTURES.schranka);
-await portalScenarios('nove', FIXTURES.nove);
-await noveComposerScenarios(FIXTURES.nove);
-await pfsScenario();
-await rpvsScenarios();
-await kosiceScenarios();
-await bratislavaScenarios();
-await socpoistScenarios();
-await surfaceScenarios();
-currentPage = null;
+try {
+    await portalScenarios('schranka', FIXTURES.schranka);
+    await portalScenarios('nove', FIXTURES.nove);
+    await noveComposerScenarios(FIXTURES.nove);
+    await pfsScenario();
+    await rpvsScenarios();
+    await kosiceScenarios();
+    await bratislavaScenarios();
+    await socpoistScenarios();
+    await surfaceScenarios();
+} catch (error) {
+    // Fixture errors must not be mistaken for an expected portal callback.
+    failures += 1;
+    console.error(error);
+} finally {
+    currentPage = null;
+}
 
+if (skipped) {
+    console.log(`\nportal contract: partial (${skipped} fixture groups skipped)`);
+    if (requireFixtures) failures += skipped;
+}
 if (failures > 0) {
     console.log(`\n${failures} check(s) failed`);
-    process.exit(1);
+    process.exitCode = 1;
+} else if (!skipped) {
+    console.log('\nportal contract: all green');
 }
-console.log('\nportal contract: all green');
