@@ -46,6 +46,7 @@ final class ZakoRejectedElementTests: XCTestCase {
         store.confirmSecurityElement(id: kept.id)
         store.reviewedNonEmptyPages = [0, 2]
         store.selectedElementID = other.id
+        store.attestation.noSecurityElementsConfirmed = true
 
         XCTAssertEqual(store.rejectAllPendingElements(onPage: 0), 3)
         XCTAssertEqual(store.selectedElementID, other.id)
