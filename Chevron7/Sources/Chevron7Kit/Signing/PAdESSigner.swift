@@ -47,9 +47,10 @@ public struct PAdESSigner: Sendable {
         let acroFormNumber = maxNumber + 2
         let catalogNumber = maxNumber + 3
         let sigNumber = maxNumber + 4
-        let smaskNumber = maxNumber + 5
-        let imageNumber = maxNumber + 6
-        let appearanceNumber = maxNumber + 7
+        // The xref subsection follows write order. Only the two image objects are optional.
+        let appearanceNumber = maxNumber + 5
+        let smaskNumber = maxNumber + 6
+        let imageNumber = maxNumber + 7
 
         let zeroContents = String(repeating: "0", count: Self.contentsHexCapacity)
         let byteRangeTemplate = "/ByteRange [0000000000 0000000000 0000000000 0000000000]"
@@ -141,7 +142,7 @@ public struct PAdESSigner: Sendable {
             .replacingOccurrences(of: "(", with: "\\(")
             .replacingOccurrences(of: ")", with: "\\)")
         let appearanceStream: String
-        if stamp?.imagePNG != nil {
+        if !extraObjects.isEmpty {
             let imageW = Self.pdfNumber(stampRect.height * 0.9)
             let textX = Self.pdfNumber(stampRect.height * 0.9 + 6)
             let textW = Self.pdfNumber(stampRect.width - stampRect.height * 0.9 - 10)
@@ -178,7 +179,9 @@ public struct PAdESSigner: Sendable {
         appearanceBody.append(appearanceData)
         appearanceBody.append(Data("\nendstream\nendobj\n".utf8))
 
-        let pageRect = "[\(Int(stampRect.minX)) \(Int(stampRect.minY)) \(Int(stampRect.maxX)) \(Int(stampRect.maxY))]"
+        // A missing stamp means the person chose an invisible signature.
+        let pageRect = stamp == nil ? "[0 0 0 0]" :
+            "[\(Int(stampRect.minX)) \(Int(stampRect.minY)) \(Int(stampRect.maxX)) \(Int(stampRect.maxY))]"
         var widgetDict = "<< /Type /Annot /Subtype /Widget /FT /Sig /Rect \(pageRect) /F 4 /V \(sigNumber) 0 R"
         if let pageNumber {
             widgetDict += " /P \(pageNumber) 0 R"
@@ -195,7 +198,8 @@ public struct PAdESSigner: Sendable {
         var updatedPage: (number: Int, body: Data)?
         if let pageNumber,
            let pageDict = PDFObjectScanner.catalogDictionary(number: pageNumber, in: base) {
-            let newPage = PDFObjectScanner.pageWithAnnotation(pageDict: pageDict, widgetNumber: widgetNumber)
+            let newPage = try PAdESPageAnnotations.adding(
+                widgetNumber, to: pageDict, pageIndex: stamp?.pageIndex ?? 0, in: base)
             updatedPage = (pageNumber, objectBody(pageNumber, newPage))
         }
 
@@ -222,7 +226,7 @@ public struct PAdESSigner: Sendable {
         }
         let trailer = """
         trailer
-        << /Size \(max(sigNumber, appearanceNumber) + 1) /Root \(catalogNumber) 0 R /Prev \(root.xrefOffset) >>
+        << /Size \(widgetNumber + objects.count) /Root \(catalogNumber) 0 R /Prev \(root.xrefOffset) >>
         startxref
         \(xrefOffset)
         %%EOF

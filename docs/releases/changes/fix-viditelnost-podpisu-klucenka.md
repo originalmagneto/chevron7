@@ -1,0 +1,1 @@
+- **Podpis z Kľúčenky na Macu sa v PDF zobrazuje správne.** Niektoré prehliadače predtým nezobrazili text ani obrázok podpisu a pri otváraní dokumentu mohli hlásiť chybu.
