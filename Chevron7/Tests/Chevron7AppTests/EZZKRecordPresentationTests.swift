@@ -171,6 +171,22 @@ final class EZZKRecordPresentationTests: XCTestCase {
         XCTAssertNil(EvidenceRegisterDetail.storedRecordContainer(for: signed, in: store))
     }
 
+    func testRegisterSummaryClassifiesEveryStatusIncludingLegacyAndDemoRows() {
+        for mode: AppSettings.EZZKMode? in [nil, .test, .production, .demo] {
+            for status in EvidenceRecord.Status.allCases {
+                var record = row(status)
+                record.ezzkMode = mode
+                let summary = EvidenceRegisterSummary(records: [record])
+                let real = mode != .demo
+                XCTAssertEqual(summary.total, 1)
+                XCTAssertEqual(summary.demo, real ? 0 : 1)
+                XCTAssertEqual(summary.sent, real && [.submitted, .acceptedForProcessing, .processed].contains(status) ? 1 : 0)
+                XCTAssertEqual(summary.failed, real && [.submissionFailed, .rejected, .recordUnsigned].contains(status) ? 1 : 0)
+                XCTAssertEqual(summary.pending, real && [.signed, .queuedForSubmission, .outcomeUnknown, .late].contains(status) ? 1 : 0)
+            }
+        }
+    }
+
     func testRegisterSummaryCountsAcceptedAndProcessedAsSentAndRejectedAsFailed() {
         let rows = [row(.acceptedForProcessing), row(.processed), row(.submitted), row(.rejected),
                     row(.recordUnsigned), row(.outcomeUnknown), row(.late), row(.queuedForSubmission)]
