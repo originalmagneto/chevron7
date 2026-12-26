@@ -423,6 +423,16 @@ final class ElectronicOriginalTests: XCTestCase {
         XCTAssertEqual(byID["C-1"], ["zmluva-3"])
     }
 
+    func testDisplayNamesCompareCompleteComponentsBeforeClipping() {
+        let prefix = String(repeating: "č", count: 255)
+        let entries = ["a/žiadosť.pdf", "b/z\u{30C}iadost\u{30C}.pdf", "c/Žiadosť.pdf",
+                       "x/scan.pdf", "x/scan.pdf", "d/" + prefix + "1", "e/" + prefix + "2"]
+        let names = ElectronicOriginal.displayNames(entries)
+        XCTAssertEqual(names, [entries[0], entries[1], "Žiadosť.pdf", entries[3], entries[4], prefix, prefix])
+        XCTAssertEqual(Array(names[1].utf8), Array(entries[1].utf8))
+        XCTAssertEqual(ElectronicOriginal.displayNames([]), [])
+    }
+
     func testSameFileNameInTwoFoldersUsesFullPaths() throws {
         let original = try container([object("a/zmluva.pdf", pdfBytes(0x41)), object("b/zmluva.pdf", pdfBytes(0x42)),
                                       object("prilohy/priloha.pdf", pdfBytes(0x43))])
