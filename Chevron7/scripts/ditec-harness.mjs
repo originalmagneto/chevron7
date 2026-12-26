@@ -151,6 +151,8 @@ await scenario('BpXml request', async (ditec, page) => {
     check('BpXml mime', req.payloadMimeType === 'application/xml;base64', req.payloadMimeType);
     check('BpXml container', req.container === 'ASiC_E', req.container);
     check('BpXml identifier', req.eform && req.eform.identifier === 'form-id/1.0', req.eform && req.eform.identifier);
+    check('BpXml schema reference', req.eform?.schemaIdentifier === 'xsd-ref');
+    check('BpXml stylesheet reference', req.eform?.transformationIdentifier === 'xslt-ref');
     check('BpXml embed (!includeRefs)', req.eform && req.eform.embedUsedSchemas === false, String(req.eform && req.eform.embedUsedSchemas));
     check('BpXml schema decoded', req.eform && req.eform.schema === XSD, req.eform && req.eform.schema);
     // D.Signer writes these into the form's DataObjectFormat; eŽaloby needs them (the app decides).
@@ -171,6 +173,8 @@ await scenario('XadesXml request', async (ditec, page) => {
     check('XadesXml mime', req.payloadMimeType === 'application/xml;base64', req.payloadMimeType);
     check('XadesXml level B', req.signatureLevel === 'XAdES_BASELINE_B', req.signatureLevel);
     check('XadesXml identifier', req.eform && req.eform.identifier === NS, req.eform && req.eform.identifier);
+    check('XadesXml schema reference', req.eform?.schemaIdentifier === 'xsd-ref');
+    check('XadesXml stylesheet reference', req.eform?.transformationIdentifier === 'xslt-ref');
 });
 
 await scenario('XadesXml timestamp level', async (ditec, page) => {
@@ -474,6 +478,8 @@ await scenario('Xades addXmlObject2', async (ditec, page) => {
     check('Xades2Xml signs', (await signed.promise).status === 'success');
     const req = page.requests[0] || {};
     check('Xades2Xml identifier', req.eform && req.eform.identifier === NS, req.eform && req.eform.identifier);
+    check('Xades2Xml schema reference', req.eform?.schemaIdentifier === 'xsd-ref');
+    check('Xades2Xml stylesheet reference', req.eform?.transformationIdentifier === 'xslt-ref');
 });
 
 await scenario('Xades addTxt/addPng', async (ditec) => {

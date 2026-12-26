@@ -920,9 +920,9 @@
       sourceXml: sourceXml,
       sourceXsd: sourceXsd,
       namespaceUri: namespaceUri,
-      xsdReference: xsdReference,
+      xsdReferenceURI: xsdReference,
       sourceXsl: sourceXsl,
-      xslReference: xslReference
+      xslReferenceURI: xslReference
     }, callback);
   };
 
@@ -940,9 +940,9 @@
       sourceXml: sourceXml,
       sourceXsd: sourceXsd,
       namespaceUri: namespaceUri,
-      xsdReference: xsdReference,
+      xsdReferenceURI: xsdReference,
       sourceXsl: sourceXsl,
-      xslReference: xslReference,
+      xslReferenceURI: xslReference,
       transformType: transformType
     }, callback);
   };

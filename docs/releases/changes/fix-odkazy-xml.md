@@ -1,0 +1,1 @@
+- **Formuláre z portálu si zachovajú odkazy na schému a zobrazenie.** Pri podpisovaní XML formulára Chevron7 prevezme oba odkazy aj vtedy, keď ich portál odovzdá samostatne.
