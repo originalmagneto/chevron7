@@ -1,0 +1,1 @@
+- **Veľké dávky dokumentov sa otvoria rýchlejšie.** Počas podpisovania sa priebeh aktualizuje plynulejšie. Chevron7 pred podpisom naďalej skontroluje každý dokument v dávke.
