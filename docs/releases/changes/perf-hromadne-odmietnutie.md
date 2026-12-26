@@ -1,0 +1,1 @@
+- **Hromadné odmietnutie návrhov pri zaručenej konverzii je rýchlejšie.** Aj pri dlhom skene s množstvom návrhov môžete po ich odmietnutí rýchlejšie pokračovať v kontrole.

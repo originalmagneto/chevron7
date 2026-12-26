@@ -33,6 +33,70 @@ final class ZakoRejectedElementTests: XCTestCase {
         return (store, bank)
     }
 
+    func testBatchRejectsOnlyPendingFindingsAndKeepsEachTrainingDecision() async throws {
+        let (store, bank) = try makeStore(learn: true)
+        let box = NormalizedRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2)
+        let first = SecurityElement(kind: .officialStamp, pageIndex: 0, boundingBox: box, confidence: 0.8)
+        let second = SecurityElement(kind: .initial, pageIndex: 0, boundingBox: box, confidence: 0.6)
+        let kept = SecurityElement(kind: .officialStamp, pageIndex: 0, boundingBox: box, confidence: 0.7)
+        let physical = SecurityElement(kind: .bindingCord, pageIndex: 0, boundingBox: .zero,
+            confidence: 1, observation: .physicalOriginal, newDocumentPageIndex: 2)
+        let other = SecurityElement(kind: .initial, pageIndex: 2, boundingBox: box, confidence: 0.9)
+        store.securityElements = [first, kept, second, physical, other]
+        store.confirmSecurityElement(id: kept.id)
+        store.reviewedNonEmptyPages = [0, 2]
+        store.selectedElementID = other.id
+        store.attestation.noSecurityElementsConfirmed = true
+
+        XCTAssertEqual(store.rejectAllPendingElements(onPage: 0), 3)
+        XCTAssertEqual(store.selectedElementID, other.id)
+        XCTAssertEqual(store.securityElements.map(\.reviewState), [.rejected, .confirmed, .rejected, .rejected, .pending])
+        XCTAssertTrue(store.reviewedNonEmptyPages.isEmpty)
+        XCTAssertTrue(store.preflightErrors.contains(.securityElementsNeedReview(count: 1)))
+        XCTAssertFalse(store.attestation.noSecurityElementsConfirmed)
+        await store.waitForBankWrites()
+        let recorded = await bank.entries()
+        XCTAssertEqual(recorded.map(\.id), [kept.id, first.id, second.id])
+        XCTAssertEqual(recorded.map(\.label), [.kind(.officialStamp), .negative, .negative])
+
+        let stamp = store.securityReviewStamp
+        XCTAssertEqual(store.rejectAllPendingElements(onPage: 0), 0)
+        XCTAssertEqual(store.securityReviewStamp.reviewedAt, stamp.reviewedAt)
+        XCTAssertEqual(store.rejectAllPendingElements(), 1)
+        XCTAssertNil(store.selectedElementID)
+        XCTAssertFalse(store.preflightErrors.contains(.securityElementsNeedReview(count: 1)))
+        store.returnSecurityElementToReview(id: first.id)
+        await store.waitForBankWrites()
+        let remaining = await bank.entries()
+        XCTAssertEqual(remaining.map(\.id), [kept.id, second.id, other.id])
+        XCTAssertNil(store.analysisWarning)
+    }
+
+    func testBatchAttemptsEveryCleanupEvenWhenTheFirstIndexWriteFails() async throws {
+        let (store, bank) = try makeStore(learn: false)
+        let elements = [0, 2].map {
+            SecurityElement(kind: .officialStamp, pageIndex: $0,
+                            boundingBox: .init(x: 0.1, y: 0.1, width: 0.2, height: 0.2), confidence: 0.8)
+        }
+        store.securityElements = elements
+        await store.waitForBankWrites()
+        for element in elements {
+            try await bank.add(BankEntry(id: element.id, label: .negative, documentSHA256: "old",
+                pageIndex: element.pageIndex, box: element.boundingBox,
+                featureVector: FeatureVector(values: [0.5]), detectorVersion: "test"))
+        }
+        // Block persistence after loading both entries. The first removal must not skip the second.
+        let index = await bank.indexURL
+        try FileManager.default.removeItem(at: index)
+        try FileManager.default.createDirectory(at: index, withIntermediateDirectories: false)
+        XCTAssertEqual(store.rejectAllPendingElements(), 2)
+        await store.waitForBankWrites()
+        XCTAssertNotNil(store.analysisWarning)
+        let remaining = await bank.entries()
+        XCTAssertTrue(remaining.isEmpty)
+        XCTAssertEqual(store.securityReviewStamp.rejectedElementCount, 2)
+    }
+
     func testHitTestIgnoresARejectedElementAndFindsThePendingOneUnderneath() throws {
         let (store, _) = try makeStore(learn: false)
         // The rejected box is the smaller one, so a plain hit test would prefer it.
