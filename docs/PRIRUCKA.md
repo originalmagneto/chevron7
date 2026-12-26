@@ -201,7 +201,11 @@ Rozšírenie je pribalené aj v aplikácii, ak ho chcete pridať ručne cez **Pr
 
 ## Zaručená konverzia
 
-**Rozsah:** Chevron7 robí zaručenú konverziu len z listinnej do elektronickej podoby (sken papierovej listiny na PDF/A s osvedčovacou doložkou). Konverziu elektronického dokumentu, napríklad do listinnej podoby, nepodporuje. Pri elektronickom origináli by podľa [§ 3 ods. 4 vyhlášky č. 70/2021 Z. z.](https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2021/70/) bolo treba jeho kvalifikované podpisy a pečate overiť kvalifikovanou službou validácie a jej výstup uchovať v zázname o konverzii. Overenie podpisov v aplikácii je informatívne, nie kvalifikovaná služba validácie.
+V **Produkcii** môžete previesť papierovú listinu do elektronickej podoby. Výsledkom je PDF/A s osvedčovacou doložkou. Postup nižšie opisuje tento smer konverzie.
+
+V režimoch **Demo** a **Test** si môžete vyskúšať aj prevod elektronického originálu do iného elektronického formátu. V Produkcii je tento smer zablokovaný. Prevod do listinnej podoby aplikácia nepodporuje.
+
+Pri elektronickom origináli by podľa [§ 3 ods. 4 vyhlášky č. 70/2021 Z. z.](https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2021/70/) bolo treba jeho kvalifikované podpisy a pečate overiť kvalifikovanou službou validácie a jej výstup uchovať v zázname o konverzii. Overenie podpisov v aplikácii je informatívne, nie kvalifikovaná služba validácie.
 
 | 1 · Vstup | 2 · Overenie | 3 · Doložka | 4 · Autorizácia | 5 · Hotovo |
 |---|---|---|---|---|
