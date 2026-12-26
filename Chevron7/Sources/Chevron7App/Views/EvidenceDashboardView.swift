@@ -288,7 +288,7 @@ struct EvidenceDashboardView: View {
 
     private var summaryHeader: some View {
         let summary = EvidenceRegisterSummary(records: records)
-        let overdue = records.filter { $0.isOverdue && $0.ezzkMode != .demo }.count
+        let overdue = records.count { $0.isOverdue && $0.ezzkMode != .demo }
         let tiles = EvidenceSummaryTile.tiles(summary: summary, overdue: overdue)
         return HStack(spacing: 12) {
             // Full titles while they fit, then the value alone with the title in the tooltip:

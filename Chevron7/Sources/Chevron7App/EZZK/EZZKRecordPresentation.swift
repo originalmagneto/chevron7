@@ -260,11 +260,24 @@ struct EvidenceRegisterSummary: Equatable {
 
     init(records: [EvidenceRecord]) {
         total = records.count
-        let real = records.filter { $0.ezzkMode != .demo }
-        demo = total - real.count
-        sent = real.filter { EZZKRecordPresentation.isSent($0.status) }.count
-        failed = real.filter { Self.isFailure($0.status) }.count
-        pending = real.filter { $0.status.isSubmissionPendingState && !Self.isFailure($0.status) }.count
+        var sent = 0, failed = 0, pending = 0, demo = 0
+        for record in records {
+            if record.ezzkMode == .demo {
+                demo += 1
+                continue
+            }
+            let status = record.status
+            if EZZKRecordPresentation.isSent(status) { sent += 1 }
+            if Self.isFailure(status) {
+                failed += 1
+            } else if status.isSubmissionPendingState {
+                pending += 1
+            }
+        }
+        self.sent = sent
+        self.failed = failed
+        self.pending = pending
+        self.demo = demo
     }
 
     private static func isFailure(_ status: EvidenceRecord.Status) -> Bool {
