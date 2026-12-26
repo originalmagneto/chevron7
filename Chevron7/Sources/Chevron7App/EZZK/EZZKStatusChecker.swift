@@ -123,7 +123,6 @@ final class EZZKStatusChecker {
     /// are neither sent nor looked up by any path, and carry `productionRefusal`.
     @ObservationIgnored private let sendsInProduction: Bool
     @ObservationIgnored private var inFlight: Set<UUID> = []
-    @ObservationIgnored private var automaticAttempts: [UUID: [Date]] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
 
     init(evidenceStore: LocalEvidenceStore,
@@ -240,13 +239,8 @@ final class EZZKStatusChecker {
                 // A suspended pass must never start another send under a new login or mode.
                 guard session.allowsAutomaticSubmission, rowMode == session.mode, currentSession() == session else { continue }
                 let sender = coordinator(for: session.mode)
-                guard takeAutomaticAttempt(for: snapshot.id) else {
-                    // Still marked late when its day has passed, even without a send.
-                    await perform(snapshot.id) { record in sender.markLateIfNeeded(record) }
-                    continue
-                }
                 await perform(snapshot.id) { record in
-                    await self.send(record, with: sender)
+                    await self.send(record, with: sender, kind: .automatic)
                 }
             case .outcomeUnknown, .acceptedForProcessing:
                 let checker = coordinator(for: rowMode)
@@ -269,11 +263,11 @@ final class EZZKStatusChecker {
     /// Sends one row now ("Odoslať", and ZaKo right after authorization): a row whose day
     /// has passed is marked late first, an unknown outcome is looked up first and only
     /// sent when EZZK does not know the number.
-    func submit(id: UUID) async -> RowResult {
+    func submit(id: UUID, automatic: Bool = false) async -> RowResult {
         if let refusal = refusal(for: id) { return .refused(refusal) }
         let coordinator = makeCoordinator(currentSession().mode)
         let result = await perform(id) { record in
-            await self.send(record, with: coordinator)
+            await self.send(record, with: coordinator, kind: automatic ? .automatic : .manual)
         }
         return result.map(RowResult.row) ?? .refused(evidenceStore.loadError ?? Self.submissionWriteFailure)
     }
@@ -285,7 +279,7 @@ final class EZZKStatusChecker {
         if let refusal = refusal(for: id) { return .refused(refusal) }
         let coordinator = makeCoordinator(currentSession().mode)
         let result = await perform(id) { record in
-            await self.send(record, with: coordinator, resending: true)
+            await self.send(record, with: coordinator, kind: .resend)
         }
         return result.map(RowResult.row) ?? .refused(evidenceStore.loadError ?? Self.submissionWriteFailure)
     }
@@ -441,42 +435,42 @@ final class EZZKStatusChecker {
         return saved ? updated : nil
     }
 
+    private enum SubmissionKind { case automatic, manual, resend }
+
     /// Marks a row late when its day has passed, looks an unknown outcome up first, then
     /// sends the row with its stored record container.
     private func send(_ record: EvidenceRecord, with coordinator: EZZKSubmissionCoordinator,
-                      resending: Bool = false) async -> EvidenceRecord? {
-        if resending, !EZZKSubmissionCoordinator.canResend(record) { return record }
+                      kind: SubmissionKind) async -> EvidenceRecord? {
+        if kind == .resend, !EZZKSubmissionCoordinator.canResend(record) { return record }
         let session = currentSession()
         var updated = coordinator.markLateIfNeeded(record)
         if updated.status == .outcomeUnknown {
+            // An earlier await may have made this automatic pass's snapshot stale.
+            guard kind == .manual else { return updated }
             updated = await coordinator.resolveUnknown(updated)
         }
         // Preserve the lookup, including a 105 that requeues the row, even if the send must stop.
         guard !Task.isCancelled, updated.ezzkMode == session.mode, currentSession() == session else { return updated }
-        guard resending || (updated.status.isSubmissionPendingState && updated.status != .outcomeUnknown) else {
+        guard kind == .resend || (updated.status.isSubmissionPendingState && updated.status != .outcomeUnknown) else {
             return updated
+        }
+        let time = now()
+        var attempts: [Date]?
+        if kind == .automatic {
+            let today = (updated.automaticSubmissionAttempts ?? []).filter {
+                EZZKEvidenceNumberPolicy.isUsable(allocatedAt: $0, at: time)
+            }
+            // Once capped, even a temporarily unreadable container must stay pending.
+            guard today.count < Self.automaticAttemptsPerDay else { return updated }
+            attempts = today + [time]
         }
         let container = evidenceStore.recordContainerData(for: updated)
         if container != nil, Self.hasEvidenceNumber(updated) {
-            guard evidenceStore.prepareSubmission(record, at: now()) else { return nil }
+            // One atomic write covers both a lost receipt and the cost of this attempt.
+            guard evidenceStore.prepareSubmission(record, at: time, automaticAttempts: attempts) else { return nil }
         }
-        return resending ? await coordinator.resend(updated, container: container)
-                         : await coordinator.submit(updated, container: container)
-    }
-
-    /// Counts an automatic send of the row today (Bratislava), or returns false when the
-    /// row already had `automaticAttemptsPerDay` of them.
-    private func takeAutomaticAttempt(for id: UUID) -> Bool {
-        let current = now()
-        let today = (automaticAttempts[id] ?? []).filter {
-            EZZKEvidenceNumberPolicy.isUsable(allocatedAt: $0, at: current)
-        }
-        guard today.count < Self.automaticAttemptsPerDay else {
-            automaticAttempts[id] = today
-            return false
-        }
-        automaticAttempts[id] = today + [current]
-        return true
+        if kind == .resend { return await coordinator.resend(updated, container: container) }
+        return await coordinator.submit(updated, container: container, automaticAttempts: attempts)
     }
 
     private static func hasEvidenceNumber(_ record: EvidenceRecord) -> Bool {

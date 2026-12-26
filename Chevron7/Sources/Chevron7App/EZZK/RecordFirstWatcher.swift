@@ -65,7 +65,7 @@ final class RecordFirstWatcher {
         self.init(pendingStore: settingsStore.recordFirstPendingStore,
                   evidenceStore: settingsStore.evidenceStore,
                   currentSession: { [controller = settingsStore.ezzkAccountController] in controller.submissionSession },
-                  submit: { await checker.submit(id: $0) },
+                  submit: { await checker.submit(id: $0, automatic: true) },
                   verify: { await checker.verify(id: $0) },
                   isBusy: isBusy,
                   notifier: notifier)

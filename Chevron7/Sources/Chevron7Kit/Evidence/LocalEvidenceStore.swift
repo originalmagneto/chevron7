@@ -98,6 +98,8 @@ public struct EvidenceRecord: Codable, Identifiable, Sendable {
     public var ezzkResultCode: Int?
     public var ezzkResultDescription: String?
     public var lastLookupAt: Date?
+    /// Only automatic sends from the most recent Bratislava day. Absent on older rows.
+    package var automaticSubmissionAttempts: [Date]?
     /// E→E: the validation evidence of the original's signatures, relative to the register
     /// folder (`validation/<uuid>.<ext>`), read with `LocalEvidenceStore.validationEvidenceData(for:)`.
     public var validationEvidencePath: String?
@@ -305,12 +307,15 @@ public final class LocalEvidenceStore: @unchecked Sendable {
 
     /// Persist the conservative outcome before dispatch. If the process stops before
     /// saving a reply, the next launch must look the number up before sending again.
-    public func prepareSubmission(_ record: EvidenceRecord, at time: Date) -> Bool {
+    public func prepareSubmission(_ record: EvidenceRecord, at time: Date,
+                                  automaticAttempts: [Date]? = nil) -> Bool {
         queue.sync {
             guard let index = records.firstIndex(where: { $0.id == record.id }) else { return false }
             let previous = records[index]
-            guard previous.status == record.status, previous.updatedAt == record.updatedAt else { return false }
+            guard previous.status == record.status, previous.updatedAt == record.updatedAt,
+                  previous.automaticSubmissionAttempts == record.automaticSubmissionAttempts else { return false }
             var pending = previous
+            if let automaticAttempts { pending.automaticSubmissionAttempts = automaticAttempts }
             pending.status = .outcomeUnknown
             pending.updatedAt = time
             pending.lastLookupAt = nil
