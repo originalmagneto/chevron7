@@ -1,0 +1,1 @@
+- **Po opakovanej úprave rámčeka potvrdeného prvku sa učenie dokončí skôr.** Pri posúvaní šípkami alebo zmene rozmerov v bočnom paneli Chevron7 pri ukladaní výrezu preskočí nahradené medzikroky.

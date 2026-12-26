@@ -46,6 +46,14 @@ final class ZakoSessionStore {
     private(set) var detectorIdentifier: String = LayeredDetectionProvider(
         classifier: TwoStageClassifier(primary: NoOpClassifier(), secondary: nil)).identifier
     private var bankWork: Task<Void, Never>?
+
+    // Only the most recent unstarted correction can be replaced. The task still
+    // waits its turn, so earlier invalidations and removals keep their order.
+    private final class CropEdit {
+        var superseded = false
+    }
+    @ObservationIgnored private var adjustingBox = false
+    @ObservationIgnored private var queuedCrop: (id: UUID, record: UUID, document: PDFDocument, data: Data, edit: CropEdit)?
     private var resettingSecurityReview = false
     private var blankPagesWithConfirmedElements: Set<Int> = []
     private var bankWarningShown = false
@@ -987,10 +995,15 @@ final class ZakoSessionStore {
         return index
     }
 
-    private func enqueueBankWork(_ operation: @escaping @Sendable () async throws -> Void) {
+    private func enqueueBankWork(edit: CropEdit? = nil, _ operation: @escaping @Sendable () async throws -> Void) {
+        queuedCrop = nil
         let previous = bankWork
         bankWork = Task { [weak self] in
             await previous?.value
+            if let edit {
+                guard !edit.superseded else { return }
+                if self?.queuedCrop?.edit === edit { self?.queuedCrop = nil }
+            }
             do { try await operation() }
             catch { self?.showBankWarningOnce(error) }
         }
@@ -1077,7 +1090,8 @@ final class ZakoSessionStore {
         guard settings.learnFromReviews, let document, let documentData else { return }
         let recorder = bankRecorderFactory(exampleBank, detectorIdentifier)
         let doc = UncheckedSendable(document)
-        enqueueBankWork {
+        let edit = adjustingBox && state == .confirmed && element.trainingKind != nil ? CropEdit() : nil
+        enqueueBankWork(edit: edit) {
             switch state {
             case .confirmed:
                 try await recorder.record(document: doc.value, documentData: documentData,
@@ -1089,6 +1103,7 @@ final class ZakoSessionStore {
                 try await recorder.forget(elementID: element.id)
             }
         }
+        if let edit { queuedCrop = (element.id, currentRecordID, document, documentData, edit) }
     }
 
     private func recordReviewedTrainingPage(_ pageIndex: Int) {
@@ -1150,6 +1165,7 @@ final class ZakoSessionStore {
     /// Synchronizes dataset export and deletion with pending review writes.
     func waitForBankWrites() async {
         while let work = bankWork {
+            queuedCrop = nil
             await work.value
             if bankWork == work { return }
         }
@@ -1357,11 +1373,21 @@ final class ZakoSessionStore {
             y: min(max(boundingBox.y, 0), 1),
             width: min(max(boundingBox.width, 0.01), 1),
             height: min(max(boundingBox.height, 0.01), 1))
+        let prior = queuedCrop
+        adjustingBox = true
+        defer { adjustingBox = false }
         securityElements[index].boundingBox = NormalizedRect(
             x: min(clamped.x, 1 - clamped.width),
             y: min(clamped.y, 1 - clamped.height),
             width: min(clamped.width, 1),
             height: min(clamped.height, 1))
+        // Option-arrow repeats and numeric changes replace only an earlier
+        // correction of the same confirmed crop, never its initial decision.
+        if let prior, let next = queuedCrop, prior.edit !== next.edit,
+           prior.id == id, next.id == id, prior.record == next.record,
+           prior.document === next.document, prior.data == next.data {
+            prior.edit.superseded = true
+        }
     }
 
     func refreshIdentities() async {
