@@ -1,0 +1,1 @@
+- **Úpravy prvkov na dlhých dokumentoch sú plynulejšie.** Pri kontrole stoviek nálezov môžete rýchlejšie posúvať rámčeky, meniť ich veľkosť a upravovať opisy.
