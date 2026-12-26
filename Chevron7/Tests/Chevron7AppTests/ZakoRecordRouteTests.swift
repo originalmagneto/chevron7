@@ -266,6 +266,7 @@ final class ZakoRecordRouteTests: XCTestCase {
         let store = try makeReadyStore(settingsStore: settingsStore)
         let allocatedAt = Date()
         settingsStore.evidenceNumberPool.add(.init(number: "1563-260924-7", mode: .test, allocatedAt: allocatedAt))
+        settingsStore.evidenceNumberPool.add(.init(number: "1563-260924-7", mode: .production, allocatedAt: allocatedAt))
         store.attestation.evidenceNumber = "1563-260924-7"
         store.attestation.evidenceNumberAllocatedAt = allocatedAt
         store.attestation.evidenceNumberMode = .test
@@ -275,6 +276,8 @@ final class ZakoRecordRouteTests: XCTestCase {
         XCTAssertEqual(store.submissionStatus, .recordUnsigned)
         XCTAssertNil(settingsStore.evidenceNumberPool.reusable(mode: .test, at: allocatedAt, excluding: []),
                      "the client documents carry the number, so it is never offered again")
+        XCTAssertEqual(settingsStore.evidenceNumberPool.reusable(mode: .production, at: allocatedAt, excluding: [])?.number,
+                       "1563-260924-7")
     }
 
     /// The row is in the register before the record is signed, so a crash or force-quit

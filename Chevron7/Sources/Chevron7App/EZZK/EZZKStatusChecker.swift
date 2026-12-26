@@ -100,6 +100,8 @@ final class EZZKStatusChecker {
     /// Why production rows are left alone while the production policy refuses consequential
     /// calls (the adapter refuses them too).
     nonisolated static let productionRefusal = EZZKError.submissionUnavailable.errorDescription ?? ""
+    nonisolated static let submissionWriteFailure =
+        "Záznam sa neodoslal, pretože stav odosielania sa nepodarilo uložiť do registra. Skontrolujte miesto na disku a prístup k registru."
     nonisolated static let missingRowMessage = "Záznam sa v Registri konverzií nenašiel."
     /// Shown when "Vymazať z evidencie" is refused because ZaKo still signs the row's record
     /// or the checker still sends it.
@@ -273,7 +275,7 @@ final class EZZKStatusChecker {
         let result = await perform(id) { record in
             await self.send(record, with: coordinator)
         }
-        return result.map(RowResult.row) ?? .refused(Self.missingRowMessage)
+        return result.map(RowResult.row) ?? .refused(evidenceStore.loadError ?? Self.submissionWriteFailure)
     }
 
     /// Sends a record EZZK refused at submission again ("Odoslať znova" in the Register,
@@ -283,9 +285,9 @@ final class EZZKStatusChecker {
         if let refusal = refusal(for: id) { return .refused(refusal) }
         let coordinator = makeCoordinator(currentSession().mode)
         let result = await perform(id) { record in
-            await coordinator.resend(record, container: self.evidenceStore.recordContainerData(for: record))
+            await self.send(record, with: coordinator, resending: true)
         }
-        return result.map(RowResult.row) ?? .refused(Self.missingRowMessage)
+        return result.map(RowResult.row) ?? .refused(evidenceStore.loadError ?? Self.submissionWriteFailure)
     }
 
     /// Looks one row up now ("Overiť v EZZK"): an unknown outcome is resolved (no sooner
@@ -303,7 +305,7 @@ final class EZZKStatusChecker {
             default: return record
             }
         }
-        return result.map(RowResult.row) ?? .refused(Self.missingRowMessage)
+        return result.map(RowResult.row) ?? .refused(evidenceStore.loadError ?? Self.missingRowMessage)
     }
 
     /// "Odoslať" in the Register: every pending row of the current mode goes through
@@ -323,6 +325,10 @@ final class EZZKStatusChecker {
                 break
             }
             switch await submit(id: row.id) {
+            case .refused(let reason) where reason == Self.submissionWriteFailure || reason == evidenceStore.loadError:
+                summary.refusal = reason
+                summary.skipped += pending.count - index
+                return summary
             case .refused(let reason) where reason == Self.preB2RowMessage:
                 summary.legacy += 1
             case .refused(let reason) where reason == Self.productionRefusal:
@@ -373,18 +379,21 @@ final class EZZKStatusChecker {
         inFlight.remove(id)
     }
 
+    var deletionFailureMessage: String {
+        evidenceStore.loadError ?? numberPool.loadError ?? Self.busyDeleteMessage
+    }
+
     /// Deletes a register row ("Vymazať z evidencie") and drops its number from the pool,
     /// so a deleted row's number is never offered to a new conversion. A row ZaKo still
     /// signs or the checker still sends is refused: its later write would bring it back.
     @discardableResult
     func delete(id: UUID) -> Bool {
         guard !isBusy(id) else { return false }
-        if let number = evidenceStore.record(id: id)?.evidenceNumber {
-            numberPool.remove(number)
-        }
-        evidenceStore.delete(id: id)
-        changeCount += 1
-        return true
+        defer { changeCount += 1 }
+        guard let record = evidenceStore.recordIfCurrent(id: id) else { return false }
+        // A crash between the writes must never leave a reusable number without a row.
+        if let number = record.evidenceNumber, !numberPool.remove(number, mode: record.ezzkMode) { return false }
+        return evidenceStore.delete(id: id)
     }
 
     // MARK: - Internals
@@ -404,32 +413,39 @@ final class EZZKStatusChecker {
 
     /// Runs `change` on the stored row while no other path may touch it, stores what it
     /// returns when something changed, and returns the row as it is afterwards. Nil when
-    /// the row is gone or busy.
+    /// the row is gone or busy, or a required write before submission failed.
     @discardableResult
     private func perform(_ id: UUID,
-                         _ change: (EvidenceRecord) async -> EvidenceRecord) async -> EvidenceRecord? {
+                         _ change: (EvidenceRecord) async -> EvidenceRecord?) async -> EvidenceRecord? {
         guard !inFlight.contains(id), let record = evidenceStore.record(id: id) else { return nil }
         inFlight.insert(id)
         defer { inFlight.remove(id) }
-        let updated = await change(record)
-        guard updated.updatedAt != record.updatedAt || updated.status != record.status else { return record }
+        guard let updated = await change(record) else {
+            if evidenceStore.loadError != nil { changeCount += 1 }
+            return nil
+        }
         if updated.status != record.status,
            updated.status == .acceptedForProcessing || updated.status == .processed,
            let number = updated.evidenceNumber {
             // EZZK consumed the number with the record, so it is never offered again, even
             // when the row was deleted meanwhile.
-            numberPool.remove(number)
+            numberPool.remove(number, mode: updated.ezzkMode)
         }
-        // A row the advocate deleted meanwhile is not brought back.
-        guard evidenceStore.record(id: id) != nil else { return updated }
-        evidenceStore.upsert(updated)
+        // Even a pre-dispatch cancellation that returned the original row must clear
+        // the conservative checkpoint. Never recreate a row deleted during the call.
+        guard let current = evidenceStore.record(id: id) else { return updated }
+        guard updated.updatedAt != record.updatedAt || updated.status != record.status
+                || current.status != updated.status else { return record }
+        let saved = evidenceStore.upsert(updated)
         changeCount += 1
-        return updated
+        return saved ? updated : nil
     }
 
     /// Marks a row late when its day has passed, looks an unknown outcome up first, then
     /// sends the row with its stored record container.
-    private func send(_ record: EvidenceRecord, with coordinator: EZZKSubmissionCoordinator) async -> EvidenceRecord {
+    private func send(_ record: EvidenceRecord, with coordinator: EZZKSubmissionCoordinator,
+                      resending: Bool = false) async -> EvidenceRecord? {
+        if resending, !EZZKSubmissionCoordinator.canResend(record) { return record }
         let session = currentSession()
         var updated = coordinator.markLateIfNeeded(record)
         if updated.status == .outcomeUnknown {
@@ -437,7 +453,15 @@ final class EZZKStatusChecker {
         }
         // Preserve the lookup, including a 105 that requeues the row, even if the send must stop.
         guard !Task.isCancelled, updated.ezzkMode == session.mode, currentSession() == session else { return updated }
-        return await coordinator.submit(updated, container: evidenceStore.recordContainerData(for: updated))
+        guard resending || (updated.status.isSubmissionPendingState && updated.status != .outcomeUnknown) else {
+            return updated
+        }
+        let container = evidenceStore.recordContainerData(for: updated)
+        if container != nil, Self.hasEvidenceNumber(updated) {
+            guard evidenceStore.prepareSubmission(record, at: now()) else { return nil }
+        }
+        return resending ? await coordinator.resend(updated, container: container)
+                         : await coordinator.submit(updated, container: container)
     }
 
     /// Counts an automatic send of the row today (Bratislava), or returns false when the

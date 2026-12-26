@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Chevron7Identity
+import Darwin
 import Foundation
 
 /// Evidence numbers this app already allocated from EZZK today, so a fresh document can
@@ -23,17 +24,15 @@ public final class EvidenceNumberPool: @unchecked Sendable {
         }
     }
 
+    private let storageRoot: URL
     private let fileURL: URL
+    private var fileVersion: LocalEvidenceStore.FileVersion?
     private let queue = DispatchQueue(label: "\(ProductIdentity.bundleIdentifier).evidence-number-pool")
     private var entries: [Entry] = []
 
-    /// Set when `allocated-numbers.json` exists but could not be decoded (for example a
-    /// file written by a newer, not-yet-released build). While this is set the pool never
-    /// writes to that file: the original file is left byte-for-byte untouched and the pool
-    /// behaves as empty for the life of this instance, exactly like `LocalEvidenceStore`
-    /// treats an unreadable register.
-    public private(set) var loadError: String?
-    private var loadFailed = false
+    /// Never reuse a number or overwrite the pool after a failed read or write.
+    public var loadError: String? { queue.sync { persistenceError } }
+    private var persistenceError: String?
 
     /// `directory` is the same root `LocalEvidenceStore` is given: this resolves to and
     /// creates `<directory>/Evidence/`, and reads/writes
@@ -41,32 +40,22 @@ public final class EvidenceNumberPool: @unchecked Sendable {
     public init(directory: URL) {
         let base = directory.appendingPathComponent("Evidence", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        self.storageRoot = directory
         self.fileURL = base.appendingPathComponent("allocated-numbers.json")
-
-        guard let data = try? Data(contentsOf: fileURL) else { return }
-        if let loaded = try? JSONDecoder.standard.decode([Entry].self, from: data) {
-            self.entries = loaded
-            return
-        }
-
-        self.loadFailed = true
-        self.loadError = "Zoznam pridelených evidenčných čísel sa nepodarilo načítať. Súbor sa nezmenil."
+        _ = refreshLocked()
     }
 
     /// Records a number this app just received from EZZK.
     public func add(_ entry: Entry) {
-        queue.sync {
-            entries.append(entry)
-            persistLocked()
-        }
+        _ = update { $0.append(entry) }
     }
 
-    /// Drops a number once its record has been accepted (EZZK consumed it) or it should
-    /// otherwise no longer be offered for reuse.
-    public func remove(_ number: String) {
-        queue.sync {
-            entries.removeAll { $0.number == number }
-            persistLocked()
+    /// The same number can be allocated independently in different environments.
+    /// As in EvidenceRecord.usedEvidenceNumbers, legacy records without a mode count everywhere.
+    @discardableResult
+    public func remove(_ number: String, mode: AppSettings.EZZKMode? = nil) -> Bool {
+        update { entries in
+            entries.removeAll { $0.number == number && (mode == nil || $0.mode == mode) }
         }
     }
 
@@ -75,7 +64,8 @@ public final class EvidenceNumberPool: @unchecked Sendable {
     /// none, in which case the caller should allocate a new number from EZZK.
     public func reusable(mode: AppSettings.EZZKMode, at now: Date, excluding used: Set<String>) -> Entry? {
         queue.sync {
-            entries.first {
+            guard refreshLocked() else { return nil }
+            return entries.first {
                 $0.mode == mode
                     && !used.contains($0.number)
                     && EZZKEvidenceNumberPolicy.isUsable(allocatedAt: $0.allocatedAt, at: now)
@@ -86,26 +76,59 @@ public final class EvidenceNumberPool: @unchecked Sendable {
     /// Drops entries EZZK has already consumed at midnight of an earlier Bratislava day.
     /// `reusable` alone already ignores them; this only keeps the file from growing forever.
     public func prune(before now: Date) {
-        queue.sync {
-            let kept = entries.filter { EZZKEvidenceNumberPolicy.isUsable(allocatedAt: $0.allocatedAt, at: now) }
-            guard kept.count != entries.count else { return }
-            entries = kept
-            persistLocked()
+        _ = update { entries in
+            entries.removeAll { !EZZKEvidenceNumberPolicy.isUsable(allocatedAt: $0.allocatedAt, at: now) }
         }
     }
 
-    private func persistLocked() {
-        // Never write over a file this build could not read.
-        guard !loadFailed else { return }
-        guard let data = try? JSONEncoder.pretty.encode(entries) else { return }
-        try? data.write(to: fileURL, options: [.atomic])
+    /// A second store may have allocated or retired numbers independently of the register.
+    private func refreshLocked() -> Bool {
+        guard persistenceError == nil else { return false }
+        let current = LocalEvidenceStore.FileVersion(fileURL)
+        guard current != fileVersion else { return true }
+        guard let current, let data = try? Data(contentsOf: fileURL),
+              let loaded = try? JSONDecoder.standard.decode([Entry].self, from: data) else {
+            persistenceError = "Zoznam pridelených evidenčných čísel sa nepodarilo načítať. Súbor sa nezmenil."
+            return false
+        }
+        entries = loaded
+        fileVersion = current
+        return true
+    }
+
+    private func update(_ change: (inout [Entry]) -> Void) -> Bool {
+        queue.sync {
+            guard persistenceError == nil else { return false }
+            func failed() -> Bool {
+                persistenceError = "Zoznam pridelených evidenčných čísel sa nepodarilo uložiť. Skontrolujte miesto na disku a prístup k súboru. Znovu spustite Chevron7."
+                return false
+            }
+            // The pool needs its own stable lock across atomic replacements. The register
+            // independently locks Evidence, so a failed row deletion still retires its number.
+            let lock = open(storageRoot.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_EXLOCK | O_NONBLOCK)
+            guard lock >= 0 else { return failed() }
+            defer { close(lock) }
+            guard refreshLocked() else { return false }
+            var updated = entries
+            change(&updated)
+            guard updated != entries else { return true }
+            do {
+                try JSONEncoder.pretty.encode(updated).write(to: fileURL, options: .atomic)
+                guard let current = LocalEvidenceStore.FileVersion(fileURL) else { return failed() }
+                fileVersion = current
+                entries = updated
+                return true
+            } catch {
+                return failed()
+            }
+        }
     }
 }
 
 public extension EZZKError {
     /// Shown when EZZK refuses allocation with code 113: the account already holds an
     /// unconsumed number, and this build's pool did not know about it (allocated before
-    /// the pool existed, from another device, or already spent by `remove(_:)` locally
+    /// the pool existed, from another device, or already spent by `remove(_:mode:)` locally
     /// while EZZK itself still counts it until midnight).
     static let numberLimitMessage =
         "EZZK vám už pridelilo evidenčné číslo, na ktoré ešte neprišiel záznam. Dokončite rozpracovanú konverziu alebo počkajte do polnoci."
