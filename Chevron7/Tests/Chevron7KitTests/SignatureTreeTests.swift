@@ -103,6 +103,49 @@ final class SignatureTreeTests: XCTestCase {
         XCTAssertEqual(tree.signatures[0].timestampTime, ISO8601DateFormatter().date(from: "2026-11-20T06:18:44Z"))
     }
 
+    func testEqualTimesKeepTheFirstAuthorityAndEachSignaturesOwnQualification() throws {
+        let tree = SignatureTreeDecoder.tree(from: try payload("""
+        {"signatures":[{"id":"S-1","signingTime":"2026-10-15T10:00:00Z","timestamps":[
+          {"producer":"First","inSignedData":true,"cryptographicIntegrity":true,"qualification":"QTSA",
+           "productionTime":"2026-10-15T10:00:00Z"},
+          {"producer":"Tie","inSignedData":true,"valid":true,"qualification":"QTSA",
+           "productionTime":"2026-10-15T12:00:00+02:00"},
+          {"producer":"Signature","valid":true,"productionTime":"2026-10-15T10:00:00Z"}]}],
+         "documents":[{"name":"nested.pdf","nested":{"kind":"PDF","signatures":[
+          {"id":"S-1","timestamps":[{"producer":"Nested","inSignedData":true,"valid":true,
+           "qualification":"QTSA","productionTime":"2026-10-15T10:00:00Z"}]}]}}]}
+        """))
+
+        let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-15T10:00:00Z"))
+        let signature = try XCTUnwrap(tree.signatures.first)
+        XCTAssertEqual(signature.signingTime, instant)
+        XCTAssertEqual(signature.timestampAuthority, "Signature")
+        XCTAssertEqual(signature.timestampTime, instant)
+        XCTAssertEqual(signature.dataTimestamp, .init(authority: "First", time: instant, isQualified: false))
+        guard case .signed(.pdf, let nested) = tree.documents.first?.content else { return XCTFail() }
+        XCTAssertEqual(nested.signatures.first?.dataTimestamp, .init(authority: "Nested", time: instant, isQualified: true))
+    }
+
+    func testRepeatedMalformedTimesStayUnknownAndNeverOutrankAValidDate() throws {
+        let tree = SignatureTreeDecoder.tree(from: try payload("""
+        {"signatures":[
+          {"id":"S-1","signingTime":"bad","timestamps":[
+            {"producer":"Missing","valid":true,"inSignedData":true,"productionTime":"bad"},
+            {"producer":"No date","valid":true,"inSignedData":true},
+            {"producer":"Signature","valid":true,"productionTime":"bad"}]},
+          {"id":"S-2","timestamps":[
+            {"producer":"Dated","valid":true,"inSignedData":true,"productionTime":"2026-10-15T10:00:00Z"},
+            {"producer":"Malformed","valid":true,"inSignedData":true,"productionTime":"bad"}]}]}
+        """))
+
+        let first = try XCTUnwrap(tree.signatures.first)
+        XCTAssertNil(first.signingTime)
+        XCTAssertNil(first.timestampTime)
+        XCTAssertEqual(first.timestampAuthority, "Signature")
+        XCTAssertEqual(first.dataTimestamp, .init(authority: "Missing", time: nil, isQualified: false))
+        XCTAssertEqual(tree.signatures.last?.dataTimestamp?.authority, "Dated")
+    }
+
     func testABaselineBSignatureWithOnlyAContentTimestampHasNoSignatureTimestamp() throws {
         let tree = SignatureTreeDecoder.tree(from: try payload("""
         {"signatures":[{"id":"S-1","valid":true,"indication":"TOTAL_PASSED","qualifiedTimestampValid":false,
