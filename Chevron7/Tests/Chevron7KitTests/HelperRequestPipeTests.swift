@@ -93,6 +93,66 @@ final class HelperRequestPipeTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "launched\nfirst\nnext\n")
     }
 
+    /// Stop returns while the old request is still preparing its timestamp settings.
+    /// A freshly submitted request can then wait behind it, but only that one may launch.
+    func testStopDuringPreparationRejectsStaleSignaturesInBothProtocols() async throws {
+        for version in [1, 2] {
+            let log = directory.appending(path: "dispatch-\(version)")
+            let config = try helper("""
+                echo launched >> '\(log.path)'
+                IFS= read -r line || exit 7
+                id=$(printf '%s' "$line" | /usr/bin/sed -E 's/.*"requestId":"([^"]+)".*/\\1/')
+                echo "$id" >> '\(log.path)'
+                if [ "$4" = 1 ]; then
+                    printf '{"protocolVersion":1,"type":"session.completed","sessionId":"%s","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n' "$id"
+                else
+                    printf '{"protocolVersion":2,"type":"request.completed","requestId":"%s","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n' "$id"
+                fi
+                """)
+            let held = HeldTimestamp()
+            let engine = AutogramCLIEngine(configuration: config, timestampSourceProvider: held)
+            let file = directory.appending(path: "form-\(version).xml")
+            try Data("<form/>".utf8).write(to: file)
+            func sign(_ id: UUID, timestamp: Bool) -> AsyncThrowingStream<SigningEvent, Error> {
+                engine.sign(request: EngineSigningRequest(
+                    sessionID: id, driverID: "test", certificateSerial: "*", pin: Secret(""),
+                    files: [SigningFile(id: id.uuidString, sourceURL: file)], outputFormat: .asiceXAdES,
+                    eform: version == 2 ? EFormSigningAttributes() : nil,
+                    signatureLevelOverride: timestamp ? "XAdES_BASELINE_T" : "XAdES_BASELINE_B"))
+            }
+            let stale = sign(UUID(), timestamp: true)
+            let preparing = await Task.detached { held.waitForLoad() }.value
+            guard preparing else { return XCTFail("The request never started preparing") }
+            await engine.stopSigning()
+            let freshID = UUID()
+            let fresh = sign(freshID, timestamp: false)
+            held.resume.signal()
+            do {
+                for try await _ in stale {}
+                XCTFail("The stopped request must not be sent")
+            } catch CLIProcessFailure.cancelled where version == 1 {
+            } catch MachineSessionProcessFailure.cancelled where version == 2 {}
+            for try await _ in fresh {}
+            await engine.cancel()
+            XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "launched\n\(freshID.uuidString)\n")
+        }
+    }
+
+    private final class HeldTimestamp: TimestampSourceProviding, @unchecked Sendable {
+        private let entered = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+
+        func waitForLoad() -> Bool { entered.wait(timeout: .now() + 3) == .success }
+
+        func load() -> TimestampSourceConfiguration {
+            entered.signal()
+            _ = resume.wait(timeout: .now() + 5)
+            return .automatic
+        }
+
+        func credential(for provider: CustomTimestampProviderConfiguration) throws -> Secret? { nil }
+    }
+
     func testStopSigningDoesNotStartAnAlreadyQueuedSignature() async throws {
         let log = directory.appending(path: "attempts")
         let config = try helper("""

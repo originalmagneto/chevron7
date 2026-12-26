@@ -253,13 +253,15 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     func sign(request: EngineSigningRequest) -> AsyncThrowingStream<SigningEvent, Error> {
         // Capture at submission, before the task can queue behind a different operation.
         let generation = lock.withLock { signingGeneration }
+        // Preparation can outlive Stop. Recheck on the same actor that launches and writes.
+        let canDispatch: @Sendable () -> Bool = { [self] in lock.withLock { generation == signingGeneration } }
         return AsyncThrowingStream { continuation in
             let task = Task {
                 let renderedImages = request.files.compactMap(\.visibleAppearance?.renderedPNGURL)
                 defer { discardRenderedImages(renderedImages) }
                 do {
                     try await helperOperationGate.withPermit {
-                        guard lock.withLock({ generation == signingGeneration }) else { throw CancellationError() }
+                        guard canDispatch() else { throw CancellationError() }
                         let usesMachineV2 = request.eform != nil
                             || request.files.contains(where: { $0.visibleAppearance != nil })
                         // Baseline B asks for no signature timestamp, so no TSA needs configuring
@@ -270,7 +272,8 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
                             override: request.timestampServersOverride)
                         if usesMachineV2 {
                             do {
-                                try await signWithMachineV2(request: request, timestamp: timestamp, continuation: continuation)
+                                try await signWithMachineV2(request: request, timestamp: timestamp,
+                                                            canDispatch: canDispatch, continuation: continuation)
                             } catch let failure as MachineSessionProcessFailure where failure == .resultUnknown || failure == .notDelivered {
                                 lock.withLock { if generation == signingGeneration { signingGeneration = UUID() } }
                                 throw failure
@@ -308,7 +311,8 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
                         let secureRequest = SecureMachineRequest(
                             envelope: machineRequest,
                             pin: request.pin,
-                            timestampAuthentication: timestamp.authentication
+                            timestampAuthentication: timestamp.authentication,
+                            canDispatch: canDispatch
                         )
                         let stream = await runner.run(request: secureRequest, configuration: configuration)
                         var machineEvents: [MachineEvent] = []
@@ -420,6 +424,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     private func signWithMachineV2(
         request: EngineSigningRequest,
         timestamp: (endpoints: [String], authentication: TimestampAuthenticationSecret?),
+        canDispatch: @escaping @Sendable () -> Bool,
         continuation: AsyncThrowingStream<SigningEvent, Error>.Continuation
     ) async throws {
         let hasAppearance = request.files.contains { $0.visibleAppearance != nil }
@@ -451,7 +456,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
         let events: [MachineV2Event]
         do {
             events = try await runV2(SecureMachineV2Request(envelope: machineRequest, pin: request.pin,
-                timestampAuthentication: timestamp.authentication))
+                timestampAuthentication: timestamp.authentication, canDispatch: canDispatch))
             if Self.retiresHelperAfterSigning(driverID: request.driverID) {
                 await machineSession.stop()
             }

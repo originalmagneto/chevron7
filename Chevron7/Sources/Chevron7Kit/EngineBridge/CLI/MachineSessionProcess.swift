@@ -55,7 +55,7 @@ actor MachineSessionProcess {
         configuration: ProcessConfiguration
     ) async throws -> [MachineV2Event] {
         defer { request.discardSecrets() }
-        guard !Task.isCancelled else { throw MachineSessionProcessFailure.cancelled }
+        guard !Task.isCancelled, request.canDispatch() else { throw MachineSessionProcessFailure.cancelled }
         if request.envelope.operation.requiresToken {
             let generation = tokenGeneration
             try await acquireTokenOperationPermit()
@@ -87,7 +87,7 @@ actor MachineSessionProcess {
             throw MachineSessionProcessFailure.malformedOutput
         }
         // A task cancelled while waiting for the card permit must release it without sending.
-        guard !Task.isCancelled else { throw MachineSessionProcessFailure.cancelled }
+        guard !Task.isCancelled, request.canDispatch() else { throw MachineSessionProcessFailure.cancelled }
         try startIfNeeded(configuration: configuration)
         guard let activeProcess else {
             throw MachineSessionProcessFailure.launchFailed
@@ -105,7 +105,7 @@ actor MachineSessionProcess {
                 pendingRequests[requestID] = PendingRequest(token: token, events: [], continuation: continuation)
                 do {
                     try activeProcess.input.send(MachineV2RequestEncoder.encode(request), id: requestID,
-                                                 timeout: configuration.timeout) { [weak self] in
+                                                 timeout: configuration.timeout, canDispatch: request.canDispatch) { [weak self] in
                         Task { await self?.writeTimedOut(id: requestID, token: token) }
                     }
                 } catch is CancellationError {

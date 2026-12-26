@@ -44,10 +44,11 @@ final class HelperRequestPipe {
     var queuedIDs: [String] { lines.map(\.id) }
 
     func send(_ data: consuming Data, id: String, timeout: Duration? = nil,
+              canDispatch: @Sendable () -> Bool = { true },
               onTimeout: @escaping @Sendable () -> Void = {}) throws {
         let line = Line(id: id, data: data)
         // Launch and encoding can take time. Check again before any bytes enter the pipe.
-        try Task.checkCancellation()
+        guard !Task.isCancelled, canDispatch() else { throw CancellationError() }
         lines.append(line)
         if !waiting { try drain() }
         if let timeout, !lines.isEmpty {

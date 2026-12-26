@@ -120,7 +120,7 @@ actor CLIProcessRunner {
             await withCheckedContinuation { idleWaiters.append($0) }
         }
         pendingRunIDs.remove(id)
-        if cancelledRunIDs.remove(id) != nil {
+        if cancelledRunIDs.remove(id) != nil || !request.canDispatch() {
             request.discardSecrets()
             continuation.finish(throwing: CLIProcessFailure.cancelled)
             return
@@ -177,8 +177,11 @@ actor CLIProcessRunner {
 
         scheduleTimeout(for: id, duration: configuration.timeout)
         do {
-            try input.send(MachineRequestEncoder.encode(request), id: request.envelope.requestID)
+            try input.send(MachineRequestEncoder.encode(request), id: request.envelope.requestID,
+                           canDispatch: request.canDispatch)
             if input.isEmpty { input.close() }
+        } catch is CancellationError {
+            stop(runID: id, failure: .cancelled)
         } catch {
             // The helper may have read part of a signing request. Never replay it.
             stop(runID: id, failure: .inputClosed)
