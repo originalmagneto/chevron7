@@ -527,6 +527,38 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
     }
 
+    func testUnconfirmedClientSignatureKeepsTheProcessedRecordWithoutRetryAdvice() async throws {
+        try requireXMLLint()
+        let settingsStore = makeSettingsStore()
+        let provider = OrderRecordingProvider(clientError: .signatureOutcomeUnknown)
+        settingsStore.useRealSigningProvider(provider)
+        let store = try makeReadyStore(settingsStore: settingsStore)
+        let service = try XCTUnwrap(settingsStore.ezzkService as? MockEZZKService)
+
+        await store.authorizeAndSign()
+
+        XCTAssertEqual(provider.kinds, [.record, .client])
+        XCTAssertEqual(service.submittedRecords.count, 1)
+        XCTAssertEqual(settingsStore.evidenceStore.record(id: store.currentRecordID)?.status, .processed)
+        XCTAssertEqual(store.recordFirstPending?.stage, .signingClientContainer)
+        let message = try XCTUnwrap(store.lastError)
+        XCTAssertTrue(message.contains("Záznam o konverzii zostáva v EZZK"), message)
+        XCTAssertTrue(message.contains("Podpis neopakujte"), message)
+        XCTAssertFalse(message.contains("Dokončiť konverziu"), message)
+        XCTAssertFalse(message.contains("novú konverziu"), message)
+    }
+
+    func testUnconfirmedRecordMessageKeepsClientAndSubmissionStatusWithoutRetryAdvice() {
+        let message = ZakoSessionStore.recordUnsignedMessage(SigningError.signatureOutcomeUnknown)
+        XCTAssertTrue(message.contains("Dokumenty pre klienta sú podpísané a uložené"), message)
+        XCTAssertTrue(message.contains("Do EZZK sa nič neodoslalo"), message)
+        XCTAssertTrue(message.contains("Podpis neopakujte"), message)
+        XCTAssertFalse(message.contains("podpíšte znova"), message)
+        XCTAssertFalse(message.contains("novou konverziou"), message)
+        let rejection = ZakoSessionStore.recordUnsignedMessage(SigningError.signingFailed("Karta odmietla podpis."))
+        XCTAssertTrue(rejection.contains("podpíšte znova"), rejection)
+    }
+
     /// The client signature fails after EZZK processed the record: the message says the record stays
     /// in EZZK and how to go on; a resume without the engine's one-PDF support refuses the same way.
     func testFailedClientSignatureAfterTheRecordSaysHowToGoOn() async throws {
@@ -543,8 +575,8 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
         await store.authorizeAndSign()
 
         XCTAssertEqual(store.recordFirstPending?.stage, .signingClientContainer)
-        let detail = SigningError.signingFailed("Karta bola vybratá počas podpisu.").errorDescription ?? ""
-        XCTAssertEqual(store.lastError, RecordFirstClientSignatureError(detail: detail).errorDescription)
+        let failure = SigningError.signingFailed("Karta bola vybratá počas podpisu.")
+        XCTAssertEqual(store.lastError, RecordFirstClientSignatureError(failure).errorDescription)
         let message = try XCTUnwrap(store.lastError)
         XCTAssertTrue(message.contains("Záznam o konverzii zostáva v EZZK"), message)
         XCTAssertTrue(message.contains("Dokončiť konverziu"), message)
@@ -555,8 +587,7 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
         await store.authorizeAndSign()
 
         XCTAssertEqual(store.lastError,
-                       RecordFirstClientSignatureError(
-                           detail: SigningError.signingFailed(ZakoSinglePDFDelivery.engineRefusal).errorDescription ?? "")
+                       RecordFirstClientSignatureError(SigningError.signingFailed(ZakoSinglePDFDelivery.engineRefusal))
                            .errorDescription)
         XCTAssertEqual(store.recordFirstPending?.stage, .signingClientContainer, "the conversion can still be finished")
         XCTAssertNotEqual(store.step, .done)
@@ -645,8 +676,11 @@ private final class OrderRecordingProvider: QualifiedSigningProviding, @unchecke
     private var received: [Kind] = []
     private let demo = DemoSigningProvider()
     nonisolated(unsafe) var refusesRecord = false
+    private let clientError: SigningError?
     /// Runs on the main actor when the client container signature starts.
     nonisolated(unsafe) var onClientSigning: (@MainActor () -> Void)?
+
+    init(clientError: SigningError? = nil) { self.clientError = clientError }
 
     var kinds: [Kind] { lock.withLock { received } }
 
@@ -658,6 +692,7 @@ private final class OrderRecordingProvider: QualifiedSigningProviding, @unchecke
         if kind == .record, refusesRecord {
             throw SigningError.signingFailed("Karta bola vybratá počas podpisu záznamu.")
         }
+        if kind == .client, let clientError { throw clientError }
         if kind == .client, let onClientSigning { await onClientSigning() }
         var local = request
         local.includeTimestamp = false
