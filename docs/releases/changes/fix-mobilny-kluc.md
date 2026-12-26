@@ -1,0 +1,1 @@
+- **Nastavenia spresňujú, kam putujú údaje pri podpise mobilom.** Pri podpise cez Autogram v mobile dostane šifrovací kľúč služba aj telefón.

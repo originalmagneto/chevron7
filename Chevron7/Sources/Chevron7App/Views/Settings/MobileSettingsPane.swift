@@ -45,7 +45,7 @@ struct MobileSettingsPane: View {
                     Text("\(SettingsStatus.eidentita(keyStored: keyStored, userID: settings.agpUserID)), \(SettingsStatus.eidentitaPortal(settings))")
                 }
             } footer: {
-                Text("Autogram v mobile: dokument sa zašifruje kľúčom, ktorý pozná len tento Mac, a podpíšete ho po naskenovaní QR kódu. Server dokument zmaže do 24 hodín. eIdentita: dokument sa nahrá do vášho balíka na portáli Autogram, QR kód naskenujete aplikáciou eIDENTITA a podpísaný dokument sa stiahne späť.")
+                Text("Pri podpise cez Autogram v mobile odošle Mac službe Autogram v mobile dokument aj šifrovací kľúč. Telefón získa kľúč z QR kódu. Pri podpise cez eIdentitu sa dokument nahrá do vášho balíka na portáli Autogram. QR kód naskenujete aplikáciou eIDENTITA a podpísaný dokument sa stiahne späť.")
             }
 
             SettingsDetails(pane: .mobile, isChanged: SettingsAdvancedState.avmServerIsActive(settings)) {
