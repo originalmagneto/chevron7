@@ -292,7 +292,11 @@ public final class LocalEvidenceStore: @unchecked Sendable {
     }
 
     public func record(id: UUID) -> EvidenceRecord? {
-        queue.sync { records.first { $0.id == id } }
+        queue.sync {
+            // Search by index so checking a UUID does not copy an entire record on each miss.
+            let rows = records
+            return rows.indices.first(where: { rows[$0].id == id }).map { rows[$0] }
+        }
     }
 
     public func pendingSubmission() -> [EvidenceRecord] {
