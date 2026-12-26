@@ -37,6 +37,8 @@ public struct FeaturePrintClassifier: ElementClassifying {
     }
 
     public func classify(crop: CGImage, hint: SecurityElement.Kind?) async throws -> ElementJudgement {
+        // A fixed empty snapshot cannot vote. Live banks can change during extraction.
+        if examples?.isEmpty == true { return .unsure }
         let query = try await featurePrints.featureVector(for: crop)
         let pool: [(FeatureVector, BankLabel)]
         if let examples {
