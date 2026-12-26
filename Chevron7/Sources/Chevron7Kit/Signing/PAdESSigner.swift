@@ -381,9 +381,13 @@ public struct PAdESSigner: Sendable {
 
     private static func resolvePage(index: Int, dict: String, number: Int, data: Data) -> Int? {
         guard dict.contains("/Kids") else { return index == 0 ? number : nil }
+        let kids = kidsNumbers(in: dict)
+        // A few direct lookups cost less than indexing a wide tree for an early page.
+        let indexed = index >= 4 && kids.count > 1 ? kids : []
+        var siblings = PDFObjectScanner.SiblingLookup(indexing: indexed, in: data)
         var offset = 0
-        for kid in kidsNumbers(in: dict) {
-            guard let kidDict = PDFObjectScanner.catalogDictionary(number: kid, in: data) else { continue }
+        for kid in kids {
+            guard let kidDict = siblings.dictionary(number: kid) else { continue }
             let count = kidDict.contains("/Kids")
                 ? (PDFObjectScanner.integerReference(named: "Count", in: kidDict) ?? 1)
                 : 1
