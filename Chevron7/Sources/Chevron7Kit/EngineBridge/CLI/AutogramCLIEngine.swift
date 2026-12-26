@@ -903,7 +903,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
 
     private func date(in value: JSONValue?) -> Date? {
         guard let value = string(in: value) else { return nil }
-        return ISO8601DateFormatter().date(from: value)
+        return MachineEventTimestamp.date(value)
     }
 }
 

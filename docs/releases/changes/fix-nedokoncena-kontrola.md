@@ -1,0 +1,1 @@
+- **Nedokončená kontrola podpisov sa už nezobrazí ako úspešná.** Pri kontrole viacerých dokumentov uvidíte výsledok samostatne pre každý súbor.

@@ -901,14 +901,16 @@ private final class RecordingSigningEngine: SigningEngine, @unchecked Sendable {
     private let lock = NSLock()
     private var _capturedRequest: EngineSigningRequest?
     private let signingDrivers: [SigningDriver]
+    private let inspections: [PDFInspection]?
     private var probeCount = 0
     var driverProbes: Int { lock.withLock { probeCount } }
     private let cardCertificates: [SigningCertificate]
 
     init(drivers: [SigningDriver] = [SigningDriver(id: "eid", displayName: "Fake eID", tokenPresent: true)],
-         certificates: [SigningCertificate] = []) {
+         certificates: [SigningCertificate] = [], inspections: [PDFInspection]? = nil) {
         signingDrivers = drivers
         cardCertificates = certificates
+        self.inspections = inspections
     }
 
     var capturedRequest: EngineSigningRequest? {
@@ -935,6 +937,7 @@ private final class RecordingSigningEngine: SigningEngine, @unchecked Sendable {
     }
 
     func inspect(files: [PDFItemDescriptor]) async throws -> [PDFInspection] {
+        if let inspections { return inspections }
         throw SigningFailure.engine("RecordingSigningEngine does not support inspect.")
     }
 
@@ -1243,15 +1246,25 @@ final class SigningProviderDispatchTests: XCTestCase {
 }
 
 final class EngineInspectionContractTests: XCTestCase {
-    func testIncompleteEngineInspectionCannotBeAcceptedAsCompleted() {
-        let inspection = PDFInspection(files: [
-            InspectedPDF(id: "inspect", isSignable: false)
-        ])
-
-        XCTAssertThrowsError(
-            try EngineBridgeSigningProvider.requireInspectableFile(
-                in: [inspection]))
+    func testIncompleteEngineInspectionCannotBeAcceptedAsCompleted() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let urls = (0..<3).map { EnginePaths.canonical(directory.appendingPathComponent("\($0).pdf")) }
+        for url in urls { try TestPDFBuilder.singlePageWhitePDF().write(to: url) }
+        let engine = RecordingSigningEngine(inspections: [PDFInspection(files: [
+            InspectedPDF(id: "inspect-1", isSignable: true),
+            InspectedPDF(id: "inspect-0", isSignable: false)
+        ])])
+        let provider = EngineBridgeSigningProvider(engine: engine)
+        let single = await provider.inspectInputSignatures(in: urls[0])
+        XCTAssertEqual(single.state, .unavailable)
+        let results = await provider.inspectInputSignatures(in: urls)
+        XCTAssertEqual(results[urls[0]]?.state, .unavailable)
+        XCTAssertEqual(results[urls[1]]?.state, .valid)
+        XCTAssertEqual(results[urls[2]]?.state, .unavailable)
     }
+
     func testBulkInputInspectionDeduplicatesDuplicateURLs() async {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("duplicate-input-\(UUID().uuidString).pdf")

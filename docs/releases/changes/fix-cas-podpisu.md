@@ -1,0 +1,1 @@
+- **Prehľad podpisov zobrazí aj časy so zlomkami sekundy.** Pri kontrole dokumentu sa zohľadnia aj takéto časy podpisov a časových pečiatok.

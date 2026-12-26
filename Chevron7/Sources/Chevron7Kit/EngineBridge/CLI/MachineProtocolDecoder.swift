@@ -95,6 +95,11 @@ enum MachineProtocolDecoder {
 }
 
 enum MachineEventTimestamp {
+    static func date(_ value: String) -> Date? {
+        let style = Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains("."))
+        return (try? style.parse(value)) ?? ISO8601DateFormatter().date(from: value)
+    }
+
     static func isValid(_ value: String) -> Bool {
         if isCanonicalInstant(value) { return true }
 

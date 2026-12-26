@@ -10,6 +10,18 @@ final class SignatureTreeTests: XCTestCase {
         try JSONDecoder().decode([String: JSONValue].self, from: Data(json.utf8))
     }
 
+    func testEngineInstantsPreserveFractionalSeconds() throws {
+        let tree = SignatureTreeDecoder.tree(from: try payload("""
+        {"signatures":[{"id":"S-1","signingTime":"2026-10-15T10:00:00.123Z","timestamps":[
+          {"id":"T-1","valid":true,"productionTime":"2026-10-15T10:00:00.456789Z"}]},
+          {"id":"S-2","signingTime":"2026-10-15T10:00:00Z"}]}
+        """))
+        let whole = try XCTUnwrap(tree.signatures.last?.signingTime)
+        let first = try XCTUnwrap(tree.signatures.first)
+        XCTAssertEqual(try XCTUnwrap(first.signingTime).timeIntervalSince(whole), 0.123, accuracy: 0.00001)
+        XCTAssertEqual(try XCTUnwrap(first.timestampTime).timeIntervalSince(whole), 0.456789, accuracy: 0.00001)
+    }
+
     func testDecodesContainerSignaturesAndNestedPdf() throws {
         let tree = SignatureTreeDecoder.tree(from: try payload("""
         {"signatures":[{"id":"S-1","format":"XAdES_BASELINE_T","signerDisplayName":"Marián Čuprík",

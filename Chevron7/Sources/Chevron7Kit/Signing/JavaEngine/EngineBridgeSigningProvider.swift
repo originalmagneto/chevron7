@@ -360,19 +360,12 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         return "Overenie podpisov zlyhalo. Výsledok je len štrukturálny."
     }
 
-    static func requireInspectableFile(in inspections: [PDFInspection]) throws -> InspectedPDF {
-        guard let inspected = inspections
-            .flatMap(\.files)
-            .first(where: { $0.id.hasPrefix("inspect") }),
-              inspected.isSignable else {
-            throw SigningFailure.engine("Engine nevrátil dokončenú kontrolu vstupného dokumentu.")
-        }
-        return inspected
-    }
-
     private static func inputSignatureInspection(
         from inspected: InspectedPDF) -> InputSignatureInspectionResult {
-        .completed(signatures: inspected.signatures.map { signature in
+        guard inspected.isSignable else {
+            return .unavailable(detail: "Kontrola vstupného dokumentu sa nedokončila.")
+        }
+        return .completed(signatures: inspected.signatures.map { signature in
             let state: DocumentSignatureInfo.State
             switch signature.validationState {
             case .valid: state = .valid

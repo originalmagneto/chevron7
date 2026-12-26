@@ -7,7 +7,6 @@ import Foundation
 /// v2 VALIDATE) into a `SignatureTree`. Both share one shape; only the states differ.
 final class SignatureTreeDecoder {
     // Each revision can repeat every earlier timestamp. Share parsed dates only within this tree.
-    private lazy var formatter = ISO8601DateFormatter()
     private var dates: [String: Date?] = [:]
 
     private init() {}
@@ -93,7 +92,7 @@ final class SignatureTreeDecoder {
     private func date(_ value: JSONValue?) -> Date? {
         guard let text = string(value) else { return nil }
         if let cached = dates[text] { return cached }
-        let parsed = formatter.date(from: text)
+        let parsed = MachineEventTimestamp.date(text)
         // Keep failed parses too. Assigning nil through the subscript would remove the key.
         dates.updateValue(parsed, forKey: text)
         return parsed
