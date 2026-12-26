@@ -298,10 +298,9 @@ public struct ElectronicOriginal: Sendable, Equatable {
             }
             lengths.sort()
             let stem = (displayName(sourceName) as NSString).deletingPathExtension
-            for (index, length) in lengths.enumerated() {
+            for (index, digest) in revisionDigests(of: sourceData, lengths: lengths).enumerated() {
                 let name = lengths.count == 1 ? displayName(sourceName) : "\(stem)-\(index + 1)"
-                documents.append(Document(name: name, format: format.item, formatOther: format.other,
-                                          sha256: Data(SHA256.hash(data: sourceData.prefix(length)))))
+                documents.append(Document(name: name, format: format.item, formatOther: format.other, sha256: digest))
             }
             for signature in evidence.tree.signatures {
                 if let length = evidence.signature(id: signature.id)?.signedRevisionLength,
@@ -409,9 +408,9 @@ public struct ElectronicOriginal: Sendable, Equatable {
             case .jpeg: format = (E2ECodelists.otherFormat, E2ECodelists.jpegFormatOther)
             default: format = (object.pdf ?? object.nested?.pdf).map(documentFormat) ?? (E2ECodelists.pdfFormat, nil)
             }
-            let fileDocuments = zip(documentNames(fileName: name, count: lengths.count), lengths).map { documentName, length in
-                Document(name: documentName, format: format.item,
-                         formatOther: format.other, sha256: Data(SHA256.hash(data: data.prefix(length))),
+            let digests = revisionDigests(of: data, lengths: lengths)
+            let fileDocuments = zip(documentNames(fileName: name, count: lengths.count), digests).map { documentName, digest in
+                Document(name: documentName, format: format.item, formatOther: format.other, sha256: digest,
                          fileEntryName: object.name)
             }
             documents += fileDocuments
@@ -512,6 +511,21 @@ public struct ElectronicOriginal: Sendable, Equatable {
         return try treeSignatures.map { signature in
             guard let fact = facts.first(where: { $0.id == signature.id }) else { throw refused }
             return (signature, fact)
+        }
+    }
+
+    /// Callers have validated and sorted the revision lengths. Finalize a copy at each
+    /// boundary so the next revision can continue hashing from the same prefix.
+    private static func revisionDigests(of data: Data, lengths: [Int]) -> [Data] {
+        if lengths.count == 1 { return [Data(SHA256.hash(data: data.prefix(lengths[0])))] }
+        var hash = SHA256()
+        var start = data.startIndex
+        return lengths.map { length in
+            let end = data.startIndex + length
+            hash.update(data: data[start..<end])
+            start = end
+            let snapshot = hash
+            return Data(snapshot.finalize())
         }
     }
 
