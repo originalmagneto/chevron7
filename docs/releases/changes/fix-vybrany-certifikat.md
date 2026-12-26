@@ -1,0 +1,1 @@
+- **Ak na karte chýba vybraný certifikát, Chevron7 podpisovanie zastaví.** Platí to aj pre mandátny certifikát pri zaručenej konverzii. Skontrolujte kartu, obnovte zoznam certifikátov a vyberte správny certifikát.

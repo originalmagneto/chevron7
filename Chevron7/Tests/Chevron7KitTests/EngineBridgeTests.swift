@@ -334,6 +334,26 @@ final class EngineBridgeSelectionTests: XCTestCase {
         XCTAssertEqual(selected?.serialNumber, "111")
     }
 
+    func testMissingSelectedSerialStopsBeforeSigningAndRefreshesTheIdentityList() async throws {
+        let engine = RecordingSigningEngine(certificates: [certificate(serial: "222", qualification: "QESIG")])
+        let provider = EngineBridgeSigningProvider(engine: engine, readerSnapshot: { nil })
+        let initial = await provider.availableIdentities()
+        XCTAssertEqual(initial.map(\.id), ["engine:eid"])
+
+        do {
+            _ = try await provider.sign(SigningRequest(
+                pdfData: TestPDFBuilder.singlePageWhitePDF(), identityID: "engine-cert:111",
+                includeTimestamp: false, filename: "fixture.pdf"))
+            XCTFail("A different qualified certificate must not replace the selected certificate.")
+        } catch SigningError.signingFailed(let message) {
+            XCTAssertEqual(message, EngineBridgeSigningProvider.localizedEngineMessage("CERTIFICATE_NOT_FOUND"))
+        }
+
+        XCTAssertNil(engine.capturedRequest)
+        let refreshed = await provider.availableIdentities()
+        XCTAssertEqual(refreshed.map(\.id), ["engine-cert:222"])
+    }
+
     func testSyntheticIdentityIsQualifiedButNotMandate() {
         let identity = EngineBridgeSigningProvider.syntheticIdentity()
         XCTAssertEqual(identity.id, "engine:eid")
@@ -427,7 +447,7 @@ final class EngineBridgeSelectionTests: XCTestCase {
     }
 
     /// The web panel showed the English helper sentence for a card the helper could not open
-    /// (2026-11-25). The code stays, because the PDF/A fallback looks for it.
+    /// (2026-11-25). Keep the original error code for diagnostics.
     func testUnavailableCardIsSlovakAndKeepsItsCode() {
         let mapped = EngineBridgeSigningProvider.localizedEngineMessage(
             "The machine request could not be completed. [SIGNING_UNAVAILABLE]")
@@ -1356,6 +1376,30 @@ final class EngineBridgeSignerIssuerTests: XCTestCase {
                                              certificateKey: "v1:key-1042",
                                              holderKey: "holder-1042",
                                              certificateQualification: "QESIG")
+
+    func testMissingMandateCannotBeReplacedByAnOrdinaryQualifiedCertificateForARecord() async throws {
+        let selected = EngineBridgeSigningProvider.identityInfo(from: mandate, driverID: "secure_store")
+        XCTAssertTrue(selected.isMandateCertificate)
+        let ordinary = SigningCertificate(serialNumber: "222", displayName: "Fixture",
+                                          issuer: "I.CA Qualified CA", validFrom: .distantPast,
+                                          validUntil: .distantFuture, certificateKey: "v1:key-222",
+                                          holderKey: "holder-222", certificateQualification: "QESIG")
+        let engine = RecordingSigningEngine(
+            drivers: [SigningDriver(id: "secure_store", displayName: "I.CA", tokenPresent: true)],
+            certificates: [ordinary])
+        let provider = EngineBridgeSigningProvider(engine: engine, readerSnapshot: { nil })
+
+        do {
+            _ = try await provider.sign(SigningRequest(
+                pdfData: Data("<XMLDataContainer/>".utf8), identityID: selected.id,
+                includeTimestamp: false, pin: "fixture", filename: "fixture.record.xml.xdcf",
+                signsAsRecordContainer: true))
+            XCTFail("The record must not be signed with a substitute certificate.")
+        } catch SigningError.signingFailed(let message) {
+            XCTAssertEqual(message, EngineBridgeSigningProvider.localizedEngineMessage("CERTIFICATE_NOT_FOUND"))
+        }
+        XCTAssertNil(engine.capturedRequest)
+    }
 
     /// A card selected from the reader poll (synthetic identity) reads its certificates
     /// while signing, so the result names the signing certificate's issuer.

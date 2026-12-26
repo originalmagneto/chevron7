@@ -637,7 +637,8 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             timeline.mark(reusable.isEmpty ? "certificates" : "certificates (cached)")
             guard let certificate = Self.selectCertificate(from: certificates,
                                                            preferredSerialNumber: preferredSerial) else {
-                throw SigningError.identityUnavailable
+                invalidateIdentityCache()
+                throw SigningError.signingFailed(Self.localizedEngineMessage("CERTIFICATE_NOT_FOUND"))
             }
             signingSerial = certificate.serialNumber
             signerName = certificate.displayName
@@ -1034,9 +1035,9 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
 
     static func selectCertificate(from certificates: [SigningCertificate],
                                   preferredSerialNumber: String?) -> SigningCertificate? {
-        if let preferredSerialNumber,
-           let exact = certificates.first(where: { $0.serialNumber == preferredSerialNumber }) {
-            return exact
+        // A selected serial binds this request, including a mandate checked before signing.
+        if let preferredSerialNumber {
+            return certificates.first { $0.serialNumber == preferredSerialNumber }
         }
         return certificates.first { $0.certificateQualification == "QESIG" }
             ?? certificates.first
@@ -1098,7 +1099,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             return "Engine odmietol výsledok podpisu (výstupná validácia)."
         }
         if code("SIGNING_UNAVAILABLE") {
-            // The code stays in the text: SigningSessionStore looks for it to retry without PDF/A.
+            // Keep the original error code available for diagnostics.
             return "Kartu sa nepodarilo otvoriť na podpis. Kliknite znova na Podpísať; ak sa chyba zopakuje, "
                 + "vyberte kartu z čítačky a vložte ju späť. [SIGNING_UNAVAILABLE]"
         }
