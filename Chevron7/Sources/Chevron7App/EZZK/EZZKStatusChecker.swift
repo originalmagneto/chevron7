@@ -47,7 +47,7 @@ final class EZZKStatusChecker {
         var waiting = 0
         var rejected = 0
         var unsigned = 0
-        /// Rows of another EZZK mode or rows another action is handling.
+        /// Rows skipped on cancellation, in a different mode or while in flight.
         var skipped = 0
         /// Rows written before part B2 (no EZZK mode): never sent.
         var legacy = 0
@@ -70,7 +70,7 @@ final class EZZKStatusChecker {
                 (waiting, "Čaká na odoslanie"),
                 (rejected, "Odmietnuté v EZZK"),
                 (unsigned, "Záznam nepodpísaný"),
-                (skipped, "Preskočené (iný režim EZZK alebo prebieha iná akcia)")
+                (skipped, "Preskočené (iný režim EZZK, súbežná akcia alebo zrušenie)")
             ].filter { $0.0 > 0 }.map { "\($0.1): \($0.0)." }
             var notes: [String] = []
             if legacy > 0 {
@@ -245,7 +245,7 @@ final class EZZKStatusChecker {
                     continue
                 }
                 await perform(snapshot.id) { record in
-                    await Self.send(record, with: sender, store: self.evidenceStore)
+                    await self.send(record, with: sender)
                 }
             case .outcomeUnknown, .acceptedForProcessing:
                 let checker = coordinator(for: rowMode)
@@ -272,7 +272,7 @@ final class EZZKStatusChecker {
         if let refusal = refusal(for: id) { return .refused(refusal) }
         let coordinator = makeCoordinator(currentMode())
         let result = await perform(id) { record in
-            await Self.send(record, with: coordinator, store: self.evidenceStore)
+            await self.send(record, with: coordinator)
         }
         return result.map(RowResult.row) ?? .refused(Self.missingRowMessage)
     }
@@ -315,8 +315,14 @@ final class EZZKStatusChecker {
             summary.refusal = loadError
             return summary
         }
+        let mode = currentMode()
         let pending = evidenceStore.records.filter(\.status.isSubmissionPendingState)
-        for row in pending {
+        for (index, row) in pending.enumerated() {
+            // One click must never start sending another environment's records after a switch.
+            guard !Task.isCancelled, currentMode() == mode else {
+                summary.skipped += pending.count - index
+                break
+            }
             switch await submit(id: row.id) {
             case .refused(let reason) where reason == Self.preB2RowMessage:
                 summary.legacy += 1
@@ -387,6 +393,7 @@ final class EZZKStatusChecker {
     /// Why a manual action on the row is refused, or nil. `allowingOtherMode` is for a
     /// lookup, which only reads and goes to the row's own EZZK whatever the current mode.
     private func refusal(for id: UUID, allowingOtherMode: Bool = false) -> String? {
+        if Task.isCancelled { return "Operácia bola zrušená." }
         if let loadError = evidenceStore.loadError { return loadError }
         guard let record = evidenceStore.record(id: id) else { return Self.missingRowMessage }
         guard let mode = record.ezzkMode else { return Self.preB2RowMessage }
@@ -423,13 +430,14 @@ final class EZZKStatusChecker {
 
     /// Marks a row late when its day has passed, looks an unknown outcome up first, then
     /// sends the row with its stored record container.
-    private static func send(_ record: EvidenceRecord, with coordinator: EZZKSubmissionCoordinator,
-                             store: LocalEvidenceStore) async -> EvidenceRecord {
+    private func send(_ record: EvidenceRecord, with coordinator: EZZKSubmissionCoordinator) async -> EvidenceRecord {
         var updated = coordinator.markLateIfNeeded(record)
         if updated.status == .outcomeUnknown {
             updated = await coordinator.resolveUnknown(updated)
         }
-        return await coordinator.submit(updated, container: store.recordContainerData(for: updated))
+        // Preserve the lookup, including a 105 that requeues the row, even if the send must stop.
+        guard !Task.isCancelled, updated.ezzkMode == currentMode() else { return updated }
+        return await coordinator.submit(updated, container: evidenceStore.recordContainerData(for: updated))
     }
 
     /// Counts an automatic send of the row today (Bratislava), or returns false when the

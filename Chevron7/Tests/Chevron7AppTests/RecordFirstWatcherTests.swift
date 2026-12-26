@@ -132,6 +132,21 @@ final class RecordFirstWatcherTests: XCTestCase {
         XCTAssertNotNil(evidenceStore.record(id: id), "the row stays in the Register")
     }
 
+    func testCancelledPassLeavesTheNextConversionForAFreshPass() async throws {
+        let first = try seed(status: .signed)
+        clock.addTimeInterval(1)
+        let second = try seed(status: .signed)
+        let watcher = makeWatcher()
+        onCall = { _ in withUnsafeCurrentTask { $0?.cancel() } }
+
+        await Task { await watcher.runOnce() }.value
+        XCTAssertEqual(submits, [first])
+
+        onCall = { _ in }
+        await watcher.runOnce()
+        XCTAssertEqual(submits, [first, second])
+    }
+
     func testSignedRowIsSubmittedOnce() async throws {
         let id = try seed(status: .signed)
         let watcher = makeWatcher()

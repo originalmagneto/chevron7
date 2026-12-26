@@ -100,6 +100,8 @@ final class RecordFirstWatcher {
         isRunningPass = true
         defer { isRunningPass = false }
         for snapshot in pendingStore.all {
+            // Leave unvisited rows eligible for their first check when the watcher restarts.
+            guard !Task.isCancelled else { return }
             let id = snapshot.recordID
             // ZaKo is finishing it (or sending it right after the record signature).
             guard !isBusy(id), let pending = pendingStore.pending(id: id) else { continue }

@@ -137,7 +137,7 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         summary.unsigned = 1
         summary.skipped = 1
         XCTAssertEqual(summary.feedback,
-                       "Prijaté na spracovanie v EZZK: 2. Výsledok neznámy, overí sa v EZZK: 1. Čaká na odoslanie: 1. Odmietnuté v EZZK: 1. Záznam nepodpísaný: 1. Preskočené (iný režim EZZK alebo prebieha iná akcia): 1.")
+                       "Prijaté na spracovanie v EZZK: 2. Výsledok neznámy, overí sa v EZZK: 1. Čaká na odoslanie: 1. Odmietnuté v EZZK: 1. Záznam nepodpísaný: 1. Preskočené (iný režim EZZK, súbežná akcia alebo zrušenie): 1.")
         XCTAssertFalse(summary.isSuccess)
 
         summary.refusal = "Register konverzií sa nepodarilo načítať."
@@ -454,6 +454,87 @@ final class EvidenceSubmissionFlowTests: XCTestCase {
         XCTAssertEqual(lookup.calls, 0)
         XCTAssertEqual(store.record(id: legacy.id)?.status, .queuedForSubmission)
         XCTAssertEqual(store.record(id: legacy.id)?.updatedAt, legacy.updatedAt)
+    }
+
+    func testAlreadyCancelledSubmitAndResendMakeNoRequests() async throws {
+        let clock = TestClock("2026-09-24T10:00:00Z")
+        let submitter = ScriptedSubmitter([])
+        let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: ScriptedLookup([]), clock: clock)
+        let queued = try addRow(.queuedForSubmission, number: "1563-260924-1", to: store, clock: clock)
+        let rejected = try addRow(.rejected, number: "1563-260924-2", to: store, clock: clock)
+        let revision = store.snapshot().revision
+
+        let pass = Task { @MainActor in
+            let first = await checker.submit(id: queued.id)
+            let second = await checker.resend(id: rejected.id)
+            return [first.refusal, second.refusal]
+        }
+        pass.cancel()
+        let refusals = await pass.value
+
+        XCTAssertTrue(refusals.allSatisfy { $0 != nil })
+        XCTAssertEqual(submitter.calls, 0)
+        XCTAssertEqual(store.snapshot().revision, revision)
+    }
+
+    func testInterruptedUnknownOutcomeLookupKeepsThe105WithoutStartingASend() async throws {
+        for switchMode in [false, true] {
+            let clock = TestClock("2026-09-24T10:00:00Z")
+            let receipt = EZZKSOAPSubmissionReceipt(messageID: "m-retry", submittedAt: clock.now)
+            let submitter = ScriptedSubmitter([.success(receipt)])
+            let lookup = SuspendingLookup(error: .serviceRejected(code: 105, message: "Neznáme evidenčné číslo"))
+            let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: lookup, clock: clock)
+            let row = try addRow(.outcomeUnknown, number: "1563-260924-1", to: store, clock: clock)
+            clock.advance(by: 5 * 60)
+
+            let sending = Task { await checker.submit(id: row.id) }
+            try await lookup.waitUntilLooking()
+            if switchMode { currentMode = .demo } else { sending.cancel() }
+            lookup.release()
+            let result = await sending.value
+
+            XCTAssertEqual(result.record?.status, .queuedForSubmission)
+            XCTAssertEqual(submitter.calls, 0)
+            XCTAssertFalse(checker.hasWorkInFlight)
+            let saved = try XCTUnwrap(LocalEvidenceStore(directory: storeRoot).record(id: row.id))
+            XCTAssertEqual(saved.status, .queuedForSubmission)
+            XCTAssertEqual(saved.lastLookupAt, clock.now)
+
+            currentMode = .test
+            let retried = await checker.submit(id: row.id)
+            XCTAssertEqual(retried.record?.status, .acceptedForProcessing)
+            XCTAssertEqual(submitter.calls, 1)
+            XCTAssertEqual(lookup.numbers, ["1563-260924-1"])
+        }
+    }
+
+    func testSubmitPendingStopsAtCancellationOrModeSwitchAndKeepsTheFirstReceipt() async throws {
+        for switchMode in [false, true] {
+            let clock = TestClock("2026-09-24T10:00:00Z")
+            let submitter = SuspendingSubmitter(EZZKSOAPSubmissionReceipt(messageID: "m-first", submittedAt: clock.now))
+            let (checker, store) = makeChecker(mode: .test, submitter: submitter, lookup: ScriptedLookup([]), clock: clock)
+            let second = try addRow(.queuedForSubmission, number: "1563-260924-2", mode: switchMode ? .demo : .test,
+                                    to: store, clock: clock)
+            let first = try addRow(.queuedForSubmission, number: "1563-260924-1", to: store, clock: clock)
+
+            let batch = Task { await checker.submitPending() }
+            try await submitter.waitUntilSending()
+            if switchMode { currentMode = .demo } else { batch.cancel() }
+            submitter.release()
+            let summary = await batch.value
+
+            XCTAssertEqual(summary.accepted, 1)
+            XCTAssertEqual(summary.skipped, 1)
+            XCTAssertFalse(summary.isSuccess)
+            XCTAssertEqual(submitter.calls, 1)
+            XCTAssertEqual(store.record(id: first.id)?.submissionMessageID, "m-first")
+            XCTAssertEqual(store.record(id: second.id)?.status, .queuedForSubmission)
+
+            let resumed = await checker.submitPending()
+            XCTAssertTrue(resumed.isSuccess)
+            XCTAssertEqual(submitter.calls, 2)
+            XCTAssertEqual(store.record(id: second.id)?.status, .acceptedForProcessing)
+        }
     }
 
     func testAlreadyCancelledPassLeavesTheQueueUntouched() async throws {
@@ -887,13 +968,17 @@ private final class ScriptedLookup: EZZKRecordLookingUp, @unchecked Sendable {
 /// Holds the first lookup until the test releases it; later lookups answer at once.
 private final class SuspendingLookup: EZZKRecordLookingUp, @unchecked Sendable {
     private let lock = NSLock()
-    private let answer: EZZKRecordLookup
+    private let answer: Result<EZZKRecordLookup, EZZKError>
     private var waiting: CheckedContinuation<Void, Never>?
     private var held = false
     private var asked: [String] = []
 
     init(_ answer: EZZKRecordLookup) {
-        self.answer = answer
+        self.answer = .success(answer)
+    }
+
+    init(error: EZZKError) {
+        answer = .failure(error)
     }
 
     var numbers: [String] { lock.withLock { asked } }
@@ -909,7 +994,7 @@ private final class SuspendingLookup: EZZKRecordLookingUp, @unchecked Sendable {
                 lock.withLock { waiting = continuation }
             }
         }
-        return answer
+        return try answer.get()
     }
 
     func waitUntilLooking() async throws {
