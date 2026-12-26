@@ -45,10 +45,13 @@ public struct FormSchemaValidator: Sendable {
         let errors = Pipe()
         process.standardError = errors
         process.standardOutput = FileHandle.nullDevice
+        // Observe the actual exit without polling the main run loop between forms.
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         try process.run()
         // Read before waiting so a long error report cannot fill the pipe and block xmllint.
         let output = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
+        exited.wait()
         guard process.terminationStatus == 0 else {
             let details = output.split(separator: "\n")
                 .filter { !$0.hasSuffix("fails to validate") }
