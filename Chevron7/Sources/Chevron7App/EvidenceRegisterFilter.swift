@@ -36,6 +36,44 @@ enum EvidenceRegisterFilter {
         }
     }
 
+    /// One dashboard's current register and its matching rows. Selection, detail sheets and
+    /// the minute clock still read live state, but need no new search over unchanged records.
+    struct Rows {
+        private weak var source: LocalEvidenceStore?
+        private var revision: UInt64 = 0
+        private var refreshedAt = Date.distantPast
+        private(set) var records: [EvidenceRecord] = []
+        private(set) var filtered: [EvidenceRecord] = []
+
+        var status: EvidenceRecord.Status? { didSet { refresh() } }
+        var environment: Environment = .all { didSet { refresh() } }
+        var text = "" {
+            didSet {
+                // Appending digits to an evidence number can only narrow the previous matches.
+                // Recheck all rows for arbitrary text, including combining characters.
+                let narrows = !oldValue.isEmpty && text.hasPrefix(oldValue)
+                    && text.utf8.allSatisfy { $0 == 45 || (48...57).contains($0) }
+                refresh(narrowing: narrows)
+            }
+        }
+
+        mutating func reload(from store: LocalEvidenceStore) {
+            let snapshot = store.snapshot()
+            // An unchanged minute tick must still invalidate the time-dependent overdue indicators.
+            refreshedAt = Date()
+            guard source !== store || revision != snapshot.revision else { return }
+            records = snapshot.records
+            source = store
+            revision = snapshot.revision
+            refresh()
+        }
+
+        private mutating func refresh(narrowing: Bool = false) {
+            filtered = EvidenceRegisterFilter.apply(narrowing ? filtered : records,
+                                                     status: status, environment: environment, text: text)
+        }
+    }
+
     static func isActive(status: EvidenceRecord.Status?, environment: Environment, text: String) -> Bool {
         status != nil || environment != .all || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
