@@ -30,15 +30,14 @@ public struct PDFAnalysisEngine: Sendable {
                 ? CGRect(x: 0, y: 0, width: mediaBox.height, height: mediaBox.width)
                 : mediaBox
             let sizeClass = PaperClassifier.classify(widthPt: bounds.width, heightPt: bounds.height)
-            let coverage = Self.inkCoverage(of: page)
-            let pixels = Self.inkPixelCount(of: page)
-            let isEmpty = pixels < blankAbsolutePixelThreshold
+            let ink = Self.measureInk(of: page, bounds: mediaBox)
+            let isEmpty = ink.pixels < blankAbsolutePixelThreshold
             let analysis = PageAnalysis(
                 pageIndex: index,
                 widthPt: bounds.width,
                 heightPt: bounds.height,
                 sizeClass: sizeClass,
-                inkCoverage: coverage,
+                inkCoverage: ink.coverage,
                 isEmpty: isEmpty)
             analyses.append(analysis)
         }
@@ -59,38 +58,17 @@ public struct PDFAnalysisEngine: Sendable {
 
     public static func inkCoverage(of page: PDFPage, targetWidth: CGFloat = 480) -> Double {
         let bounds = page.bounds(for: .mediaBox)
-        guard bounds.width > 0, bounds.height > 0 else { return 0 }
-        let scale = targetWidth / bounds.width
-        let width = max(Int(targetWidth), 1)
-        let height = max(Int(bounds.height * scale), 1)
-
-        guard let context = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: max(width, 1),
-            space: CGColorSpaceCreateDeviceGray(),
-            bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ) else { return 0 }
-
-        context.setFillColor(gray: 1.0, alpha: 1.0)
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        context.saveGState()
-        context.scaleBy(x: scale, y: scale)
-        context.translateBy(x: 0, y: bounds.height)
-        context.scaleBy(x: 1, y: -1)
-        if let ref = page.pageRef {
-            context.drawPDFPage(ref)
-        }
-        context.restoreGState()
-
-        return Double(inkCount(buffer: context.data, capacity: width * height)) / Double(width * height)
+        guard bounds.height > 0 else { return 0 }
+        return measureInk(of: page, bounds: bounds, targetWidth: targetWidth).coverage
     }
 
     static func inkPixelCount(of page: PDFPage, targetWidth: CGFloat = 480) -> Int {
-        let bounds = page.bounds(for: .mediaBox)
-        guard bounds.width > 0 else { return 0 }
+        measureInk(of: page, bounds: page.bounds(for: .mediaBox), targetWidth: targetWidth).pixels
+    }
+
+    private static func measureInk(of page: PDFPage, bounds: CGRect,
+                                   targetWidth: CGFloat = 480) -> (pixels: Int, coverage: Double) {
+        guard bounds.width > 0 else { return (0, 0) }
         let scale = targetWidth / bounds.width
         let width = max(Int(targetWidth), 1)
         let height = max(Int(bounds.height * scale), 1)
@@ -103,7 +81,7 @@ public struct PDFAnalysisEngine: Sendable {
             bytesPerRow: max(width, 1),
             space: CGColorSpaceCreateDeviceGray(),
             bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ) else { return 0 }
+        ) else { return (0, 0) }
 
         context.setFillColor(gray: 1.0, alpha: 1.0)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
@@ -116,7 +94,10 @@ public struct PDFAnalysisEngine: Sendable {
         }
         context.restoreGState()
 
-        return inkCount(buffer: context.data, capacity: width * height)
+        let pixels = inkCount(buffer: context.data, capacity: width * height)
+        // A zero-height box still uses the original one-row pixel test, with no coverage.
+        let coverage = bounds.height > 0 ? Double(pixels) / Double(width * height) : 0
+        return (pixels, coverage)
     }
 
     private static func inkCount(buffer: UnsafeMutableRawPointer?, capacity: Int) -> Int {
