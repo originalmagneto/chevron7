@@ -13,6 +13,34 @@ import Chevron7Kit
 
 @MainActor
 final class SigningBatchTests: XCTestCase {
+    func testBatchCountsTrackStateChangesWithoutCountingInFlightItemsAsDone() {
+        let store = makeStore(provider: RecordingSigningProvider())
+        typealias Counts = SigningSessionStore.BatchCounts
+        XCTAssertEqual(store.batchCounts, Counts())
+        let states: [SigningSessionStore.BatchItemState] = [
+            .pending, .pending, .signing, .signed, .signed, .failed, .skipped, .cancelled,
+        ]
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("batch.pdf")
+        store.batchItems = states.map {
+            .init(id: UUID(), displayName: "batch.pdf", url: url, state: $0)
+        }
+        let initial = store.batchCounts
+        XCTAssertEqual(initial, Counts(pending: 2, signed: 2, failed: 1, skipped: 1, cancelled: 1))
+        XCTAssertEqual(initial.retryable, 1)
+        store.batchItems[5].signatureUnconfirmed = true
+        let unknown = store.batchCounts
+        XCTAssertEqual(unknown.failed, 1)
+        XCTAssertEqual(unknown.unconfirmed, 1)
+        XCTAssertEqual(unknown.retryable, 0)
+        store.batchItems[5].signatureUnconfirmed = false
+        store.batchItems[2].state = .signed
+        store.batchItems[5].state = .pending
+        XCTAssertEqual(store.batchCounts, Counts(pending: 3, signed: 3, skipped: 1, cancelled: 1))
+        XCTAssertEqual(initial.signed, 2)
+        store.batchItems.removeAll()
+        XCTAssertEqual(store.batchCounts, Counts())
+    }
+
     func testLoadingADropHoldsTheSelectionAcrossCommands() async throws {
         let provider = RecordingSigningProvider()
         let store = makeStore(provider: provider)
@@ -1034,8 +1062,8 @@ final class SigningBatchTests: XCTestCase {
         await provider.holdReply(false)
         await batch.value
         XCTAssertNil(store.batchErrorDecisionRequest)
-        XCTAssertEqual(store.batchFailureCounts.retryable, 0)
-        XCTAssertEqual(store.batchFailureCounts.unconfirmed, combined ? 3 : 1)
+        XCTAssertEqual(store.batchCounts.retryable, 0)
+        XCTAssertEqual(store.batchCounts.unconfirmed, combined ? 3 : 1)
         XCTAssertEqual(store.queue.map(\.status), combined
             ? [.unconfirmed, .unconfirmed, .unconfirmed] : [.unconfirmed, .ready, .ready])
         let ids = store.unsignedQueueItems.map(\.id)
@@ -1164,16 +1192,16 @@ final class SigningBatchTests: XCTestCase {
         await task.value
         XCTAssertEqual(store.unsignedQueueItems.map(\.displayName), ["refused.pdf"])
         XCTAssertEqual(store.batchFailedCount, 2)
-        XCTAssertEqual(store.batchFailureCounts.retryable, 1)
-        XCTAssertEqual(store.batchFailureCounts.unconfirmed, 1)
+        XCTAssertEqual(store.batchCounts.retryable, 1)
+        XCTAssertEqual(store.batchCounts.unconfirmed, 1)
         await provider.setFailingNames([])
         await store.retryFailedBatchItems()
         let attempts = await provider.requestNames()
         XCTAssertEqual(attempts, names + ["refused.pdf"])
         XCTAssertEqual(store.batchItems.map(\.state), [.failed, .signed, .signed])
         XCTAssertEqual(store.batchItems.map(\.signatureUnconfirmed), [true, false, false])
-        XCTAssertEqual(store.batchFailureCounts.retryable, 0)
-        XCTAssertEqual(store.batchFailureCounts.unconfirmed, 1)
+        XCTAssertEqual(store.batchCounts.retryable, 0)
+        XCTAssertEqual(store.batchCounts.unconfirmed, 1)
         XCTAssertFalse(store.batchItems.contains(where: \.canRetry))
         XCTAssertEqual(store.batchItems.first?.errorMessage, SigningError.signatureOutcomeUnknown.localizedDescription)
         XCTAssertNil(store.batchItems.first?.outputURL)
