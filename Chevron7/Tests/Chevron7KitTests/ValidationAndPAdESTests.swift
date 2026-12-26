@@ -315,16 +315,7 @@ final class ValidationAndPAdESTests: XCTestCase {
                           "signerInfos musí byť SET (0x31), nie SEQUENCE.")
         }
 
-        let xrefStart = try XCTUnwrap(PAdESSigner.indexOf(signed, ascii: "xref\n", from: source.count))
-        let xrefText = String(decoding: signed.subdata(in: xrefStart..<signed.count), as: UTF8.self)
-        let offsetRegex = try NSRegularExpression(pattern: #"(?m)^(\d{10}) 00000 n $"#)
-        let offsetMatches = offsetRegex.matches(in: xrefText, range: NSRange(xrefText.startIndex..., in: xrefText))
-        XCTAssertFalse(offsetMatches.isEmpty)
-        for match in offsetMatches {
-            let offset = Int(xrefText[Range(match.range(at: 1), in: xrefText)!])!
-            let header = String(decoding: signed.subdata(in: offset..<min(offset + 12, signed.count)), as: UTF8.self)
-            XCTAssertTrue(header.contains("0 obj"), "xref offset \(offset) musí ukazovať na objekt, nie na nový riadok: \(header)")
-        }
+        try StampAppearanceTests.checkOffsets(signed)
 
         let png = Self.makeTestPNG(width: 40, height: 20)
         let stamped = try await signer.sign(pdf: source,
@@ -337,6 +328,7 @@ final class ValidationAndPAdESTests: XCTestCase {
                                                                    pageIndex: 0,
                                                                    normalizedRect: NormalizedRect(x: 0.6, y: 0.8, width: 0.3, height: 0.09),
                                                                    imagePNG: png))
+        try StampAppearanceTests.checkOffsets(stamped)
         let stampedText = String(decoding: stamped, as: UTF8.self)
         XCTAssertTrue(stampedText.contains("/Subtype /Image"), "PNG musí byť vložené ako image XObject.")
         XCTAssertTrue(stampedText.contains("/SMask"), "PNG transparentnosť musí ísť cez /SMask.")
@@ -350,14 +342,17 @@ final class ValidationAndPAdESTests: XCTestCase {
                                 y: (1 - norm.y - norm.height) * 842,
                                 width: max(norm.width * 595, 90),
                                 height: max(norm.height * 842, 30))
-        let ink = Self.inkPixels(in: stampPage, pdfRect: widgetRect)
-        XCTAssertGreaterThan(ink, 50, "Widget appearance sa musí vykresliť (ink=\(ink)) — BBox/obsah musia byť validné pre CoreGraphics.")
+        let original = try XCTUnwrap(PDFDocument(data: source))
+        let originalPage = try XCTUnwrap(original.page(at: 0))
+        let baseline = try Self.inkPixels(in: originalPage, pdfRect: widgetRect)
+        let stampedInk = try Self.inkPixels(in: stampPage, pdfRect: widgetRect)
+        XCTAssertGreaterThan(stampedInk - baseline, 50, "The stamp must add visible ink to the original page.")
     }
 
-    static func inkPixels(in page: PDFPage, pdfRect: CGRect) -> Int {
+    static func inkPixels(in page: PDFPage, pdfRect: CGRect) throws -> Int {
         let nsimg = page.thumbnail(of: CGSize(width: 595, height: 842), for: .mediaBox)
         var rect = CGRect(origin: .zero, size: nsimg.size)
-        guard let cg = nsimg.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return 0 }
+        let cg = try XCTUnwrap(nsimg.cgImage(forProposedRect: &rect, context: nil, hints: nil))
         let scale = CGFloat(cg.width) / 595.0
         let rep = NSBitmapImageRep(cgImage: cg)
         var ink = 0

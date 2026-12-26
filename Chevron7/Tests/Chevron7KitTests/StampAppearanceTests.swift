@@ -23,7 +23,7 @@ final class StampAppearanceTests: XCTestCase {
                 pdf: source, certificateDER: certificate, signer: signer,
                 includeTimestamp: false, tsaURL: nil, stamp: stamp)
             XCTAssertTrue(signed.starts(with: source))
-            try checkOffsets(signed)
+            try Self.checkOffsets(signed)
             let revision = signed.dropFirst(source.count)
             XCTAssertEqual(revision.range(of: Data("/Im0 Do".utf8)) != nil, image == graphic)
             let pdf = try XCTUnwrap(PDFDocument(data: signed))
@@ -40,7 +40,7 @@ final class StampAppearanceTests: XCTestCase {
         }
     }
 
-    private func checkOffsets(_ pdf: Data) throws {
+    static func checkOffsets(_ pdf: Data) throws {
         let root = try XCTUnwrap(PDFObjectScanner.rootObjectNumber(in: pdf))
         let lines = String(decoding: pdf[root.xrefOffset...], as: UTF8.self).split(separator: "\n")
         var cursor = 1

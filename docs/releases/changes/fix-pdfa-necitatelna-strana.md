@@ -1,0 +1,1 @@
+- **Ak sa niektorú stranu nepodarí previesť na obrázok, Chevron7 zastaví prevod do PDF/A a uvedie číslo strany.** Nevytvorí neúplný dokument.
