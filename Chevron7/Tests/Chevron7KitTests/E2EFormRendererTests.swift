@@ -157,6 +157,35 @@ final class E2EFormRendererTests: XCTestCase {
             .contains("<ValidityVerificationResult>\(report.base64EncodedString())</ValidityVerificationResult>"))
     }
 
+    func testRecordTextKeepsExactEscapingAndUnicodeBytes() {
+        for value in ["", "Pôvodný dokument", "a\u{301} / á", "Príloha 📝", "O'Neil", "ľ & < > \"",
+                      "a&amp;b", "ž<\u{301}", "≮≯", "riadok\n\tďalší", "a\u{0}b"] {
+            XCTAssertEqual(Array(E2ERecordXML.text(value).utf8), Array(AttestationClauseGenerator.escape(value).utf8))
+        }
+    }
+
+    func testBothRecordsPreserveEachReportAndUseOnlyTheCurrentQualifiedReport() throws {
+        var first = signature("S-1", revision: 150)
+        var second = signature("S-2")
+        first.timestamps[0].id = "T-1"
+        second.timestamps[0].id = "T-2"
+        var data = try model(original([first, second]))
+        data.original.authorizations[0].slimReport = Data([0, 1, 2, 255])
+        data.original.authorizations[1].slimReport = Data([253, 254, 255])
+        data.usedDevice = "Skúška & <tag> \"⛰\""
+        for report in [nil, Data([251, 255]), Data("iný".utf8), nil] as [Data?] {
+            data.qualifiedReport = report
+            let expected = data.original.authorizations.map { data.validityVerificationResult($0) }
+            for form in [OfficialForm.recordE2E_1_0, .recordE2E_1_2] {
+                let output = try E2EDeliveryBuilder().record(data, form: form)
+                let reports = output.recordXML.components(separatedBy: "<ValidityVerificationResult>").dropFirst()
+                    .map { $0.components(separatedBy: "</ValidityVerificationResult>")[0] }
+                XCTAssertEqual(reports, expected)
+                XCTAssertTrue(output.recordXML.contains("Skúška &amp; &lt;tag&gt; &quot;⛰&quot;"))
+            }
+        }
+    }
+
     func testUndeterminedStateAndOtherTypeValidate() throws {
         var undetermined = signature()
         undetermined.indication = "INDETERMINATE"

@@ -217,6 +217,7 @@ public struct ConversionRecordE2E12Renderer: Sendable {
             x += timestampBody(stamp.timestamp, publisherLimit: 255)
             x += "</OriginalDocumentTimestamp>"
         }
+        let recordXML = E2ERecordXML(m)
         let names = Self.authorizationNames(original.authorizations)
         for (index, authorization) in original.authorizations.enumerated() {
             x += "<Authorization>"
@@ -242,7 +243,7 @@ public struct ConversionRecordE2E12Renderer: Sendable {
             }
             // Obligatory for every signature and seal type; `E2EDeliveryBuilder` refuses an empty value.
             x += element("ElectronicSignature", authorization.signatureValue.base64EncodedString())
-            x += element("ValidityVerificationResult", m.validityVerificationResult(authorization))
+            recordXML.appendReport(for: authorization, to: &x)
             x += element("AuthorizationValidationTime", ConversionFormModel.bratislavaDateTime(authorization.validationTime))
             x += "<AuthorizationPerson>"
             x += element("PersonID", String(authorization.personID.prefix(255)))
@@ -350,7 +351,7 @@ public struct ConversionRecordE2E12Renderer: Sendable {
     }
 
     private func element(_ name: String, _ value: String) -> String {
-        "<\(name)>\(AttestationClauseGenerator.escape(value))</\(name)>"
+        "<\(name)>\(E2ERecordXML.text(value))</\(name)>"
     }
 
     /// An unknown item is written with empty code and name, which the schema refuses.
