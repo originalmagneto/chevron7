@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
+import Synchronization
 
 /// Every value the conversion clause and the conversion record carry, derived once from the
 /// ZaKo state so the two documents cannot disagree.
@@ -131,12 +132,17 @@ public struct ConversionFormModel: Sendable, Equatable {
                            legalSubjectURI: ZakoCodelists.legalSubjectURI(ico: d.performingPerson.ico)))
     }
 
-    /// ISO 8601 with the Europe/Bratislava offset of that instant, as both forms require.
-    public static func bratislavaDateTime(_ date: Date) -> String {
+    // ISO8601DateFormatter is mutable. Keep it private and serialize access across renderers.
+    private static let bratislavaFormatter = Mutex<ISO8601DateFormatter>({
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         formatter.timeZone = TimeZone(identifier: "Europe/Bratislava")!
-        return formatter.string(from: date)
+        return formatter
+    }())
+
+    /// ISO 8601 with the Europe/Bratislava offset of that instant, as both forms require.
+    public static func bratislavaDateTime(_ date: Date) -> String {
+        bratislavaFormatter.withLock { $0.string(from: date) }
     }
 
     /// Given and family name without post-nominal suffixes (everything from the first comma on,
