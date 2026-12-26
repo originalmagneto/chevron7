@@ -18,7 +18,7 @@ final class KeychainPriorSignatureTests: XCTestCase {
         let parent = "<< /FT /Sig /Kids [6 0 R 7 0 R] >>"
         let ordinary = "<< /FT /Tx /V \(value) >>"
         XCTAssertEqual(status(form([parent, ordinary, "<< /V \(value) >>"])), .populated)
-        XCTAssertEqual(status(form([parent, ordinary, "<< /FT /Sig >>"])), .clear)
+        XCTAssertEqual(status(form([parent, ordinary, "<< /FT /Sig >>"])), .existingForm)
     }
 
     func testFilledFormGuardDoesNotTreatAnUnsignedFormAsSigned() {
@@ -34,29 +34,40 @@ final class KeychainPriorSignatureTests: XCTestCase {
     func testInheritedFormValuesAndPriorSignatureTakePrecedence() {
         XCTAssertEqual(status(form(["<< /FT /Tx /Kids [6 0 R] >>", "<< /V (Ada) >>"])), .filledForm)
         XCTAssertEqual(status(form(["<< /V (Ada) /Kids [6 0 R] >>", "<< /FT /Tx >>"])), .filledForm)
-        XCTAssertEqual(status(form(["<< /V (Ada) /Kids [6 0 R] >>", "<< /FT /Tx /V () >>"])), .clear)
+        XCTAssertEqual(status(form(["<< /V (Ada) /Kids [6 0 R] >>", "<< /FT /Tx /V () >>"])), .existingForm)
         let fields = ["<< /Kids [6 0 R 7 0 R] >>", "<< /FT /Tx /V (Ada) >>", "<< /FT /Sig /V \(value) >>"]
         XCTAssertEqual(status(form(fields)), .populated)
     }
 
-    func testEmptyFormsAndPageTextRemainEligible() {
+    func testOnlyTheActiveCatalogFormRequiresTheFullEngine() {
+        let plain = form([], content: "BT (/AcroForm /Fields /ByteRange) Tj ET", formEntry: "")
+        XCTAssertEqual(status(plain), .clear)
+        let empty = form([], formEntry: "/AcroForm << /Fields [] >>")
+        XCTAssertEqual(status(empty), .existingForm)
+        XCTAssertEqual(status(empty, format: .attachedASIC), .clear)
+        let indirect = form(["<< /Fields [6 0 R] >>", "<< /FT /Tx /DV (Default) >>"], formEntry: "/AcroForm 5 0 R")
+        XCTAssertEqual(status(indirect), .existingForm)
+        XCTAssertEqual(status(indirect, format: .attachedASIC), .clear)
+    }
+
+    func testBlankFieldsAndDefaultValuesGetTheFormWarning() {
         for field in ["<< /FT /Tx /V () >>", "<< /FT /Tx /V <FEFF> >>", "<< /FT /Tx /DV (Default) >>",
                       "<< /FT /Ch /V [] >>", "<< /FT /Ch /V [() <FEFF>] >>",
                       "<< /FT /Ch /V () >>", "<< /FT /Btn /V /Off >>", "<< /FT /Btn /Ff 65536 >>",
                       "<< /FT /Sig >>", "<< /FT /Sig /V null >>"] {
-            XCTAssertEqual(status(form([field], content: "BT (/ByteRange [0 20 31 90]) Tj ET")), .clear)
+            XCTAssertEqual(status(form([field], content: "BT (/ByteRange [0 20 31 90]) Tj ET")), .existingForm)
         }
-        XCTAssertEqual(status(form(["<< /FT /Tx >>", "<< /FT /Sig /V \(value) >>"])), .clear)
+        XCTAssertEqual(status(form(["<< /FT /Tx >>", "<< /FT /Sig /V \(value) >>"])), .existingForm)
         XCTAssertEqual(status(Data("%PDF /ByteRange".utf8)), .incomplete)
     }
 
-    func testPlaceholdersAndInvalidRangesDoNotQualify() {
+    func testPlaceholdersAndInvalidRangesAreNotClassifiedAsSignatures() {
         for entry in ["/Contents <0102>", "/ByteRange [0 20 31 90] /Contents <>",
                       "/ByteRange [0 20 31 90] /Contents <00000000>",
                       "/ByteRange [0 0 0 0] /Contents <0102>",
                       "/ByteRange [0 20 10 20] /Contents <0102>",
                       "/ByteRange [0 20 31 99999] /Contents <0102>"] {
-            XCTAssertEqual(status(form(["<< /FT /Sig /V << \(entry) >> >>"])), .clear, entry)
+            XCTAssertEqual(status(form(["<< /FT /Sig /V << \(entry) >> >>"])), .existingForm, entry)
         }
     }
 
@@ -85,9 +96,10 @@ final class KeychainPriorSignatureTests: XCTestCase {
             pdfData: pdf, identityID: "synthetic", includeTimestamp: false, tsaURL: nil, outputFormat: format))
     }
 
-    private func form(_ fields: [String], content: String = "") -> Data {
+    private func form(_ fields: [String], content: String = "",
+                      formEntry: String = "/AcroForm << /Fields [5 0 R] >>") -> Data {
         let objects = [
-            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>",
+            "<< /Type /Catalog /Pages 2 0 R \(formEntry) >>",
             "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << >> /Contents 4 0 R >>",
             "<< /Length \(content.utf8.count) >>\nstream\n\(content)\nendstream"
