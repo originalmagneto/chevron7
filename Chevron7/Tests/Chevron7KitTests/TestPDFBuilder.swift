@@ -28,7 +28,8 @@ enum TestPDFBuilder {
             pageDatas.append(pdfData as Data)
         }
 
-        return PDFAConverter.mergePageDatas(pageDatas)
+        guard let pdf = PDFAConverter.mergePageDatas(pageDatas) else { fatalError("Invalid PDF fixture") }
+        return pdf
     }
 
     static func text(_ text: String, at point: CGPoint, size: CGFloat = 14,

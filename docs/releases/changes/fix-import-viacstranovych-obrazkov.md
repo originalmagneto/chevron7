@@ -1,0 +1,1 @@
+- **Pri importe viacstranového obrázka Chevron7 skontroluje, či sa do PDF dostali všetky strany.** Ak sa niektorá nedá načítať alebo pridať, import sa zastaví.
