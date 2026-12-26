@@ -1,0 +1,1 @@
+- **Chevron7 rýchlejšie spracúva správy o priebehu podpisovania.** Pri práci s viacerými dokumentmi strávi menej času spracovaním jednotlivých krokov podpisu.
