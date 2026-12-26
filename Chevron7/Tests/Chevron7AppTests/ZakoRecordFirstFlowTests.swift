@@ -48,6 +48,7 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
         XCTAssertEqual(outputs.count, 1, "outputs: \(outputs)")
         XCTAssertEqual(row.deliveredFileName, outputs.first)
         XCTAssertEqual(row.pdfFileName, "Zmluva o dielo.pdf")
+        XCTAssertFalse(settingsStore.recordFirstPendingStore.hasDelivery(id: row.id))
         let number = try XCTUnwrap(store.attestation.evidenceNumber)
         XCTAssertNil(settingsStore.evidenceNumberPool.reusable(mode: .demo, at: Date(), excluding: []),
                      "the number \(number) is spent")
@@ -149,6 +150,20 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
         let restarted = makeRestartedSettingsStore(from: settingsStore)
         XCTAssertNil(restarted.recordFirstPendingStore.pending(id: store.currentRecordID))
         XCTAssertEqual(restarted.evidenceStore.record(id: store.currentRecordID)?.deliveredFileName, target.lastPathComponent)
+        // The register was committed but the app could not remove either pending file.
+        XCTAssertTrue(restarted.recordFirstPendingStore.hasDelivery(id: store.currentRecordID))
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path)
+        let original = try Data(contentsOf: target)
+        try FileManager.default.removeItem(at: target)
+        let missing = makeRestartedSettingsStore(from: restarted)
+        XCTAssertNotNil(missing.recordFirstPendingStore.pending(id: store.currentRecordID))
+        XCTAssertTrue(missing.recordFirstPendingStore.hasDelivery(id: store.currentRecordID))
+        try original.write(to: target)
+        let secondRestart = makeRestartedSettingsStore(from: restarted)
+        XCTAssertNil(secondRestart.recordFirstPendingStore.pending(id: store.currentRecordID))
+        XCTAssertFalse(secondRestart.recordFirstPendingStore.hasDelivery(id: store.currentRecordID))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(provider.kinds, [.record, .client])
     }
 
     func testFailedDeliveryWriteShowsErrorAndKeepsOutputWithoutOfferingAnotherSignature() async throws {
@@ -176,12 +191,103 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(store.lastError).contains(file))
         XCTAssertEqual(store.submissionStatus, .processed)
         XCTAssertNil(store.recordFirstPending)
-        XCTAssertTrue(settingsStore.recordFirstPendingStore.all.isEmpty)
-        let row = try XCTUnwrap(LocalEvidenceStore(directory: settingsStore.storageRoot).record(id: store.currentRecordID))
+        let id = store.currentRecordID
+        XCTAssertTrue(settingsStore.recordFirstPendingStore.hasDelivery(id: id))
+        XCTAssertNotNil(settingsStore.recordFirstPendingStore.pending(id: id))
+        let row = try XCTUnwrap(LocalEvidenceStore(directory: settingsStore.storageRoot).record(id: id))
         XCTAssertEqual(row.status, .processed)
         XCTAssertNil(row.deliveredFileName)
+
+        // The on-disk state is identical to a crash after the no-replace move, before
+        // committing the register. A different app instance must not need a new signature.
+        let original = try Data(contentsOf: directory.appendingPathComponent(file))
+        let restarted = makeRestartedSettingsStore(from: settingsStore)
+        let session = try reopenDelivery(id: id, settings: restarted, provider: provider)
+        XCTAssertNil(restarted.evidenceStore.record(id: id)?.deliveredFileName, "opening is not confirmation")
+        await session.authorizeAndSign()
+        XCTAssertNil(session.lastError)
+        XCTAssertEqual(session.step, .done)
+        XCTAssertEqual(session.deliveredFile, directory.appendingPathComponent(file))
+        XCTAssertEqual(provider.kinds, [.record, .client])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [file])
+        XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(file)), original)
+        let final = makeRestartedSettingsStore(from: restarted)
+        XCTAssertEqual(final.evidenceStore.record(id: id)?.deliveredFileName, file)
+        XCTAssertNil(final.recordFirstPendingStore.pending(id: id))
+        XCTAssertFalse(final.recordFirstPendingStore.hasDelivery(id: id))
         store.resetSession(keepingProfile: true)
         XCTAssertNil(store.deliveredFile)
+    }
+
+    func testUncertainDeliveryNeverReSignsOrOverwritesAChangedRowOrFile() async throws {
+        try requireXMLLint()
+        for change in ["bytes", "missing", "link", "receipt", "number", "status", "name", "pdf", "time", "fallback", "deleted"] {
+            let settings = makeSettingsStore()
+            let provider = OrderRecordingProvider()
+            settings.useRealSigningProvider(provider)
+            let store = try makeReadyStore(settingsStore: settings)
+            let id = store.currentRecordID
+            let directory = makeTemporaryDirectory("delivery-uncertain")
+            store.outputDirectoryOverride = directory
+            provider.onClientSigning = { self.replaceRegister(in: settings) }
+            await store.authorizeAndSign()
+            let target = try XCTUnwrap(store.deliveredFile)
+            let external = LocalEvidenceStore(directory: settings.storageRoot)
+            var row = try XCTUnwrap(external.record(id: id))
+            XCTAssertNil(row.deliveredFileName)
+            switch change {
+            case "bytes":
+                var bytes = try Data(contentsOf: target)
+                bytes[0] ^= 1
+                try bytes.write(to: target)
+            case "missing":
+                try FileManager.default.removeItem(at: target)
+            case "link":
+                let backup = makeTemporaryDirectory("original-delivery").appendingPathComponent("copy")
+                try FileManager.default.moveItem(at: target, to: backup)
+                try FileManager.default.createSymbolicLink(at: target, withDestinationURL: backup)
+            case "receipt":
+                let receipt = settings.recordFirstPendingStore.directory.appendingPathComponent("\(id.uuidString).delivery")
+                try Data("corrupt".utf8).write(to: receipt)
+            case "deleted":
+                XCTAssertTrue(external.delete(id: id))
+            default:
+                if change == "number" { row.evidenceNumber = "other" }
+                if change == "status" { row.status = .rejected }
+                if change == "name" { row.deliveredFileName = "another.asice" }
+                if change == "pdf" { row.pdfFileName = "another.pdf" }
+                if change == "time" { row.updatedAt.addTimeInterval(30) }
+                if change == "fallback" { row.deliveredToFallbackFolder = true }
+                XCTAssertTrue(external.upsert(row))
+            }
+            let register = settings.storageRoot.appendingPathComponent("Evidence/register.json")
+            let before = try Data(contentsOf: register)
+            let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            let restarted = makeRestartedSettingsStore(from: settings)
+            let watcher = RecordFirstWatcher(settingsStore: restarted, isBusy: { _ in false }, notifier: RecordingNotifier())
+            await watcher.runOnce()
+            let session = try reopenDelivery(id: id, settings: restarted, provider: provider)
+            await session.authorizeAndSign()
+            XCTAssertEqual(session.lastError, ZakoSessionStore.recordFirstDeliveryUncertainMessage, change)
+            XCTAssertEqual(provider.kinds, [.record, .client], change)
+            XCTAssertEqual(try Data(contentsOf: register), before, change)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), files, change)
+            let final = makeRestartedSettingsStore(from: restarted)
+            XCTAssertNotNil(final.recordFirstPendingStore.pending(id: id), change)
+            XCTAssertTrue(final.recordFirstPendingStore.hasDelivery(id: id), change)
+        }
+    }
+
+    private func reopenDelivery(id: UUID, settings: AppSettingsStore,
+                                provider: OrderRecordingProvider) throws -> ZakoSessionStore {
+        settings.useRealSigningProvider(provider)
+        let session = ZakoSessionStore(settingsStore: settings,
+            exampleBank: ExampleBank(directory: makeTemporaryDirectory("delivery-bank")))
+        XCTAssertEqual(session.openPendingConversion(id: id), .opened)
+        session.identities = [SigningIdentityInfo(id: "demo", label: "Test", issuerSummary: "Test",
+                                                  isMandateCertificate: true, isQualified: true)]
+        session.selectedIdentityID = "demo"
+        return session
     }
 
     func testFailedFirstWriteStopsBeforeSecondSignatureOrSubmissionInBothOrders() async throws {
