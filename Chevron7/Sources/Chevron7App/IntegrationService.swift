@@ -339,11 +339,11 @@ final class IntegrationService {
         if outcome.cancelled {
             state = .cancelled
             error = failure("USER_CANCELLED", outcome.signed.isEmpty
-                ? "Signing was cancelled in Chevron7; nothing was signed."
+                ? "Signing was cancelled in Chevron7. No signed output was saved."
                 : "Signing was stopped in Chevron7; only the files listed as signed were written.")
         } else if outcome.signed.isEmpty || outcome.files.contains(where: { $0.state == .failed || $0.state == .notSigned }) {
             state = .failed
-            error = failure("NOT_ALL_SIGNED", "Some files were not signed; Chevron7 showed why.")
+            error = failure("NOT_ALL_SIGNED", "Some files have no signed output. Check each result before retrying.")
         } else {
             state = .completed
             error = nil

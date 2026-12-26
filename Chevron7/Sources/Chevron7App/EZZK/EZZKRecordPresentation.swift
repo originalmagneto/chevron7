@@ -11,8 +11,9 @@ enum EZZKRecordPresentation {
     /// record for processing).
     static let lateWarning =
         "Záznam sa neodoslal v deň pridelenia čísla. EZZK ho môže odmietnuť alebo evidovať ako oneskorený."
+    // The stored row does not distinguish a refused signature from a lost reply.
     static let resignLater =
-        "Záznam podpíšte znova novou konverziou; opakovaný podpis z Registra príde neskôr."
+        "Najprv overte, či bol záznam podpísaný. Ak podpis nevznikol, záznam podpíšte v novej konverzii. Podpis z Registra zatiaľ nie je dostupný."
     static let unknownExplanation =
         "EZZK mohlo záznam dostať, preto sa znova neodošle: najprv overte v EZZK, či ho má. Ak ho nemá, záznam sa odošle znova."
 
@@ -184,7 +185,7 @@ struct ZakoDonePresentation: Equatable {
             title = "EZZK záznam o konverzii odmietlo"
             symbol = "xmark.seal.fill"
         case .recordUnsigned:
-            title = "Dokumenty sú podpísané, záznam o konverzii nie"
+            title = "Dokumenty pre klienta sú podpísané a uložené, záznam sa neodoslal do EZZK"
             symbol = "exclamationmark.triangle.fill"
         case .late:
             title = "Dokumenty sú podpísané, záznam je oneskorený"

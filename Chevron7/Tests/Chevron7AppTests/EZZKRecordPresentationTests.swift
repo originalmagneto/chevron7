@@ -82,6 +82,25 @@ final class EZZKRecordPresentationTests: XCTestCase {
         XCTAssertTrue(accepted.isActionEnabled)
     }
 
+    func testUnsignedRowAsksForVerificationBeforeSigningAgainAfterReload() throws {
+        for error in [SigningError.signatureOutcomeUnknown, .signingFailed("Karta odmietla podpis.")] {
+            var unsigned = row(.recordUnsigned)
+            unsigned.ezzkResultDescription = error.localizedDescription
+            let stored = try JSONEncoder().encode(unsigned)
+            let restored = try JSONDecoder().decode(EvidenceRecord.self, from: stored)
+            let done = presentation(restored)
+            let actions = EvidenceRegisterDetail.actions(for: restored, currentMode: .test)
+            let note = try XCTUnwrap(actions.note)
+            XCTAssertTrue(done.title.contains("neodoslal"), done.title)
+            XCTAssertTrue(done.lines.contains(error.localizedDescription))
+            XCTAssertTrue(done.lines.contains(note))
+            XCTAssertTrue(note.contains("Najprv overte"), note)
+            XCTAssertTrue(note.contains("Ak podpis nevznikol"), note)
+            XCTAssertFalse(actions.canSend)
+            XCTAssertFalse(actions.canVerify)
+        }
+    }
+
     /// The flow's last error describes the row as ZaKo last saw it; once the periodic check
     /// moved the row on, none of it applies.
     func testDoneShowsTheFlowsErrorOnlyWhileItStillDescribesTheRow() {
@@ -306,7 +325,7 @@ final class EZZKRecordPresentationTests: XCTestCase {
         let unsigned = EvidenceRegisterDetail.actions(for: row(.recordUnsigned), currentMode: .test)
         XCTAssertFalse(unsigned.canSend)
         XCTAssertFalse(unsigned.canVerify)
-        XCTAssertEqual(unsigned.note, "Záznam podpíšte znova novou konverziou; opakovaný podpis z Registra príde neskôr.")
+        XCTAssertEqual(unsigned.note, EZZKRecordPresentation.resignLater)
     }
 
     /// Ruling R18: only a record EZZK refused at submission (nothing stored) with its signed

@@ -55,15 +55,18 @@ struct SecureMachineRequest: Sendable {
     let envelope: MachineRequest
     let pin: Secret?
     let timestampAuthentication: TimestampAuthenticationSecret?
+    let canDispatch: @Sendable () -> Bool
 
     init(
         envelope: MachineRequest,
         pin: Secret? = nil,
-        timestampAuthentication: TimestampAuthenticationSecret? = nil
+        timestampAuthentication: TimestampAuthenticationSecret? = nil,
+        canDispatch: @escaping @Sendable () -> Bool = { true }
     ) {
         self.envelope = envelope
         self.pin = pin
         self.timestampAuthentication = timestampAuthentication
+        self.canDispatch = canDispatch
     }
 
     func discardSecrets() {

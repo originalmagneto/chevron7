@@ -177,6 +177,7 @@ final class SigningSessionStore {
             case signing
             case signed
             case failed
+            case unconfirmed
         }
         let id: UUID
         var url: URL
@@ -221,13 +222,17 @@ final class SigningSessionStore {
     struct BatchCounts: Equatable {
         var pending = 0
         var signed = 0
+        // Progress groups confirmed failures and unknown outcomes. The summary,
+        // export and retry action distinguish them.
         var failed = 0
+        var unconfirmed = 0
+        var retryable: Int { failed - unconfirmed }
         var skipped = 0
         var cancelled = 0
     }
 
     /// Take one snapshot for the labels, progress bar and accessibility values.
-    /// Read only the state, without copying documents into filtered arrays.
+    /// Read the state and outcome flag without copying documents into filtered arrays.
     var batchCounts: BatchCounts {
         let items = batchItems
         var counts = BatchCounts()
@@ -236,7 +241,9 @@ final class SigningSessionStore {
             case .pending: counts.pending += 1
             case .signing: break
             case .signed: counts.signed += 1
-            case .failed: counts.failed += 1
+            case .failed:
+                counts.failed += 1
+                if items[index].signatureUnconfirmed { counts.unconfirmed += 1 }
             case .skipped: counts.skipped += 1
             case .cancelled: counts.cancelled += 1
             }
@@ -255,6 +262,9 @@ final class SigningSessionStore {
         let displayName: String
         let url: URL
         var state: BatchItemState
+        /// A failed job may still have reached the card. Only a confirmed failure can be retried in bulk.
+        var signatureUnconfirmed = false
+        var canRetry: Bool { state == .failed && !signatureUnconfirmed }
         var errorMessage: String?
         var outputURL: URL?
         var plannedOutputURL: URL?
@@ -301,6 +311,7 @@ final class SigningSessionStore {
     struct BatchFailureDecisionRequest: Identifiable, Equatable {
         let itemID: UUID
         let displayName: String
+        let title: String
         let errorMessage: String
 
         var id: UUID { itemID }
@@ -790,8 +801,23 @@ final class SigningSessionStore {
 
     var externalSigningIsBusy: @MainActor () -> Bool = { false }
 
+    var unconfirmedDocumentID: UUID? {
+        guard let id = selectedQueueID, queue.first(where: { $0.id == id })?.status == .unconfirmed else { return nil }
+        return id
+    }
+
+    /// Acknowledging a check never submits a request. Signing still takes a separate action.
+    func confirmSignatureReview(for id: UUID) {
+        guard canOpenDocuments, batchItems.isEmpty, id == selectedQueueID,
+              let index = queue.firstIndex(where: { $0.id == id && $0.status == .unconfirmed }) else { return }
+        queue[index].status = .ready
+        queue[index].errorMessage = nil
+        lastError = nil
+    }
+
     private var canSignCurrentDocument: Bool {
         canOpenDocuments && batchItems.isEmpty && document != nil && !externalSigningIsBusy()
+            && unconfirmedDocumentID == nil
     }
 
     var canSign: Bool {
@@ -1303,7 +1329,7 @@ final class SigningSessionStore {
             } else {
                 lastError = detail
                 if let index = queue.firstIndex(where: { $0.id == selectedQueueID }) {
-                    queue[index].status = .failed
+                    queue[index].status = (error as? SigningError) == .signatureOutcomeUnknown ? .unconfirmed : .failed
                     queue[index].errorMessage = detail
                 }
             }
@@ -1349,7 +1375,9 @@ final class SigningSessionStore {
             }
             let item = queue[position]
             guard item.status == .ready || item.status == .failed else {
-                inputErrors.append("Dokument \(item.displayName) nie je pripravený na podpis.")
+                inputErrors.append(item.status == .unconfirmed
+                    ? "Otvorte dokument „\(item.displayName)“ samostatne a najprv overte výsledok podpisu."
+                    : "Dokument \(item.displayName) nie je pripravený na podpis.")
                 continue
             }
             let standardizedURL = item.url.standardizedFileURL
@@ -1729,10 +1757,12 @@ final class SigningSessionStore {
             } catch {
                 guard batchGeneration == generation, batchPhase == .signing else { return }
                 let message = error.localizedDescription
+                let unconfirmed = (error as? SigningError) == .signatureOutcomeUnknown
+                batchItems[index].signatureUnconfirmed = unconfirmed
                 batchItems[index].state = .failed
                 batchItems[index].errorMessage = message
                 if let queueIndex = queue.firstIndex(where: { $0.id == batchItems[index].id }) {
-                    queue[queueIndex].status = .failed
+                    queue[queueIndex].status = unconfirmed ? .unconfirmed : .failed
                     queue[queueIndex].errorMessage = message
                 }
                 batchFailedCount = batchCounts.failed
@@ -1741,6 +1771,7 @@ final class SigningSessionStore {
                 batchErrorDecisionRequest = BatchFailureDecisionRequest(
                     itemID: batchItems[index].id,
                     displayName: batchItems[index].displayName,
+                    title: unconfirmed ? "Výsledok podpisu nie je potvrdený" : "Podpis dokumentu zlyhal",
                     errorMessage: message)
                 let decision = await withCheckedContinuation { continuation in
                     batchDecisionContinuation = continuation
@@ -1812,7 +1843,7 @@ final class SigningSessionStore {
     func retryFailedBatchItems() async {
         guard batchPhase == .completed || batchPhase == .cancelled else { return }
         let previousItems = batchItems
-        let failedIDs = previousItems.filter { $0.state == .failed }.map(\.id)
+        let failedIDs = previousItems.filter(\.canRetry).map(\.id)
         guard !failedIDs.isEmpty else { return }
         await prepareBatch(ids: failedIDs)
         guard batchPhase == .ready else { return }
@@ -1821,7 +1852,7 @@ final class SigningSessionStore {
         updateBatchCounts()
         // Retry only the bytes the user already approved. A replacement needs new consent.
         if previousItems.contains(where: { old in
-            old.state == .failed && preparedByID[old.id]?.reviewedDigest != old.reviewedDigest
+            old.canRetry && preparedByID[old.id]?.reviewedDigest != old.reviewedDigest
         }) {
             lastError = "Obsah dávky sa zmenil. Pred podpisom znova skontrolujte dokumenty."
             return
@@ -1850,7 +1881,7 @@ final class SigningSessionStore {
             var entries: [ASiCEPackager.Entry] = []
             var usedNames = Set<String>()
             for item in selectedItems {
-                try checkBatchGeneration(generation)
+                try checkBatchDispatch(generation)
                 let (original, document) = try Self.reviewedPDF(item)
                 var pdfData = original
                 // A signed PDF goes in untouched: the stamp and PDF/A rewrite would drop its signature.
@@ -1901,7 +1932,8 @@ final class SigningSessionStore {
                 throw SigningError.signingFailed("Dávka neobsahuje žiadne PDF dáta.")
             }
             let signed = try await middlewareInput.during(asksEIDForBOK(snapshot.selectedIdentityID)) {
-                try await signingProvider.sign(SigningRequest(
+                try checkBatchDispatch(generation)
+                return try await signingProvider.sign(SigningRequest(
                     pdfData: firstData,
                     identityID: snapshot.selectedIdentityID,
                     includeTimestamp: snapshot.includeQualifiedTimestamp,
@@ -1938,11 +1970,13 @@ final class SigningSessionStore {
         } catch {
             guard batchGeneration == generation, batchPhase == .signing else { return }
             let message = error.localizedDescription
+            let unconfirmed = (error as? SigningError) == .signatureOutcomeUnknown
             for index in batchItems.indices where batchItems[index].state == .pending {
+                batchItems[index].signatureUnconfirmed = unconfirmed
                 batchItems[index].state = .failed
                 batchItems[index].errorMessage = message
                 if let queueIndex = queue.firstIndex(where: { $0.id == batchItems[index].id }) {
-                    queue[queueIndex].status = .failed
+                    queue[queueIndex].status = unconfirmed ? .unconfirmed : .failed
                     queue[queueIndex].errorMessage = message
                 }
             }
@@ -2148,12 +2182,12 @@ final class SigningSessionStore {
             if handsKeyboardToEID { middlewareInput.begin() }
             defer { if handsKeyboardToEID { middlewareInput.end() } }
             do {
-                try checkBatchGeneration(generation)
+                try checkBatchDispatch(generation)
                 signed = try await signingProvider.sign(request)
                 try checkBatchGeneration(generation)
             } catch {
                 let text = error.localizedDescription
-                if snapshot.convertToPDFA, didPreparePDFA,
+                if !batchStopsAfterCurrent, snapshot.convertToPDFA, didPreparePDFA,
                    text.contains("SIGNING_UNAVAILABLE") || text.contains("SIGNING_FAILED") {
                     didFallbackToOriginal = true
                     var fallbackPDFData = originalPDFData
@@ -2164,7 +2198,7 @@ final class SigningSessionStore {
                             includeTimestamp: snapshot.includeQualifiedTimestamp,
                             stamper: stamper)
                     }
-                    try checkBatchGeneration(generation)
+                    try checkBatchDispatch(generation)
                     signed = try await signingProvider.sign(SigningRequest(
                         pdfData: fallbackPDFData,
                         identityID: snapshot.selectedIdentityID,
@@ -2267,6 +2301,16 @@ final class SigningSessionStore {
             return nil
         }
         return PDFDocument(data: pdfData)
+    }
+
+    /// Before dispatch Stop can still cancel the work. Once sent, keep the generation
+    /// alive until the provider returns so even a lost reply stays out of Sign All.
+    private func checkBatchDispatch(_ generation: UUID) throws {
+        try checkBatchGeneration(generation)
+        if batchStopsAfterCurrent {
+            cancelBatch()
+            throw BatchCancellationError()
+        }
     }
 
     private func checkBatchGeneration(_ generation: UUID) throws {

@@ -341,6 +341,44 @@ final class FileSigningCoordinatorTests: XCTestCase {
         XCTAssertTrue(harness.notifier.posted.isEmpty)
     }
 
+    func testUnconfirmedFinderFileReportsTheWarningAndIsNeverRepeated() async throws {
+        let provider = FakeFileSigningProvider(failing: ["A.pdf"], failure: .signatureOutcomeUnknown)
+        let harness = makeHarness(provider: provider, preferences: .init(format: .pades))
+        harness.presenter.onShow = { coordinator in
+            await coordinator.waitForPhase(.confirming)
+            Task { @MainActor in
+                await coordinator.waitUntil { coordinator.failureDecision != nil }
+                XCTAssertEqual(coordinator.failureDecision?.title, "Výsledok podpisu nie je potvrdený")
+                XCTAssertEqual(coordinator.failureDecision?.errorMessage, SigningError.signatureOutcomeUnknown.localizedDescription)
+                XCTAssertEqual(coordinator.unconfirmedCount, 1)
+                XCTAssertEqual(coordinator.documents.first.map { coordinator.rowState(for: $0) }, .unconfirmed)
+                XCTAssertEqual(FileSigningPanel.stateLabel(.unconfirmed, phase: .finished), "Nepotvrdené")
+                coordinator.decide(.continueBatch)
+                await coordinator.waitForPhase(.finished)
+                coordinator.finish()
+            }
+            await coordinator.confirm()
+        }
+        let service = makeService(harness)
+        let args: [String: JSONValue] = [
+            "files": .array([.string(makePDF("A.pdf").path), .string(makePDF("B.pdf").path)]),
+            "requestKey": .string("finder-unconfirmed")
+        ]
+        let started = try await service.execute(request("files.sign", args))
+        let id = try XCTUnwrap(started["jobId"]?.string)
+        let job = try await terminal(service, id)
+        let again = try await service.execute(request("files.sign", args))
+        XCTAssertEqual(again["jobId"]?.string, id)
+        XCTAssertEqual(job["error"]?["code"]?.string, "NOT_ALL_SIGNED")
+        XCTAssertEqual(job["error"]?["message"]?.string, "Some files have no signed output. Check each result before retrying.")
+        let files = try XCTUnwrap(job["result"]?["files"]?.array)
+        XCTAssertEqual(files.compactMap { $0["state"]?.string }, ["failed", "signed"])
+        XCTAssertEqual(files.first?["message"]?.string, SigningError.signatureOutcomeUnknown.localizedDescription)
+        let requests = await provider.requests()
+        XCTAssertEqual(requests.compactMap(\.filename), ["A.pdf", "B.pdf"])
+        XCTAssertTrue(harness.notifier.posted.isEmpty)
+    }
+
     func testWithoutNotificationsTheResultStaysInThePanel() async throws {
         let harness = makeHarness(preferences: .init(format: .pades))
         harness.notifier.allowed = false
@@ -692,11 +730,13 @@ private actor FakeFileSigningProvider: QualifiedSigningProviding {
     private let available: [SigningIdentityInfo]
     private let resolved: [SigningIdentityInfo]
     private let failing: Set<String>
+    private let failure: SigningError
     private let delay: Duration?
     private var recorded: [SigningRequest] = []
 
     init(available: [SigningIdentityInfo]? = nil, resolved: [SigningIdentityInfo]? = nil, failing: Set<String> = [],
-         delay: Duration? = nil) {
+         failure: SigningError = .signingFailed("Karta odmietla podpis."), delay: Duration? = nil) {
+        self.failure = failure
         self.delay = delay
         let identity = SigningIdentityInfo(id: EngineBridgeSigningProvider.certificateIdentityPrefix + "test",
                                            label: "Mgr. Test Advokát", issuerSummary: "Test")
@@ -714,7 +754,7 @@ private actor FakeFileSigningProvider: QualifiedSigningProviding {
     func sign(_ request: SigningRequest) async throws -> SignedConversionResult {
         recorded.append(request)
         if let delay { try? await Task.sleep(for: delay) }
-        if failing.contains(request.filename ?? "") { throw SigningError.signingFailed("Karta odmietla podpis.") }
+        if failing.contains(request.filename ?? "") { throw failure }
         return SignedConversionResult(pdfData: request.pdfData,
                                       asicData: request.outputFormat == .attachedASIC ? Data([0x50, 0x4B, 0x03, 0x04]) : nil,
                                       signedAt: Date(), signatureLabel: "Mgr. Test Advokát", isLegallyBinding: false)

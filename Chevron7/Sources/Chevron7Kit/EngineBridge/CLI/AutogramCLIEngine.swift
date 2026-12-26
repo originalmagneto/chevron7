@@ -8,6 +8,9 @@ import os
 final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     private let runner: CLIProcessRunner
     private let machineSession: MachineSessionProcess
+    /// PREVIEW can stall halfway through a line. Retiring that pipe must never
+    /// take a pending signature with it. Its helper starts only on the first preview.
+    private let embeddedPreviewSession = MachineSessionProcess()
     /// VALIDATE only. The engine handles a session's requests one after another, so a slow
     /// trusted-list validation on the signing session would hold up a v2 signature.
     private let validationSession: MachineSessionProcess
@@ -22,6 +25,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     private let helperOperationGate = CLIHelperOperationGate()
     private let lock = NSLock()
     private var reservations: [String: OutputReservation] = [:]
+    private var signingGeneration = UUID()
 
     init(
         configuration: ProcessConfiguration = .production,
@@ -158,7 +162,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
             "source": .string(sourceURL.resolvingSymlinksInPath().path),
             "document": .string(named)
         ])
-        let events = try await runV2(SecureMachineV2Request(envelope: request))
+        let events = try await embeddedPreviewSession.send(request, configuration: configuration)
         guard let event = events.last(where: { $0.type == .previewCompleted && $0.requestID == requestID }),
               let name = string(in: event.payload["name"]),
               let mediaType = string(in: event.payload["mediaType"]),
@@ -250,12 +254,22 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     }
 
     func sign(request: EngineSigningRequest) -> AsyncThrowingStream<SigningEvent, Error> {
-        AsyncThrowingStream { continuation in
+        // Capture at submission, before the task can queue behind a different operation.
+        let generation = lock.withLock { signingGeneration }
+        // Preparation can outlive Stop. Recheck on the same actor that launches and writes.
+        let canDispatch: @Sendable () -> Bool = { [self] in lock.withLock { generation == signingGeneration } }
+        // Invalidate preparation first, then the engine queue, before releasing the permit.
+        @Sendable func retireSignatures(after failure: MachineSessionProcessFailure) {
+            if failure == .resultUnknown { request.onUnconfirmedDelivery() }
+            lock.withLock { if generation == signingGeneration { signingGeneration = UUID() } }
+        }
+        return AsyncThrowingStream { continuation in
             let task = Task {
                 let renderedImages = request.files.compactMap(\.visibleAppearance?.renderedPNGURL)
                 defer { discardRenderedImages(renderedImages) }
                 do {
                     try await helperOperationGate.withPermit {
+                        guard canDispatch() else { throw CancellationError() }
                         let usesMachineV2 = request.eform != nil
                             || request.files.contains(where: { $0.visibleAppearance != nil })
                         // Baseline B asks for no signature timestamp, so no TSA needs configuring
@@ -265,8 +279,13 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
                         let timestamp = try resolvedTimestamp(wantsTimestamp: wantsTimestamp,
                             override: request.timestampServersOverride)
                         if usesMachineV2 {
-                            try await signWithMachineV2(request: request, timestamp: timestamp,
-                                continuation: continuation)
+                            do {
+                                try await signWithMachineV2(request: request, timestamp: timestamp,
+                                                            canDispatch: canDispatch, continuation: continuation)
+                            } catch let failure as MachineSessionProcessFailure where failure == .resultUnknown || failure == .notDelivered {
+                                retireSignatures(after: failure)
+                                throw failure
+                            }
                             discardTemporaryOutputs(for: request.files.map(\.id))
                             continuation.finish()
                             return
@@ -300,42 +319,48 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
                         let secureRequest = SecureMachineRequest(
                             envelope: machineRequest,
                             pin: request.pin,
-                            timestampAuthentication: timestamp.authentication
+                            timestampAuthentication: timestamp.authentication,
+                            canDispatch: canDispatch
                         )
                         let stream = await runner.run(request: secureRequest, configuration: configuration)
                         var machineEvents: [MachineEvent] = []
                         var completedFileIDs: [String] = []
                         var qualifications: [String: TimestampQualification] = [:]
                         continuation.yield(.started)
-                        for try await event in stream {
-                            guard event.sessionID == machineRequest.requestID else {
-                                throw SigningFailure.engine("The signing helper returned an invalid session.")
-                            }
-                            machineEvents.append(event)
-                            switch event.type {
-                            case .fileProgress:
-                                guard let phase = string(in: event.payload["phase"]),
-                                      let activity = SigningActivityPhase(machinePhase: phase) else {
-                                    continue
+                        do {
+                            for try await event in stream {
+                                guard event.sessionID == machineRequest.requestID else {
+                                    throw SigningFailure.engine("The signing helper returned an invalid session.")
                                 }
-                                continuation.yield(.activity(activity))
-                            case .fileSigningStarted:
-                                if let fileID = event.fileID { continuation.yield(.fileSigning(fileID)) }
-                            case .fileCompleted:
-                                guard let fileID = event.fileID else { continue }
-                                completedFileIDs.append(fileID)
-                                qualifications[fileID] = Self.timestampQualification(in: event.payload)
-                            case .fileFailed:
-                                Self.logFailureDetails(in: event.payload)
-                                if let fileID = event.fileID {
-                                    let code = string(in: event.payload["code"]) ?? "SIGNING_FAILED"
-                                    let message = Self.fileFailureMessage(
-                                        code: code, country: string(in: event.payload["country"]))
-                                    continuation.yield(.failed(fileID, .engine(message)))
+                                machineEvents.append(event)
+                                switch event.type {
+                                case .fileProgress:
+                                    guard let phase = string(in: event.payload["phase"]),
+                                          let activity = SigningActivityPhase(machinePhase: phase) else {
+                                        continue
+                                    }
+                                    continuation.yield(.activity(activity))
+                                case .fileSigningStarted:
+                                    if let fileID = event.fileID { continuation.yield(.fileSigning(fileID)) }
+                                case .fileCompleted:
+                                    guard let fileID = event.fileID else { continue }
+                                    completedFileIDs.append(fileID)
+                                    qualifications[fileID] = Self.timestampQualification(in: event.payload)
+                                case .fileFailed:
+                                    Self.logFailureDetails(in: event.payload)
+                                    if let fileID = event.fileID {
+                                        let code = string(in: event.payload["code"]) ?? "SIGNING_FAILED"
+                                        let message = Self.fileFailureMessage(
+                                            code: code, country: string(in: event.payload["country"]))
+                                        continuation.yield(.failed(fileID, .engine(message)))
+                                    }
+                                default:
+                                    break
                                 }
-                            default:
-                                break
                             }
+                        } catch MachineSessionProcessFailure.resultUnknown {
+                            retireSignatures(after: .resultUnknown)
+                            throw MachineSessionProcessFailure.resultUnknown
                         }
                         try validateTerminalEvent(in: machineEvents)
                         for fileID in completedFileIDs {
@@ -382,6 +407,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     /// window waited minutes), so giving up on it ends that helper; the next request starts
     /// a fresh one. Validations keep their own session.
     func stopSigning() async {
+        lock.withLock { signingGeneration = UUID() }
         await runner.cancel()
         await machineSession.stop()
     }
@@ -391,8 +417,8 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     }
 
     func cancel() async {
-        await runner.cancel()
-        await machineSession.stop()
+        await stopSigning()
+        await embeddedPreviewSession.stop()
         await validationSession.stop()
         await previewSession.stop()
     }
@@ -412,6 +438,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     private func signWithMachineV2(
         request: EngineSigningRequest,
         timestamp: (endpoints: [String], authentication: TimestampAuthenticationSecret?),
+        canDispatch: @escaping @Sendable () -> Bool,
         continuation: AsyncThrowingStream<SigningEvent, Error>.Continuation
     ) async throws {
         let hasAppearance = request.files.contains { $0.visibleAppearance != nil }
@@ -443,7 +470,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
         let events: [MachineV2Event]
         do {
             events = try await runV2(SecureMachineV2Request(envelope: machineRequest, pin: request.pin,
-                timestampAuthentication: timestamp.authentication))
+                timestampAuthentication: timestamp.authentication, canDispatch: canDispatch))
             if Self.retiresHelperAfterSigning(driverID: request.driverID) {
                 await machineSession.stop()
             }
