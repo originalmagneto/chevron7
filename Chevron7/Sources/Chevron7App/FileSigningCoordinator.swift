@@ -186,6 +186,7 @@ final class FileSigningCoordinator {
         case signing
         case signed
         case failed
+        case unconfirmed
         case notSigned
     }
 
@@ -195,7 +196,7 @@ final class FileSigningCoordinator {
         case .pending: return .waiting
         case .signing: return .signing
         case .signed: return .signed
-        case .failed: return .failed
+        case .failed: return item.signatureUnconfirmed ? .unconfirmed : .failed
         case .skipped, .cancelled: return .notSigned
         }
     }
@@ -210,7 +211,9 @@ final class FileSigningCoordinator {
         return item?.outputURL?.lastPathComponent ?? item?.plannedOutputLabel ?? previewOutputNames[document.id]
     }
 
-    /// Documents done (signed or failed) out of all PDFs, for the progress bar.
+    var unconfirmedCount: Int { batchItems.filter(\.signatureUnconfirmed).count }
+
+    /// Documents done out of all PDFs, for the progress bar.
     var progress: (done: Int, total: Int) {
         let items = batchItems
         let done = items.filter { $0.state == .signed || $0.state == .failed }.count
@@ -472,6 +475,7 @@ final class FileSigningCoordinator {
             case .signed:
                 files.append(.init(source: item.url, state: .signed, output: item.outputURL))
             case .failed:
+                // The Finder job keeps its existing failure state and reports the precise reason.
                 files.append(.init(source: item.url, state: phase == .signing || phase == .finished ? .failed : .notSigned,
                                    message: item.errorMessage))
             case .pending, .signing, .skipped, .cancelled:

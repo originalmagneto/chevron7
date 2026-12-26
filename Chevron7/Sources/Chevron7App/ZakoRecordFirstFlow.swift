@@ -66,16 +66,20 @@ enum PendingOpenResult: Equatable {
     case missing
 }
 
-/// The client signature of a record-first conversion failed after EZZK processed the record:
-/// the record stays there and the conversion is finished with "Dokončiť konverziu".
+/// EZZK has already processed the record, even if the client signature is unconfirmed.
 struct RecordFirstClientSignatureError: LocalizedError, Equatable {
-    let detail: String
+    let errorDescription: String?
 
-    var errorDescription: String? {
-        let detail = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+    init(_ error: Error) {
+        let context = "Záznam o konverzii zostáva v EZZK."
+        if (error as? SigningError) == .signatureOutcomeUnknown {
+            errorDescription = context + " Podpis dokumentu pre klienta sa nepodarilo potvrdiť. Podpis neopakujte, kým neoveríte výsledok."
+            return
+        }
+        let detail = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         let sentence = detail.isEmpty || detail.hasSuffix(".") ? detail : detail + "."
-        return (sentence.isEmpty ? "" : sentence + " ")
-            + "Záznam o konverzii zostáva v EZZK. Kliknite znova na Dokončiť konverziu, alebo začnite novú konverziu."
+        errorDescription = (sentence.isEmpty ? "" : sentence + " ") + context
+            + " Kliknite znova na Dokončiť konverziu, alebo začnite novú konverziu."
     }
 }
 
@@ -285,8 +289,7 @@ extension ZakoSessionStore {
         } catch let error as SigningError where Self.recordFirstClientMessagesSayHowToGoOn.contains(error) {
             throw error
         } catch {
-            // EZZK holds the processed record: the message says so and how to finish.
-            throw RecordFirstClientSignatureError(detail: error.localizedDescription)
+            throw RecordFirstClientSignatureError(error)
         }
     }
 

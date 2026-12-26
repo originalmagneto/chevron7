@@ -284,8 +284,14 @@ struct SigningPrepareView: View {
 
                 Spacer()
 
-                mobileSignButton
-                signButton
+                if let id = store.unconfirmedDocumentID {
+                    Button("Výsledok podpisu som overil") { store.confirmSignatureReview(for: id) }
+                        .controlSize(.large)
+                        .help("Sprístupní nový podpis. Dokument sa tým nepodpíše.")
+                } else {
+                    mobileSignButton
+                    signButton
+                }
             }
         }
         .inspector(isPresented: $isInspectorPresented) {
@@ -1391,7 +1397,7 @@ struct SigningBatchView: View {
         }
         .alert(item: $store.batchErrorDecisionRequest) { request in
             Alert(
-                title: Text("Podpis dokumentu zlyhal"),
+                title: Text(request.title),
                 message: Text("\(request.displayName)\n\(request.errorMessage)"),
                 primaryButton: .default(Text("Pokračovať na ďalšie")) {
                     store.decideBatchFailure(.continueBatch)
@@ -1723,7 +1729,7 @@ struct SigningBatchView: View {
                         .lineLimit(2)
                         .truncationMode(.middle)
                     HStack(spacing: 6) {
-                        Text(itemStateLabel(item.state))
+                        Text(itemStateLabel(item))
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(itemTint(item.state))
                         Text(inputAvailability(item.url))
@@ -1823,14 +1829,14 @@ struct SigningBatchView: View {
 
             HStack(spacing: 12) {
                 progressMetric("Hotové", count: completedCount, tint: .green, symbol: "checkmark.circle.fill")
-                progressMetric("Zlyhania", count: failedCount, tint: .red, symbol: "xmark.circle.fill")
+                progressMetric("Bez výstupu", count: failedCount, tint: .red, symbol: "xmark.circle.fill")
             }
         }
         .glassCard(padding: 14)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Priebeh podpisovania")
         .accessibilityValue(
-            "\(completedCount) z \(store.batchItems.count) hotových, \(failedCount) zlyhaní"
+            "\(completedCount) z \(store.batchItems.count) hotových, \(failedCount) bez výstupu"
             + (currentName.map { ", podpisuje sa \($0)" } ?? "")
         )
     }
@@ -1842,7 +1848,9 @@ struct SigningBatchView: View {
     }
 
     private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let failures = store.batchFailureCounts
+        let warning = "Pred novým podpisom overte nepotvrdené výsledky. Opakovanie dávky tieto dokumenty vynechá."
+        return VStack(alignment: .leading, spacing: 12) {
             Label(
                 store.batchPhase == .completed ? "Dávka dokončená" : "Dávka zrušená",
                 systemImage: store.batchPhase == .completed
@@ -1860,17 +1868,26 @@ struct SigningBatchView: View {
                 spacing: 8
             ) {
                 summaryMetric("Úspešné", count: completedCount, tint: .green)
-                summaryMetric("Neúspešné", count: failedCount, tint: .red)
+                summaryMetric("Neúspešné", count: failures.retryable, tint: .red)
+                if failures.unconfirmed > 0 {
+                    summaryMetric("Nepotvrdené", count: failures.unconfirmed, tint: .orange)
+                }
                 summaryMetric("Preskočené", count: skippedCount, tint: .orange)
                 summaryMetric("Zrušené", count: cancelledCount, tint: .secondary)
+            }
+            if failures.unconfirmed > 0 {
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
             }
         }
         .glassCard(padding: 14)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Záverečné zhrnutie dávky")
         .accessibilityValue(
-            "\(completedCount) úspešných, \(failedCount) neúspešných, "
+            "\(completedCount) úspešných, \(failures.retryable) neúspešných, "
             + "\(skippedCount) preskočených, \(cancelledCount) zrušených"
+            + (failures.unconfirmed > 0 ? ", \(failures.unconfirmed) nepotvrdených. \(warning)" : "")
         )
     }
 
@@ -1951,15 +1968,15 @@ struct SigningBatchView: View {
                     )
             }
         case .signing:
-            Text("Podpisujem dokumenty…")
+            Text(store.batchStopsAfterCurrent ? "Čakám na výsledok podpisu…" : "Podpisujem dokumenty…")
                 .font(.callout)
             Spacer()
-            Button("Zrušiť dávku") {
-                store.cancelBatch()
+            Button(store.batchStopsAfterCurrent ? "Zastavujem…" : "Zastaviť dávku") {
+                store.stopBatchAfterCurrent()
             }
             .buttonStyle(.bordered)
-            .accessibilityLabel("Zrušiť podpisovanie dávky")
-            .accessibilityValue("Dávka je v priebehu")
+            .disabled(store.batchStopsAfterCurrent)
+            .help("Chevron7 počká na výsledok už odoslaného podpisu. Ďalší sa nespustí.")
         case .completed, .cancelled:
             Button {
                 beginNewBatch()
@@ -1971,15 +1988,17 @@ struct SigningBatchView: View {
 
             Spacer()
 
-            if failedCount > 0 {
+            let retryCount = store.batchFailureCounts.retryable
+            if retryCount > 0 {
                 Button {
                     Task { await store.retryFailedBatchItems() }
                 } label: {
                     Label("Opakovať neúspešné", systemImage: "arrow.clockwise")
                 }
+                .accessibilityHint("Nepotvrdené podpisy sa neopakujú.")
                 .controlSize(.large)
                 .accessibilityLabel("Opakovať neúspešné dokumenty")
-                .accessibilityValue("\(failedCount) dokumentov")
+                .accessibilityValue("\(retryCount) dokumentov")
             }
 
             if store.batchItems.contains(where: { $0.outputURL != nil }) {
@@ -2026,7 +2045,7 @@ struct SigningBatchView: View {
         case .signing:
             "Dokumenty sa podpisujú postupne. Výstupy sa ukladajú bezpečne."
         case .completed:
-            "Skontrolujte výsledky a prípadne zopakujte neúspešné dokumenty."
+            "Skontrolujte výsledok pri každom dokumente."
         case .cancelled:
             "Podpisovanie sa zastavilo. Hotové výstupy zostali zachované."
         case .idle:
@@ -2056,7 +2075,7 @@ struct SigningBatchView: View {
     }
 
     private func itemAccessibilityValue(_ item: SigningSessionStore.BatchItem) -> String {
-        var value = "\(itemStateLabel(item.state)); \(inputAvailability(item.url))"
+        var value = "\(itemStateLabel(item)); \(inputAvailability(item.url))"
         if let inspectionState = item.inputSignatureState {
             value += "; vstupné podpisy \(inputSignatureStateLabel(inspectionState))"
         }
@@ -2112,8 +2131,9 @@ struct SigningBatchView: View {
         }
     }
 
-    private func itemStateLabel(_ state: SigningSessionStore.BatchItemState) -> String {
-        switch state {
+    private func itemStateLabel(_ item: SigningSessionStore.BatchItem) -> String {
+        if item.signatureUnconfirmed { return "Nepotvrdené" }
+        return switch item.state {
         case .pending: "Čaká"
         case .signing: "Podpisuje sa"
         case .signed: "Podpísané"
@@ -2169,11 +2189,13 @@ struct SigningBatchView: View {
     }
 
     private func batchLog() -> String {
+        let failures = store.batchFailureCounts
         var lines = [
             "Chevron7: protokol podpisovania dávky",
             "Stav: \(headerTitle)",
             "Úspešné: \(completedCount)",
-            "Neúspešné: \(failedCount)",
+            "Neúspešné: \(failures.retryable)",
+            "Nepotvrdené: \(failures.unconfirmed)",
             "Preskočené: \(skippedCount)",
             "Zrušené: \(cancelledCount)",
         ]
@@ -2192,7 +2214,7 @@ struct SigningBatchView: View {
         lines += ["", "Dokumenty:"]
 
         for item in store.batchItems {
-            lines.append("- \(item.displayName): \(itemStateLabel(item.state))")
+            lines.append("- \(item.displayName): \(itemStateLabel(item))")
             lines.append("  Vstup: \(item.url.path)")
             if let outputURL = item.outputURL {
                 lines.append("  Výstup: \(outputURL.path)")

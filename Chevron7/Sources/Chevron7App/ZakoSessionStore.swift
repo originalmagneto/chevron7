@@ -228,7 +228,10 @@ final class ZakoSessionStore {
     /// Signing the record, checking its container or storing it in the register failed:
     /// the client outputs exist, nothing was sent.
     static func recordUnsignedMessage(_ error: Error) -> String {
-        "Dokumenty pre klienta sú podpísané a uložené, ale záznam o konverzii sa nepodarilo podpísať alebo uložiť: \(error.localizedDescription) Do EZZK sa nič neodoslalo. Záznam podpíšte znova novou konverziou; opakovaný podpis z Registra príde neskôr."
+        if (error as? SigningError) == .signatureOutcomeUnknown {
+            return "Dokumenty pre klienta sú podpísané a uložené. Podpis záznamu o konverzii sa nepodarilo potvrdiť. Do EZZK sa nič neodoslalo. Podpis neopakujte, kým neoveríte výsledok."
+        }
+        return "Dokumenty pre klienta sú podpísané a uložené, ale záznam o konverzii sa nepodarilo podpísať alebo uložiť: \(error.localizedDescription) Do EZZK sa nič neodoslalo. Záznam podpíšte znova novou konverziou; opakovaný podpis z Registra príde neskôr."
     }
 
     static let recordFromOtherModeMessage = EZZKStatusChecker.recordFromOtherModeMessage

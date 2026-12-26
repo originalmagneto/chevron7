@@ -139,6 +139,40 @@ final class DriverProbeReuseTests: XCTestCase {
         XCTAssertEqual(engine.driverProbes, 3)
     }
 
+    func testStopDuringReaderDiscoveryAllowsOnlyFreshSignatures() async throws {
+        for eform in [nil, EFormSigningAttributes()] {
+            let engine = CountingDriversEngine(drivers: [eid])
+            let entered = expectation(description: "Waiting for a reader snapshot")
+            let readers = Readers(eidCard)
+            let (release, resume) = AsyncStream<Void>.makeStream()
+            defer { resume.finish() }
+            let provider = EngineBridgeSigningProvider(engine: engine, readerSnapshot: {
+                if readers.value != nil {
+                    entered.fulfill()
+                    for await _ in release { break }
+                }
+                return nil
+            })
+            let request = SigningRequest(pdfData: Data("<form/>".utf8), identityID: "engine:eid",
+                                         includeTimestamp: false, eform: eform, filename: "form.xml")
+            let stale = Task { try await provider.sign(request) }
+            await fulfillment(of: [entered], timeout: 3)
+            // The caller can stop the provider without cancelling the original task.
+            await provider.cancelSigning()
+            readers.value = nil
+            _ = try await provider.sign(request)
+            resume.finish()
+            do {
+                _ = try await stale.value
+                XCTFail("The stopped request reached the signing engine")
+            } catch let error as SigningError {
+                XCTAssertEqual(error, .signingFailed("Podpisovanie bolo zrušené."))
+            }
+            XCTAssertEqual(engine.driverProbes, 1)
+            XCTAssertEqual(engine.signatureCount, 1)
+        }
+    }
+
     func testSigningReusesThePollsProbe() async throws {
         let engine = CountingDriversEngine(drivers: [eid])
         let clock = TestClock()
@@ -255,11 +289,13 @@ private final class CountingDriversEngine: SigningEngine, @unchecked Sendable {
     private var currentDrivers: [SigningDriver]
     private var probeCount = 0
     private var signedDriver: String?
+    private var signatures = 0
     var duringProbe: (() -> Void)?
 
     init(drivers: [SigningDriver]) { currentDrivers = drivers }
 
     var driverProbes: Int { lock.withLock { probeCount } }
+    var signatureCount: Int { lock.withLock { signatures } }
     var signedDriverID: String? { lock.withLock { signedDriver } }
     func setDrivers(_ drivers: [SigningDriver]) { lock.withLock { currentDrivers = drivers } }
 
@@ -284,9 +320,12 @@ private final class CountingDriversEngine: SigningEngine, @unchecked Sendable {
     func inspect(files: [PDFItemDescriptor]) async throws -> [PDFInspection] { [] }
 
     func sign(request: EngineSigningRequest) -> AsyncThrowingStream<SigningEvent, Error> {
-        lock.withLock { signedDriver = request.driverID }
+        lock.withLock {
+            signatures += 1
+            signedDriver = request.driverID
+        }
         return AsyncThrowingStream { continuation in
-            let outputURL = FileManager.default.temporaryDirectory
+            let outputURL = (request.files.first?.sourceURL.deletingLastPathComponent() ?? FileManager.default.temporaryDirectory)
                 .appendingPathComponent("counting-engine-\(UUID().uuidString).asice")
             try? Data("signed".utf8).write(to: outputURL)
             continuation.yield(.completed(request.files.first?.id ?? "document", outputURL: outputURL))

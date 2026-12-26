@@ -419,6 +419,16 @@ final class EngineBridgeSelectionTests: XCTestCase {
         XCTAssertEqual(EngineBridgeSigningProvider.enginePIN(entered: "1234", driverID: "secure_store"), "1234")
     }
 
+    func testLostSigningReplyDoesNotClaimFailureOrPointToADiscardedOutput() {
+        let error = EngineBridgeSigningProvider.mapAny(MachineSessionProcessFailure.resultUnknown)
+        XCTAssertEqual(error, .signatureOutcomeUnknown)
+        let message = error.localizedDescription
+        XCTAssertFalse(message.contains("Podpisovanie zlyhalo"))
+        XCTAssertFalse(message.contains("skontrolujte výstupný súbor"))
+        XCTAssertTrue(message.contains("Podpis neopakujte"))
+        XCTAssertNotEqual(error, EngineBridgeSigningProvider.mapAny(MachineSessionProcessFailure.notDelivered))
+    }
+
     func testTrustedListFailureIsSlovak() {
         let mapped = EngineBridgeSigningProvider.localizedEngineMessage(
             "The machine request could not be completed. [TRUSTED_LIST_UNAVAILABLE]")
