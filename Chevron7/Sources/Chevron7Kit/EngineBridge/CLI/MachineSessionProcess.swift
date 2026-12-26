@@ -11,6 +11,8 @@ enum MachineSessionProcessFailure: Error, Sendable, Equatable {
     case malformedOutput
     case helperExited(status: Int32)
     case requestFailed(code: String)
+    case resultUnknown
+    case notDelivered
     case cancelled
 }
 
@@ -36,6 +38,7 @@ actor MachineSessionProcess {
     /// dropped until the request's terminal event, instead of failing the whole session.
     private var cancelledRequestIDs: Set<String> = []
     private var tokenOperationHeld = false
+    private var tokenGeneration = UUID()
     private var tokenOperationWaiters: [CheckedContinuation<Void, Error>] = []
 
     var pendingRequestCount: Int { pendingRequests.count + tokenOperationWaiters.count }
@@ -54,16 +57,18 @@ actor MachineSessionProcess {
         defer { request.discardSecrets() }
         guard !Task.isCancelled else { throw MachineSessionProcessFailure.cancelled }
         if request.envelope.operation.requiresToken {
+            let generation = tokenGeneration
             try await acquireTokenOperationPermit()
-            do {
-                defer { releaseTokenOperationPermit() }
-                return try await sendNow(request, configuration: configuration)
-            }
+            defer { releaseTokenOperationPermit() }
+            // Stop can run after a waiter was resumed but before it regains the actor.
+            guard generation == tokenGeneration else { throw MachineSessionProcessFailure.cancelled }
+            return try await sendNow(request, configuration: configuration)
         }
         return try await sendNow(request, configuration: configuration)
     }
 
     func stop() {
+        retireTokenWaiters(with: .cancelled)
         guard let activeProcess else { return }
         self.activeProcess = nil
         activeProcess.input.close()
@@ -284,7 +289,9 @@ actor MachineSessionProcess {
         switch activeProcess.input.withdraw(id) {
         case .sent: return // The last write won the race with its deadline.
         case .unsent: pendingRequests.removeValue(forKey: id)?.continuation.resume(throwing: failure)
-        case .partial: failProcess(processID: activeProcess.id, failure: failure)
+        case .partial:
+            pendingRequests.removeValue(forKey: id)?.continuation.resume(throwing: failure)
+            retireAfterPartialWrite()
         }
     }
 
@@ -294,9 +301,27 @@ actor MachineSessionProcess {
         switch activeProcess.input.withdraw(id) {
         case .sent: cancelledRequestIDs.insert(id)
         case .unsent: break
-        case .partial: failProcess(processID: activeProcess.id, failure: .cancelled)
+        case .partial: retireAfterPartialWrite()
         }
         pending.continuation.resume(throwing: MachineSessionProcessFailure.cancelled)
+    }
+
+    /// Only the withdrawn line was cancelled or timed out. A queued line never reached
+    /// the helper, but an earlier line may have run even if its reply was lost.
+    private func retireAfterPartialWrite() {
+        guard let activeProcess else { return }
+        retireTokenWaiters(with: .notDelivered)
+        for id in activeProcess.input.queuedIDs {
+            pendingRequests.removeValue(forKey: id)?.continuation.resume(throwing: MachineSessionProcessFailure.notDelivered)
+        }
+        failProcess(processID: activeProcess.id, failure: .resultUnknown)
+    }
+
+    private func retireTokenWaiters(with failure: MachineSessionProcessFailure) {
+        tokenGeneration = UUID()
+        let waiters = tokenOperationWaiters
+        tokenOperationWaiters.removeAll()
+        for waiter in waiters { waiter.resume(throwing: failure) }
     }
 
     /// Ends every request of the current helper process; a new process never emits events

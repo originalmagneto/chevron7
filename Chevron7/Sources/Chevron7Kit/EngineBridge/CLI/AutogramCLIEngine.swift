@@ -22,6 +22,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     private let helperOperationGate = CLIHelperOperationGate()
     private let lock = NSLock()
     private var reservations: [String: OutputReservation] = [:]
+    private var signingGeneration = UUID()
 
     init(
         configuration: ProcessConfiguration = .production,
@@ -250,12 +251,15 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     }
 
     func sign(request: EngineSigningRequest) -> AsyncThrowingStream<SigningEvent, Error> {
-        AsyncThrowingStream { continuation in
+        // Capture at submission, before the task can queue behind a different operation.
+        let generation = lock.withLock { signingGeneration }
+        return AsyncThrowingStream { continuation in
             let task = Task {
                 let renderedImages = request.files.compactMap(\.visibleAppearance?.renderedPNGURL)
                 defer { discardRenderedImages(renderedImages) }
                 do {
                     try await helperOperationGate.withPermit {
+                        guard lock.withLock({ generation == signingGeneration }) else { throw CancellationError() }
                         let usesMachineV2 = request.eform != nil
                             || request.files.contains(where: { $0.visibleAppearance != nil })
                         // Baseline B asks for no signature timestamp, so no TSA needs configuring
@@ -265,8 +269,12 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
                         let timestamp = try resolvedTimestamp(wantsTimestamp: wantsTimestamp,
                             override: request.timestampServersOverride)
                         if usesMachineV2 {
-                            try await signWithMachineV2(request: request, timestamp: timestamp,
-                                continuation: continuation)
+                            do {
+                                try await signWithMachineV2(request: request, timestamp: timestamp, continuation: continuation)
+                            } catch let failure as MachineSessionProcessFailure where failure == .resultUnknown || failure == .notDelivered {
+                                lock.withLock { if generation == signingGeneration { signingGeneration = UUID() } }
+                                throw failure
+                            }
                             discardTemporaryOutputs(for: request.files.map(\.id))
                             continuation.finish()
                             return
@@ -382,6 +390,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     /// window waited minutes), so giving up on it ends that helper; the next request starts
     /// a fresh one. Validations keep their own session.
     func stopSigning() async {
+        lock.withLock { signingGeneration = UUID() }
         await runner.cancel()
         await machineSession.stop()
     }
@@ -391,8 +400,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
     }
 
     func cancel() async {
-        await runner.cancel()
-        await machineSession.stop()
+        await stopSigning()
         await validationSession.stop()
         await previewSession.stop()
     }

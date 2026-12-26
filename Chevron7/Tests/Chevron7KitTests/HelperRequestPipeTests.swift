@@ -93,6 +93,111 @@ final class HelperRequestPipeTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "launched\nfirst\nnext\n")
     }
 
+    func testStopSigningDoesNotStartAnAlreadyQueuedSignature() async throws {
+        let log = directory.appending(path: "attempts")
+        let config = try helper("""
+            IFS= read -r line
+            id=$(printf '%s' "$line" | /usr/bin/sed -E 's/.*"requestId":"([^"]+)".*/\\1/')
+            echo "$id" >> '\(log.path)'
+            if [ "$(wc -l < '\(log.path)')" -eq 1 ]; then exec /bin/sleep 4; fi
+            printf '{"protocolVersion":2,"type":"request.completed","requestId":"%s","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n' "$id"
+            """)
+        let engine = AutogramCLIEngine(configuration: config)
+        let file = directory.appending(path: "form.xml")
+        try Data("<form/>".utf8).write(to: file)
+        func sign(_ id: UUID) -> AsyncThrowingStream<SigningEvent, Error> {
+            engine.sign(request: EngineSigningRequest(
+                sessionID: id, driverID: "test", certificateSerial: "*", pin: Secret(""),
+                files: [SigningFile(id: id.uuidString, sourceURL: file)], outputFormat: .asiceXAdES,
+                eform: EFormSigningAttributes(), signatureLevelOverride: "XAdES_BASELINE_B"))
+        }
+        let first = UUID(), queued = UUID(), fresh = UUID()
+        let active = sign(first)
+        try await waitForMarker()
+        let pending = sign(queued)
+        await engine.stopSigning()
+        for stream in [active, pending] {
+            do {
+                for try await _ in stream {}
+                XCTFail("Stopping must end both requests")
+            } catch is CancellationError {
+            } catch let failure as MachineSessionProcessFailure {
+                XCTAssertEqual(failure, .cancelled)
+            }
+        }
+        for try await _ in sign(fresh) {}
+        await engine.cancel()
+        let sent = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
+        XCTAssertEqual(sent, [first.uuidString, fresh.uuidString])
+    }
+
+    func testStopWithdrawsTokenWaiters() async throws {
+        try await checkInterruptedSession(.stop)
+    }
+
+    func testPartialCancellationPreservesOtherDeliveryStates() async throws {
+        try await checkInterruptedSession(.cancel)
+    }
+
+    func testPartialTimeoutPreservesOtherDeliveryStates() async throws {
+        try await checkInterruptedSession(.timeout)
+    }
+
+    private enum Interruption { case stop, cancel, timeout }
+
+    private func checkInterruptedSession(_ interruption: Interruption) async throws {
+        let log = directory.appending(path: "attempts")
+        let config = try helper("""
+            IFS= read -r line
+            case "$line" in
+                *'"requestId":"first"'*) echo first >> '\(log.path)'; exec /bin/sleep 4 ;;
+                *'"requestId":"fresh"'*) echo fresh >> '\(log.path)' ;;
+                *) echo unexpected >> '\(log.path)'; exit 7 ;;
+            esac
+            printf '{"protocolVersion":2,"type":"request.completed","requestId":"fresh","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n'
+            """)
+        let session = MachineSessionProcess()
+        @Sendable func send(_ id: String, _ operation: MachineV2Operation,
+                            payload: [String: JSONValue] = [:], timeout: Duration = .seconds(8)) async throws -> [MachineV2Event] {
+            let request = MachineV2Request(protocolVersion: 2, requestID: id, operation: operation, payload: payload)
+            let settings = ProcessConfiguration(executableURL: config.executableURL, timeout: timeout)
+            return try await session.send(request, configuration: settings)
+        }
+        func expect(_ task: Task<[MachineV2Event], Error>, _ expected: MachineSessionProcessFailure) async throws {
+            do {
+                _ = try await task.value
+                XCTFail("An interrupted request cannot report success")
+            } catch let failure as MachineSessionProcessFailure {
+                XCTAssertEqual(failure, expected)
+            }
+        }
+
+        let first = Task { try await send("first", .sign) }
+        try await waitForMarker()
+        let waiting = Task { try await send("waiting", .sign) }
+        try await session.waitForPendingRequests(2)
+        if interruption == .stop {
+            await session.stop()
+            try await expect(first, .cancelled)
+            try await expect(waiting, .cancelled)
+        } else {
+            let budget: Duration = interruption == .timeout ? .milliseconds(500) : .seconds(8)
+            let partial = Task { [payload] in try await send("large", .preview, payload: payload, timeout: budget) }
+            try await session.waitForPendingRequests(3)
+            let queued = Task { try await send("queued", .preview) }
+            try await session.waitForPendingRequests(4)
+            if interruption == .cancel { partial.cancel() }
+            try await expect(partial, interruption == .cancel ? .cancelled : .requestFailed(code: "HELPER_INPUT_TIMEOUT"))
+            try await expect(first, .resultUnknown)
+            try await expect(queued, .notDelivered)
+            try await expect(waiting, .notDelivered)
+        }
+        let fresh = try await send("fresh", .sign)
+        await session.stop()
+        XCTAssertEqual(fresh.map(\.requestID), ["fresh"])
+        XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "first\nfresh\n")
+    }
+
     func testOneShotTimeoutDuringWriteDoesNotReplay() async throws {
         try await checkOneShot(cancel: false)
     }

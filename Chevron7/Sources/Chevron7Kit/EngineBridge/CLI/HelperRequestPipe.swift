@@ -41,6 +41,7 @@ final class HelperRequestPipe {
     }
 
     var isEmpty: Bool { lines.isEmpty }
+    var queuedIDs: [String] { lines.map(\.id) }
 
     func send(_ data: consuming Data, id: String, timeout: Duration? = nil,
               onTimeout: @escaping @Sendable () -> Void = {}) throws {
