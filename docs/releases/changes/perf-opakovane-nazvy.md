@@ -1,0 +1,1 @@
+- **Náhľad názvov pri hromadnom podpisovaní sa pripraví rýchlejšie.** Ak majú dokumenty z rôznych priečinkov rovnaký názov a smerujú do spoločného priečinka, Chevron7 im v náhľade rýchlejšie priradí poradové čísla.

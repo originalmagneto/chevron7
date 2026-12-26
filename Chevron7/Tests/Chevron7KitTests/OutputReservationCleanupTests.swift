@@ -148,11 +148,52 @@ final class OutputReservationCleanupTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: collision), Data("keep".utf8))
     }
 
+    func testRepeatedPreviewReusesReleasedDiskNamesButNeverEarlierPreviews() throws {
+        let source = try makeSource()
+        let service = OutputService()
+        var batch = OutputService.PreviewBatch()
+        func next() throws -> String {
+            try service.previewUniqueSibling(for: source, batch: &batch).lastPathComponent
+        }
+
+        let first = directory.appending(path: "dokument_podpisane.pdf")
+        let fourth = directory.appending(path: "dokument_podpisane (4).pdf")
+        try Data("existing".utf8).write(to: first)
+        XCTAssertEqual(try next(), "dokument_podpisane (2).pdf")
+        XCTAssertEqual(try next(), "dokument_podpisane (3).pdf")
+        try Data("arrived".utf8).write(to: fourth)
+        XCTAssertEqual(try next(), "dokument_podpisane (5).pdf")
+        try FileManager.default.removeItem(at: first)
+        XCTAssertEqual(try next(), "dokument_podpisane.pdf")
+        try FileManager.default.removeItem(at: fourth)
+        XCTAssertEqual(try next(), "dokument_podpisane (4).pdf")
+        XCTAssertEqual(try next(), "dokument_podpisane (6).pdf")
+    }
+
+    func testRepeatedPreviewKeepsRelatedStemsAndDestinationsSeparate() throws {
+        let source = try makeSource()
+        let service = OutputService()
+        let alt = directory.appending(path: "Output", directoryHint: .isDirectory)
+        var batch = OutputService.PreviewBatch()
+        func next(_ stem: String, _ ext: String = "pdf", in folder: URL? = nil) throws -> String {
+            try service.previewUniqueSibling(for: source, in: folder, stem: stem, stemSuffix: "",
+                                             outputExtension: ext, batch: &batch).lastPathComponent
+        }
+        XCTAssertEqual(try next("A"), "A.pdf")
+        XCTAssertEqual(try next("A (2)"), "A (2).pdf")
+        XCTAssertEqual(try next("A"), "A (3).pdf")
+        XCTAssertEqual(try next("A"), "A (4).pdf")
+        XCTAssertEqual(try next("A", "asice"), "A.asice")
+        XCTAssertEqual(try next("A", in: alt), "A.pdf")
+        XCTAssertEqual(try next("A", in: alt), "A (2).pdf")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: alt.path))
+    }
+
     func testBatchPreviewMatchesPublishedNamesWhenFallbackFolderDoesNotExistYet() throws {
         let source = try makeSource()
         let service = OutputService()
         let folder = directory.appending(path: "Output", directoryHint: .isDirectory)
-        let stems = ["Žiadosť", "žiadosť", "Žiadost\u{30C}"]
+        let stems = ["Žiadosť", "žiadosť", "Žiadost\u{30C}", "Žiadosť", "Žiadosť", "žiadosť"]
         var batch = OutputService.PreviewBatch()
         let planned = try stems.map {
             try service.previewUniqueSibling(for: source, in: folder, stem: $0, batch: &batch)
