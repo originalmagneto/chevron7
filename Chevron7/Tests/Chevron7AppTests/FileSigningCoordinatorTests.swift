@@ -157,6 +157,53 @@ final class FileSigningCoordinatorTests: XCTestCase {
         _ = await harness.coordinator.run(files: [makePDF("Zmluva.pdf")])
     }
 
+    func testLargeFinderPanelScrollsToTheLastFileAndBackWithoutSigning() async throws {
+        let harness = makeHarness(preferences: .init(format: .pades))
+        let files = (0..<80).map { folder.appendingPathComponent("Príloha \($0).pdf") }
+        let skipped = folder.appendingPathComponent("Poznámky.txt")
+        harness.presenter.onShow = { coordinator in
+            defer { coordinator.cancel() }
+            await coordinator.waitForPhase(.confirming)
+            let host = NSHostingView(rootView: FileSigningPanel(coordinator: coordinator, panelWidth: 420)
+                .defaultAppStorage(MemoryUserDefaults()))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 740),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer {
+                window.contentView = nil
+                window.close()
+            }
+            host.layoutSubtreeIfNeeded()
+            @MainActor func scrollViews(in view: NSView) -> [NSScrollView] {
+                ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { scrollViews(in: $0) }
+            }
+            guard let list = scrollViews(in: host).first(where: {
+                ($0.documentView?.bounds.height ?? 0) > host.bounds.height * 2
+            }), let content = list.documentView else { return XCTFail("Missing scrollable document list") }
+
+            // SwiftUI refines its estimate as it measures the last rows.
+            for _ in 0..<4 {
+                list.contentView.scroll(to: NSPoint(x: 0, y: content.bounds.maxY - list.contentView.bounds.height))
+                list.reflectScrolledClipView(list.contentView)
+                host.layoutSubtreeIfNeeded()
+                try? await Task.sleep(for: .milliseconds(50))
+                if abs(list.contentView.bounds.maxY - content.bounds.maxY) < 1 { break }
+            }
+            XCTAssertEqual(list.contentView.bounds.maxY, content.bounds.maxY, accuracy: 1)
+            list.contentView.scroll(to: .zero)
+            list.reflectScrolledClipView(list.contentView)
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(list.contentView.bounds.minY, 0, accuracy: 1)
+            XCTAssertEqual(coordinator.documents.map(\.url), files)
+            XCTAssertEqual(coordinator.skipped.map(\.source), [skipped])
+        }
+        let outcome = await harness.coordinator.run(files: files + [skipped])
+        XCTAssertTrue(outcome.cancelled)
+        let requests = await harness.provider.requests()
+        XCTAssertTrue(requests.isEmpty)
+    }
+
     func testAnExistingOutputIsNeverReplaced() async throws {
         let harness = makeHarness(preferences: .init(format: .pades))
         let source = makePDF("Zmluva.pdf")
