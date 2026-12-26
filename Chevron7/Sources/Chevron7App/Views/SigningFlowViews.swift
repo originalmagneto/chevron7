@@ -1320,26 +1320,6 @@ struct SigningDoneView: View {
 struct SigningBatchView: View {
     @Bindable var store: SigningSessionStore
 
-    private var completedCount: Int {
-        store.batchItems.filter { $0.state == .signed }.count
-    }
-
-    private var failedCount: Int {
-        store.batchItems.filter { $0.state == .failed }.count
-    }
-
-    private var skippedCount: Int {
-        store.batchItems.filter { $0.state == .skipped }.count
-    }
-
-    private var cancelledCount: Int {
-        store.batchItems.filter { $0.state == .cancelled }.count
-    }
-
-    private var pendingCount: Int {
-        store.batchItems.filter { $0.state == .pending }.count
-    }
-
     private var selectedIdentity: SigningIdentityInfo? {
         store.identities.first { $0.id == store.selectedIdentityID }
     }
@@ -1352,27 +1332,24 @@ struct SigningBatchView: View {
         requiresPIN && store.signingPIN.isEmpty
     }
 
-    private var hasBlockingItems: Bool {
-        store.batchItems.contains { $0.state == .failed }
-    }
-
     private var canStart: Bool {
         store.batchCanStart && !pinMissing
     }
 
     var body: some View {
+        let counts = store.batchCounts
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    header
+                    header(detail: headerDetail(counts))
                     batchErrorBanner
                     if store.batchPhase == .signing {
-                        progressCard
+                        progressCard(counts)
                     }
                     if store.batchPhase == .completed || store.batchPhase == .cancelled {
-                        summaryCard
+                        summaryCard(counts)
                     }
-                    settingsCard
+                    settingsCard(outputCount: store.batchItems.count - counts.failed)
                     itemsCard
                 }
                 .padding(20)
@@ -1381,7 +1358,7 @@ struct SigningBatchView: View {
             }
 
             StickyActionBar {
-                actionBar
+                actionBar(counts)
             }
         }
         .toolbar {
@@ -1403,7 +1380,7 @@ struct SigningBatchView: View {
         }
     }
 
-    private var header: some View {
+    private func header(detail: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: headerIcon)
                 .font(.title2)
@@ -1414,7 +1391,7 @@ struct SigningBatchView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(headerTitle)
                     .font(.title2.weight(.bold))
-                Text(headerDetail)
+                Text(detail)
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -1423,7 +1400,7 @@ struct SigningBatchView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Dávka podpisov")
-        .accessibilityValue("\(headerTitle). \(headerDetail)")
+        .accessibilityValue("\(headerTitle). \(detail)")
     }
 
     @ViewBuilder
@@ -1466,7 +1443,7 @@ struct SigningBatchView: View {
             })
     }
 
-    private var settingsCard: some View {
+    private func settingsCard(outputCount: Int) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Nastavenie dávky", systemImage: "slider.horizontal.3")
                 .labelStyle(ChevronSectionLabelStyle())
@@ -1514,7 +1491,7 @@ struct SigningBatchView: View {
                 }
 
                 LabeledContent("Výstup") {
-                    Text(outputSummary)
+                    Text(outputSummary(count: outputCount))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1659,8 +1636,7 @@ struct SigningBatchView: View {
     }
 
     /// What the batch writes with the options as they are now.
-    private var outputSummary: String {
-        let count = store.batchItems.filter { $0.state != .failed }.count
+    private func outputSummary(count: Int) -> String {
         switch store.outputFormat {
         case .embeddedPAdES:
             return "Podpis priamo v PDF: \(Self.documentCount(count)), každý ako …_podpisane.pdf."
@@ -1795,7 +1771,7 @@ struct SigningBatchView: View {
         .accessibilityValue(itemAccessibilityValue(item))
     }
 
-    private var progressCard: some View {
+    private func progressCard(_ counts: SigningSessionStore.BatchCounts) -> some View {
         let total = max(store.batchItems.count, 1)
         let currentName = store.batchCurrentIndex.flatMap { index in
             store.batchItems.indices.contains(index) ? store.batchItems[index].displayName : nil
@@ -1806,12 +1782,12 @@ struct SigningBatchView: View {
                 Label("Priebeh podpisovania", systemImage: "arrow.triangle.2.circlepath")
                     .labelStyle(ChevronSectionLabelStyle())
                 Spacer()
-                Text("\(completedCount) z \(store.batchItems.count)")
+                Text("\(counts.signed) z \(store.batchItems.count)")
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
-            ProgressView(value: Double(completedCount), total: Double(total))
+            ProgressView(value: Double(counts.signed), total: Double(total))
                 .progressViewStyle(.linear)
                 .tint(.accentColor)
 
@@ -1822,15 +1798,15 @@ struct SigningBatchView: View {
             }
 
             HStack(spacing: 12) {
-                progressMetric("Hotové", count: completedCount, tint: .green, symbol: "checkmark.circle.fill")
-                progressMetric("Zlyhania", count: failedCount, tint: .red, symbol: "xmark.circle.fill")
+                progressMetric("Hotové", count: counts.signed, tint: .green, symbol: "checkmark.circle.fill")
+                progressMetric("Zlyhania", count: counts.failed, tint: .red, symbol: "xmark.circle.fill")
             }
         }
         .glassCard(padding: 14)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Priebeh podpisovania")
         .accessibilityValue(
-            "\(completedCount) z \(store.batchItems.count) hotových, \(failedCount) zlyhaní"
+            "\(counts.signed) z \(store.batchItems.count) hotových, \(counts.failed) zlyhaní"
             + (currentName.map { ", podpisuje sa \($0)" } ?? "")
         )
     }
@@ -1841,7 +1817,7 @@ struct SigningBatchView: View {
             .foregroundStyle(tint)
     }
 
-    private var summaryCard: some View {
+    private func summaryCard(_ counts: SigningSessionStore.BatchCounts) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(
                 store.batchPhase == .completed ? "Dávka dokončená" : "Dávka zrušená",
@@ -1859,18 +1835,18 @@ struct SigningBatchView: View {
                 ],
                 spacing: 8
             ) {
-                summaryMetric("Úspešné", count: completedCount, tint: .green)
-                summaryMetric("Neúspešné", count: failedCount, tint: .red)
-                summaryMetric("Preskočené", count: skippedCount, tint: .orange)
-                summaryMetric("Zrušené", count: cancelledCount, tint: .secondary)
+                summaryMetric("Úspešné", count: counts.signed, tint: .green)
+                summaryMetric("Neúspešné", count: counts.failed, tint: .red)
+                summaryMetric("Preskočené", count: counts.skipped, tint: .orange)
+                summaryMetric("Zrušené", count: counts.cancelled, tint: .secondary)
             }
         }
         .glassCard(padding: 14)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Záverečné zhrnutie dávky")
         .accessibilityValue(
-            "\(completedCount) úspešných, \(failedCount) neúspešných, "
-            + "\(skippedCount) preskočených, \(cancelledCount) zrušených"
+            "\(counts.signed) úspešných, \(counts.failed) neúspešných, "
+            + "\(counts.skipped) preskočených, \(counts.cancelled) zrušených"
         )
     }
 
@@ -1888,7 +1864,7 @@ struct SigningBatchView: View {
     }
 
     @ViewBuilder
-    private var actionBar: some View {
+    private func actionBar(_ counts: SigningSessionStore.BatchCounts) -> some View {
         switch store.batchPhase {
         case .preflighting:
             ProgressView("Kontrolujem dokumenty a vstupné podpisy…")
@@ -1933,7 +1909,7 @@ struct SigningBatchView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .accessibilityLabel("Spustiť dávku podpisov")
-                .accessibilityValue("\(pendingCount) dokumentov čaká na podpis")
+                .accessibilityValue("\(counts.pending) dokumentov čaká na podpis")
             } else if store.batchPhase == .ready {
                 Text(
                     pinMissing
@@ -1971,7 +1947,7 @@ struct SigningBatchView: View {
 
             Spacer()
 
-            if failedCount > 0 {
+            if counts.failed > 0 {
                 Button {
                     Task { await store.retryFailedBatchItems() }
                 } label: {
@@ -1979,7 +1955,7 @@ struct SigningBatchView: View {
                 }
                 .controlSize(.large)
                 .accessibilityLabel("Opakovať neúspešné dokumenty")
-                .accessibilityValue("\(failedCount) dokumentov")
+                .accessibilityValue("\(counts.failed) dokumentov")
             }
 
             if store.batchItems.contains(where: { $0.outputURL != nil }) {
@@ -1990,7 +1966,7 @@ struct SigningBatchView: View {
                 }
                 .controlSize(.large)
                 .accessibilityLabel("Ukázať podpísané výstupy vo Finderi")
-                .accessibilityValue("\(completedCount) súborov")
+                .accessibilityValue("\(counts.signed) súborov")
             }
 
             Button {
@@ -2015,14 +1991,14 @@ struct SigningBatchView: View {
         }
     }
 
-    private var headerDetail: String {
+    private func headerDetail(_ counts: SigningSessionStore.BatchCounts) -> String {
         switch store.batchPhase {
         case .preflighting:
             "Overujem súbory, nastavenia a vstupné elektronické podpisy."
         case .ready:
-            hasBlockingItems
+            counts.failed > 0
                 ? "Niektoré dokumenty obsahujú blokujúce problémy."
-                : "Počet dokumentov pripravených na podpis: \(pendingCount)"
+                : "Počet dokumentov pripravených na podpis: \(counts.pending)"
         case .signing:
             "Dokumenty sa podpisujú postupne. Výstupy sa ukladajú bezpečne."
         case .completed:
@@ -2169,13 +2145,14 @@ struct SigningBatchView: View {
     }
 
     private func batchLog() -> String {
+        let counts = store.batchCounts
         var lines = [
             "Chevron7: protokol podpisovania dávky",
             "Stav: \(headerTitle)",
-            "Úspešné: \(completedCount)",
-            "Neúspešné: \(failedCount)",
-            "Preskočené: \(skippedCount)",
-            "Zrušené: \(cancelledCount)",
+            "Úspešné: \(counts.signed)",
+            "Neúspešné: \(counts.failed)",
+            "Preskočené: \(counts.skipped)",
+            "Zrušené: \(counts.cancelled)",
         ]
         if let snapshot = store.batchSettingsSnapshot {
             lines.append("Formát: \(outputFormatLabel(snapshot.outputFormat))")

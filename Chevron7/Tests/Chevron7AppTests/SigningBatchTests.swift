@@ -13,6 +13,27 @@ import Chevron7Kit
 
 @MainActor
 final class SigningBatchTests: XCTestCase {
+    func testBatchCountsTrackStateChangesWithoutCountingInFlightItemsAsDone() {
+        let store = makeStore(provider: RecordingSigningProvider())
+        typealias Counts = SigningSessionStore.BatchCounts
+        XCTAssertEqual(store.batchCounts, Counts())
+        let states: [SigningSessionStore.BatchItemState] = [
+            .pending, .pending, .signing, .signed, .signed, .failed, .skipped, .cancelled,
+        ]
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("batch.pdf")
+        store.batchItems = states.map {
+            .init(id: UUID(), displayName: "batch.pdf", url: url, state: $0)
+        }
+        let initial = store.batchCounts
+        XCTAssertEqual(initial, Counts(pending: 2, signed: 2, failed: 1, skipped: 1, cancelled: 1))
+        store.batchItems[2].state = .signed
+        store.batchItems[5].state = .pending
+        XCTAssertEqual(store.batchCounts, Counts(pending: 3, signed: 3, skipped: 1, cancelled: 1))
+        XCTAssertEqual(initial.signed, 2)
+        store.batchItems.removeAll()
+        XCTAssertEqual(store.batchCounts, Counts())
+    }
+
     func testLoadingADropHoldsTheSelectionAcrossCommands() async throws {
         let provider = RecordingSigningProvider()
         let store = makeStore(provider: provider)
