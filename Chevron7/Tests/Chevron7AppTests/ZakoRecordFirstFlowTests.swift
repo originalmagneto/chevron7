@@ -673,10 +673,10 @@ final class ZakoRecordFirstFlowTests: XCTestCase {
 private final class OrderRecordingProvider: QualifiedSigningProviding, @unchecked Sendable {
     enum Kind: Equatable { case record, client }
     private let lock = NSLock()
+    private let clientError: SigningError?
     private var received: [Kind] = []
     private let demo = DemoSigningProvider()
     nonisolated(unsafe) var refusesRecord = false
-    private let clientError: SigningError?
     /// Runs on the main actor when the client container signature starts.
     nonisolated(unsafe) var onClientSigning: (@MainActor () -> Void)?
 
@@ -689,10 +689,10 @@ private final class OrderRecordingProvider: QualifiedSigningProviding, @unchecke
     func sign(_ request: SigningRequest) async throws -> SignedConversionResult {
         let kind: Kind = request.signsAsRecordContainer ? .record : .client
         lock.withLock { received.append(kind) }
+        if kind == .client, let clientError { throw clientError }
         if kind == .record, refusesRecord {
             throw SigningError.signingFailed("Karta bola vybratá počas podpisu záznamu.")
         }
-        if kind == .client, let clientError { throw clientError }
         if kind == .client, let onClientSigning { await onClientSigning() }
         var local = request
         local.includeTimestamp = false
