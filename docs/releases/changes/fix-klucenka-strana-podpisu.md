@@ -1,0 +1,1 @@
+- **Pri umiestňovaní viditeľného podpisu Chevron7 zohľadní aj orezanie strany PDF.** Pred podpisom cez Kľúčenku overí polohu podpisového poľa. Ak sa ju nepodarí overiť, podpisovanie zastaví a odporučí použiť podpisový modul.

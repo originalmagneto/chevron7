@@ -50,6 +50,101 @@ enum PAdESPageAnnotations {
         return page
     }
 
+    private static let invalidPlacement = PAdESError.signingFailed(
+        "Zobrazenie podpisu na vybranej strane PDF sa nepodarilo overiť. Použite podpisový modul Chevron7.")
+
+    /// Resolve inherited boxes on the actual source page. PDFKit presents their intersection.
+    static func widgetRect(for stamp: VisualStampSpec, in data: Data) throws -> CGRect {
+        guard let source = CGDataProvider(data: data as CFData), let document = CGPDFDocument(source),
+              (0..<document.numberOfPages).contains(stamp.pageIndex),
+              let page = document.page(at: stamp.pageIndex + 1) else { throw invalidPlacement }
+        return try requestedRect(for: stamp, in: page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox)))
+    }
+
+    private static func requestedRect(for stamp: VisualStampSpec, in box: CGRect) throws -> CGRect {
+        // Page rotation applies to the widget too. This writer cannot rotate the stamp independently.
+        guard stamp.rotationDegrees.truncatingRemainder(dividingBy: 360) == 0,
+              !box.isEmpty, !box.isInfinite else { throw invalidPlacement }
+        let rect: CGRect
+        if let explicit = stamp.pdfPageRect {
+            // A hand-picked placement is crop-local. Never resize it or substitute the relative one.
+            let minimum = PDFCoordinateConverter.minimumPlacementSize
+            guard explicit.size.width >= minimum.width, explicit.size.height >= minimum.height else {
+                throw invalidPlacement
+            }
+            rect = PDFCoordinateConverter().pageRect(explicit, in: box)
+        } else {
+            // Batches and conversion use a relative position on the target page.
+            let r = stamp.normalizedRect
+            guard r.x >= 0, r.y >= 0, r.width > 0, r.height > 0,
+                  r.x + r.width <= 1, r.y + r.height <= 1 else { throw invalidPlacement }
+            rect = CGRect(x: box.minX + r.x * box.width,
+                          y: box.minY + (1 - (r.y + r.height)) * box.height,
+                          width: max(r.width * box.width, 90),
+                          height: max(r.height * box.height, 30))
+        }
+        guard rect.minX.isFinite, rect.minY.isFinite, rect.maxX.isFinite, rect.maxY.isFinite,
+              box.contains(rect) else { throw invalidPlacement }
+        return rect
+    }
+
+    /// Resolve the new signature from the draft PDF before invoking the signer.
+    /// The scanner can fall back to another page or identify an unrelated annotations key.
+    static func checkPlacement(of stamp: VisualStampSpec, byteRange: [Int], in draft: Data) throws {
+        let index = stamp.pageIndex
+        guard let source = CGDataProvider(data: draft as CFData), let document = CGPDFDocument(source),
+              (0..<document.numberOfPages).contains(index), let page = document.page(at: index + 1),
+              let dictionary = page.dictionary, let catalog = document.catalog else { throw invalidPlacement }
+        try withExtendedLifetime((document, page)) {
+            let visible = page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox))
+            let expected = try requestedRect(for: stamp, in: visible)
+            var form: CGPDFDictionaryRef?
+            guard CGPDFDictionaryGetDictionary(catalog, "AcroForm", &form), let form,
+                  hasNewWidget(in: form, key: "Fields", byteRange: byteRange, visible: visible, expected: expected),
+                  hasNewWidget(in: dictionary, key: "Annots", byteRange: byteRange, visible: visible, expected: expected) else {
+                throw invalidPlacement
+            }
+        }
+    }
+
+    /// The writer inserts the same widget first in both arrays. Inspect only that entry.
+    private static func hasNewWidget(in dictionary: CGPDFDictionaryRef, key: String,
+                                     byteRange: [Int], visible: CGRect, expected: CGRect) -> Bool {
+        var entries, ranges: CGPDFArrayRef?
+        var widget, signature, appearance: CGPDFDictionaryRef?
+        var subtype, fieldType: UnsafePointer<CChar>?
+        guard CGPDFDictionaryGetArray(dictionary, key, &entries), let entries, CGPDFArrayGetCount(entries) > 0,
+              CGPDFArrayGetDictionary(entries, 0, &widget), let widget,
+              CGPDFDictionaryGetName(widget, "Subtype", &subtype), let subtype, String(cString: subtype) == "Widget",
+              CGPDFDictionaryGetName(widget, "FT", &fieldType), let fieldType, String(cString: fieldType) == "Sig",
+              CGPDFDictionaryGetDictionary(widget, "AP", &appearance), let appearance,
+              CGPDFDictionaryGetStream(appearance, "N", nil), matches(widget, expected: expected, within: visible),
+              CGPDFDictionaryGetDictionary(widget, "V", &signature), let signature,
+              CGPDFDictionaryGetArray(signature, "ByteRange", &ranges), let ranges,
+              CGPDFArrayGetCount(ranges) == byteRange.count else { return false }
+        return byteRange.enumerated().allSatisfy { position, expected in
+            var value: CGPDFInteger = 0
+            return CGPDFArrayGetInteger(ranges, position, &value) && value == expected
+        }
+    }
+
+    private static func matches(_ widget: CGPDFDictionaryRef, expected: CGRect, within box: CGRect) -> Bool {
+        var rect: CGPDFArrayRef?
+        guard !box.isEmpty, CGPDFDictionaryGetArray(widget, "Rect", &rect), let rect,
+              CGPDFArrayGetCount(rect) == 4 else { return false }
+        var values = [CGPDFReal](repeating: 0, count: 4)
+        for index in values.indices {
+            guard CGPDFArrayGetNumber(rect, index, &values[index]) else { return false }
+        }
+        let bounds = CGRect(x: values[0], y: values[1], width: values[2] - values[0], height: values[3] - values[1])
+        // The widget and appearance use the same hundredth-of-a-point precision.
+        let tolerance = 0.01
+        guard bounds.size.width > 0, bounds.size.height > 0,
+              box.insetBy(dx: -tolerance, dy: -tolerance).contains(bounds) else { return false }
+        let edges = [expected.minX, expected.minY, expected.maxX, expected.maxY]
+        return zip(values, edges).allSatisfy { abs($0 - $1) <= tolerance }
+    }
+
     /// Check the resolved array in the active revision before touching the page dictionary.
     private static func annotationCount(on index: Int, in data: Data) throws -> Int? {
         guard let source = CGDataProvider(data: data as CFData), let document = CGPDFDocument(source),
