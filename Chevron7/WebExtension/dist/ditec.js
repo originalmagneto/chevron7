@@ -238,24 +238,43 @@
 
   // MARK: signing session
 
-  var session = {
-    objects: [],
-    signatureId: null,
-    digestAlgUri: null,
-    signaturePolicyIdentifier: null,
-    // Set by sign(): the portal's next step is a getter that signs.
-    signRequested: false,
-    // The BP signature getSignerIdentification already made, which the
-    // ASiC getter hands over instead of signing a second time.
-    presigned: false,
-    signed: null
-  };
+  var session;
+  var signing = null;
 
+  // Replace the object so callbacks keep the identity of their own workflow.
+  // A new document must not inherit the previous signature ID or policy.
   function reset() {
-    session.objects = [];
-    session.signRequested = false;
-    session.presigned = false;
-    session.signed = null;
+    session = {
+      objects: [],
+      signatureId: null,
+      digestAlgUri: null,
+      signaturePolicyIdentifier: null,
+      signRequested: false,
+      // PFS asks for the name first, then collects the same signed file once.
+      presigned: false,
+      signed: null
+    };
+  }
+  reset();
+
+  function isCurrent(owner, callback) {
+    if (owner === session) return true;
+    if (callback && callback.onError) {
+      callback.onError(createDitecError(ERROR_CANCELLED, "Portál už začal nové podpisovanie."));
+    }
+    return false;
+  }
+
+  function refuseOverlap(callback) {
+    if (callback && callback.onError) {
+      callback.onError(generalError("Podpisovanie už prebieha. Počkajte na jeho dokončenie."));
+    }
+  }
+
+  function refuseReuse(callback) {
+    if (callback && callback.onError) {
+      callback.onError(generalError("Dokument už bol podpísaný. Začnite nové podpisovanie."));
+    }
   }
 
   var PDF_MIME = "application/pdf;base64";
@@ -307,7 +326,7 @@
   }
 
   function newRequestID() {
-    return session.signatureId || ("ditec-" + Date.now());
+    return session.signatureId || ("ditec-" + Date.now() + "-" + counter++);
   }
 
   /**
@@ -485,6 +504,8 @@
   }
 
   function performSignature(overrides, callback) {
+    if (signing) return refuseOverlap(callback);
+    if (session.signed) return refuseReuse(callback);
     var request;
     try {
       request = buildRequest(overrides);
@@ -494,9 +515,16 @@
       return;
     }
 
+    // Keep collecting the original job even if initialize replaces its session.
+    // Only its owner may accept the response or drop the staged documents.
+    var owner = session;
+    signing = owner;
+
     // A failed or cancelled signature drops the document, so the portal's next
     // attempt starts clean instead of being refused as a second document.
     function fail(message, code) {
+      signing = null;
+      if (!isCurrent(owner, callback)) return;
       reset();
       if (callback && callback.onError) {
         callback.onError(createDitecError(code || ERROR_GENERAL, message));
@@ -519,7 +547,9 @@
         fail("Odpoveď sa nepodarilo prečítať.");
         return;
       }
-      session.signed = parsed;
+      signing = null;
+      if (!isCurrent(owner, callback)) return;
+      owner.signed = parsed;
       if (callback && callback.onSuccess) callback.onSuccess(parsed.content);
     }
 
@@ -594,11 +624,13 @@
 
     initialize: function (callback) {
       reset();
+      var owner = session;
       if (!initializing) {
         initializing = checkStatus().catch(function () { return undefined; })
           .finally(function () { initializing = null; });
       }
       initializing.then(function (reply) {
+        if (!isCurrent(owner, callback)) return;
         if (reply && reply.ok) {
           if (callback && callback.onSuccess) callback.onSuccess();
         } else if (callback && callback.onError) {
@@ -610,6 +642,8 @@
     // Records the parameters only. The portals sign by calling a getter next,
     // which is where the request actually leaves the page.
     sign: function (signatureId, digestAlgUri, signaturePolicyIdentifier, callback) {
+      if (signing === session) return refuseOverlap(callback);
+      if (session.signed) return refuseReuse(callback);
       session.signatureId = signatureId;
       session.digestAlgUri = digestAlgUri;
       session.signaturePolicyIdentifier = signaturePolicyIdentifier;
@@ -688,6 +722,7 @@
    * abandoned is never signed together with the next one.
    */
   function storeObject(object, callback) {
+    if (signing === session) return refuseOverlap(callback);
     if (session.signed) reset();
     session.objects.push(object);
     if (callback && callback.onSuccess) callback.onSuccess();

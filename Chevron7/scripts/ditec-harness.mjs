@@ -31,7 +31,8 @@ function check(name, cond, extra) {
 function newPage() {
     const requests = [];
     let polls = 0;
-     const realSetImmediate = setImmediate;
+    const page = { requests };
+    const realSetImmediate = setImmediate;
     const realSetTimeout = setTimeout;
     const listeners = new Map();
     const window = {
@@ -48,11 +49,13 @@ function newPage() {
                         fn({ detail: { id, reply } });
                     }
                 };
+                if (page.intercept?.(kind, request, replyTo)) return true;
                 if (kind === 'status') {
                     realSetImmediate(() => replyTo({ ok: true }));
                 } else if (kind === 'sign-begin') {
                     requests.push(JSON.parse(request));
-                    realSetImmediate(() => replyTo({ ok: true, jobID: `job-${requests.length}` }));
+                    const jobID = `job-${requests.length}`;
+                    realSetImmediate(() => replyTo({ ok: true, jobID }));
                 } else if (kind === 'sign-result') {
                     polls += 1;
                     const done = polls >= 2;
@@ -82,13 +85,13 @@ function newPage() {
         btoa: (s) => Buffer.from(String(s), 'binary').toString('base64'),
         atob: (s) => Buffer.from(String(s), 'base64').toString('binary'),
         // Poll/backoff only; clamp so the suite stays fast.
-        setTimeout: (fn, ms, ...args) => realSetTimeout(fn, Math.min(ms || 0, 10), ...args),
+        setTimeout: (fn, ms, ...args) => realSetTimeout(fn, ms >= 6000 ? ms : Math.min(ms || 0, 10), ...args),
         clearTimeout: (...args) => clearTimeout(...args),
     };
     sandbox.globalThis = sandbox;
     vm.createContext(sandbox);
     vm.runInContext(source, sandbox, { filename: 'ditec.js' });
-    return { window: sandbox.window, requests };
+    return Object.assign(page, { window: sandbox.window });
 }
 
 function cbPair() {
@@ -99,7 +102,7 @@ function cbPair() {
         promise: promise.finally(() => clearTimeout(timer)),
         callback: {
             onSuccess: (v) => resolve({ status: 'success', value: v }),
-            onError: (e) => resolve({ status: 'error', value: String(e && e.message ? e.message : e) }),
+            onError: (e) => resolve({ status: 'error', code: e?.code, value: String(e && e.message ? e.message : e) }),
         },
     };
 }
@@ -314,6 +317,7 @@ await scenario('initialize drops an abandoned document', async (ditec, page) => 
     const stale = cbPair();
     ditec.dSigXadesBpJs.addPdfObject('stary.pdf', 'desc', b64('%PDF-1.4 old'), '', 'fmt', 0, false, stale.callback);
     await stale.promise;
+    ditec.dSigXadesBpJs.sign('stale-id', 'digest', 'policy', {});
     const init = cbPair();
     ditec.dSigXadesBpJs.initialize(init.callback);
     check('initialize succeeds', (await init.promise).status === 'success');
@@ -324,8 +328,90 @@ await scenario('initialize drops an abandoned document', async (ditec, page) => 
     ditec.dSigXadesBpJs.getSignatureWithASiCEnvelopeBase64(signed.callback);
     await signed.promise;
     const req = page.requests[0] || {};
+    check('initialize: an abandoned signature ID does not follow the new document', req.requestID?.startsWith('ditec-'));
     check('initialize: only the new document is signed', req.filename === 'novy.pdf' && req.attachments == null,
         `${req.filename} ${JSON.stringify(req.attachments)}`);
+});
+
+// The previous PFS workflow may still be waiting on the app when the
+// portal initializes a new one. Hold the reply until the new PDF is staged.
+for (const outcome of ['signed', 'failed']) {
+    await scenario(`late identification (${outcome})`, async (ditec, page) => {
+        const bp = ditec.dSigXadesBpJs;
+        const held = cbPair();
+        page.intercept = (kind, request, reply) => {
+            if (kind !== 'sign-result' || request !== 'job-1') return false;
+            held.callback.onSuccess(reply);
+            return true;
+        };
+        bp.addPdfObject('old.pdf', '', b64('%PDF-old'), '', '', 0, false, {});
+        bp.sign('old-id', bp.SHA256, null, {});
+        const old = cbPair();
+        bp.getSignerIdentification(old.callback);
+        const { value: reply } = await held.promise;
+        const init = cbPair();
+        bp.initialize(init.callback);
+        await init.promise;
+        bp.addPdfObject('new.pdf', '', b64('%PDF-new'), '', '', 0, false, {});
+        const early = cbPair();
+        bp.getSignatureWithASiCEnvelopeBase64(early.callback);
+        check(`late ${outcome}: no overlapping native request after reset`,
+            (await early.promise).code === -200 && page.requests.length === 1);
+        reply(outcome === 'signed'
+            ? { done: true, ok: true, response: JSON.stringify({ content: b64('old result'), signedBy: 'Old signer' }) }
+            : { done: true, ok: false, error: 'Old failure' });
+        const cancelled = await old.promise;
+        check(`late ${outcome}: superseded callback is cancelled`,
+            cancelled.status === 'error' && cancelled.code === bp.ERROR_SIGNING_CANCELLED, JSON.stringify(cancelled));
+        const next = cbPair();
+        bp.getSignatureWithASiCEnvelopeBase64(next.callback);
+        const result = await next.promise;
+        check(`late ${outcome}: new getter returns the new result`, result.status === 'success'
+            && result.value === b64('signed') && page.requests.length === 2
+            && page.requests[1].content === b64('%PDF-new'), JSON.stringify(result));
+        check(`late ${outcome}: new getter has a fresh ID without sign()`,
+            page.requests[0].requestID === 'old-id' && page.requests[1]?.requestID?.startsWith('ditec-'));
+    });
+}
+
+await scenario('overlap', async (ditec, page) => {
+    const bp = ditec.dSigXadesBpJs;
+    bp.addPdfObject('first.pdf', '', b64('%PDF-test'), '', '', 0, false, {});
+    bp.sign('id-1', bp.SHA256, null, {});
+    const first = cbPair();
+    bp.getSignerIdentification(first.callback);
+    for (const [label, attempt] of [
+        ['identify', (cb) => bp.getSignerIdentification(cb)],
+        ['getter', (cb) => bp.getSignatureWithASiCEnvelopeBase64(cb)],
+        ['other adapter', (cb) => ditec.dSigXadesJs.getSignedXmlWithEnvelope(cb)],
+        ['change ID', (cb) => bp.sign('id-2', bp.SHA256, null, cb)],
+        ['add object', (cb) => bp.addPdfObject('extra.pdf', '', b64('%PDF-extra'), '', '', 0, false, cb)],
+    ]) {
+        const second = cbPair();
+        attempt(second.callback);
+        check(`overlap: reject ${label}`, (await second.promise).code === -200);
+    }
+    check('overlap: original identification survives', (await first.promise).value === 'CN=Test User');
+    const changed = cbPair();
+    bp.sign('replacement', bp.SHA256, null, changed.callback);
+    check('overlap: a fresh ID cannot claim the existing signature', (await changed.promise).code === -200);
+    const envelope = cbPair();
+    bp.getSignatureWithASiCEnvelopeBase64(envelope.callback);
+    check('overlap: one signature supplies the name and envelope', (await envelope.promise).value === b64('signed')
+        && page.requests.length === 1 && page.requests[0].requestID === 'id-1');
+    const repeated = cbPair();
+    bp.getSignatureWithASiCEnvelopeBase64(repeated.callback);
+    check('overlap: no second delivery or implicit re-sign', (await repeated.promise).code === -200 && page.requests.length === 1);
+});
+
+await scenario('concurrent initialize', async (ditec, page) => {
+    const bp = ditec.dSigXadesBpJs;
+    const old = cbPair();
+    const current = cbPair();
+    bp.initialize(old.callback);
+    bp.initialize(current.callback);
+    check('initialize: superseded callback is cancelled', (await old.promise).code === bp.ERROR_SIGNING_CANCELLED);
+    check('initialize: last caller can start normally', (await current.promise).status === 'success' && !page.requests.length);
 });
 
 // --- new branches ---
