@@ -40,7 +40,7 @@ public final class MachineV2RequestValidator {
             }
             var file = value.getAsJsonObject();
             if ((file.size() != 3 && file.size() != 4) || !string(file, "id") || !string(file, "source")
-                    || !string(file, "target")) {
+                    || !string(file, "target") || (file.size() == 4 && !file.has("visibleAppearance"))) {
                 throw invalid();
             }
             VisibleSignatureAppearance.Snapshot appearance = null;
@@ -117,14 +117,14 @@ public final class MachineV2RequestValidator {
             throw invalid();
         }
         var appearance = value.getAsJsonObject();
-        if (appearance.size() != 7 || !string(appearance, "renderedPngPath") || !integer(appearance, "page")
+        if (appearance.size() != 7 || !string(appearance, "renderedPngPath") || !number(appearance, "page")
                 || !number(appearance, "originX") || !number(appearance, "originY") || !number(appearance, "width")
                 || !number(appearance, "height") || !string(appearance, "signingTime")) {
             throw invalid();
         }
         try {
             return new VisibleSignatureAppearance(appearance.get("renderedPngPath").getAsString(),
-                    appearance.get("page").getAsInt(), appearance.get("originX").getAsFloat(),
+                    appearance.get("page").getAsBigDecimal().intValueExact(), appearance.get("originX").getAsFloat(),
                     appearance.get("originY").getAsFloat(), appearance.get("width").getAsFloat(),
                     appearance.get("height").getAsFloat(), Instant.parse(appearance.get("signingTime").getAsString()));
         } catch (RuntimeException exception) {
@@ -239,11 +239,6 @@ public final class MachineV2RequestValidator {
     private static boolean string(JsonObject object, String field) {
         return object.has(field) && object.get(field).isJsonPrimitive() && object.get(field).getAsJsonPrimitive().isString()
                 && !object.get(field).getAsString().isBlank();
-    }
-
-    private static boolean integer(JsonObject object, String field) {
-        return object.has(field) && object.get(field).isJsonPrimitive() && object.get(field).getAsJsonPrimitive().isNumber()
-                && object.get(field).getAsBigDecimal().stripTrailingZeros().scale() <= 0;
     }
 
     private static boolean number(JsonObject object, String field) {

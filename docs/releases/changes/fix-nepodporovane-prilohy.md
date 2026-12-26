@@ -1,0 +1,1 @@
+- **Podpisovanie sa zastaví, ak by sa vynechala príloha alebo doložka.** Ak zvolený spôsob podpisu nevie spracovať celú požiadavku, Chevron7 ju odmietne.

@@ -1,0 +1,1 @@
+- **Podpis sa pri neplatnom čísle strany nepresunie na prvú stranu.** Ak je číslo strany príliš veľké, Chevron7 požiadavku odmietne.

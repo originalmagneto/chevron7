@@ -276,8 +276,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
                 do {
                     try await helperOperationGate.withPermit {
                         guard canDispatch() else { throw CancellationError() }
-                        let usesMachineV2 = request.eform != nil
-                            || request.files.contains(where: { $0.visibleAppearance != nil })
+                        let usesMachineV2 = try Self.requiresMachineV2(request)
                         // Baseline B asks for no signature timestamp, so no TSA needs configuring
                         // unless a content timestamp does.
                         let wantsTimestamp = (request.signatureLevelOverride ?? request.outputFormat.signatureLevel)
@@ -389,6 +388,17 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// One protocol carries the entire batch. V2 has no fields for attachments or appended clauses.
+    static func requiresMachineV2(_ request: EngineSigningRequest) throws -> Bool {
+        guard request.eform != nil || request.files.contains(where: { $0.visibleAppearance != nil }) else {
+            return false
+        }
+        guard request.files.allSatisfy({ $0.attachmentURLs.isEmpty && $0.appendClause == nil }) else {
+            throw SigningFailure.engine("Zvolený spôsob podpisu nepodporuje prílohy ani pripojenie doložky.")
+        }
+        return true
     }
 
     /// Signature level and timestamp block for both protocol versions. The level a

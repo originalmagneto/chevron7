@@ -678,6 +678,30 @@ final class MachineRequestEncodingTests: XCTestCase {
                              signatureLevelOverride: override)
     }
 
+    func testProtocolChoiceNeverDropsAnAttachmentOrAnAppendedClause() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("source.pdf")
+        let stamp = VisibleSignatureRequest(renderedPNGURL: url.appendingPathExtension("png"), page: 1,
+                                             originX: 0, originY: 0, width: 120, height: 40, signingTime: Date())
+        let visible = SigningFile(id: "visible", sourceURL: url, visibleAppearance: stamp)
+        let plain = SigningFile(id: "plain", sourceURL: url)
+        let clause = SigningFile.ClauseAppendFiles(pagesURL: url, attachmentURL: url.appendingPathExtension("xdcf"),
+                                                   attachmentName: "clause.xdcf", attachmentMimeType: AppendedClause.xdcMimeType)
+        func usesV2(_ files: [SigningFile], form: Bool = false) throws -> Bool {
+            let request = EngineSigningRequest(sessionID: UUID(), driverID: "test", certificateSerial: "1",
+                                               pin: Secret("test"), files: files,
+                                               eform: form ? EFormSigningAttributes(containerXmlns: "urn:test") : nil)
+            return try AutogramCLIEngine.requiresMachineV2(request)
+        }
+        XCTAssertTrue(try usesV2([visible]))
+        XCTAssertTrue(try usesV2([plain], form: true))
+        for file in [SigningFile(id: "extra", sourceURL: url, attachmentURLs: [url.appendingPathExtension("xml")]),
+                     SigningFile(id: "clause", sourceURL: url, appendClause: clause)] {
+            XCTAssertFalse(try usesV2([file]))
+            XCTAssertThrowsError(try usesV2([file], form: true))
+            XCTAssertThrowsError(try usesV2([visible, file]))
+        }
+    }
+
     /// A portal's XAdES Baseline B went out as Baseline T on the protocol v1 path,
     /// which ignored the override: with the timestamp switch off that failed with
     /// TSA_REQUIRED, with it on the portal got a timestamp it had not asked for.
