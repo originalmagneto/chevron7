@@ -255,6 +255,11 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
         let generation = lock.withLock { signingGeneration }
         // Preparation can outlive Stop. Recheck on the same actor that launches and writes.
         let canDispatch: @Sendable () -> Bool = { [self] in lock.withLock { generation == signingGeneration } }
+        // Invalidate preparation first, then the engine queue, before releasing the permit.
+        @Sendable func retireSignatures(after failure: MachineSessionProcessFailure) {
+            if failure == .resultUnknown { request.onUnconfirmedDelivery() }
+            lock.withLock { if generation == signingGeneration { signingGeneration = UUID() } }
+        }
         return AsyncThrowingStream { continuation in
             let task = Task {
                 let renderedImages = request.files.compactMap(\.visibleAppearance?.renderedPNGURL)
@@ -275,7 +280,7 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
                                 try await signWithMachineV2(request: request, timestamp: timestamp,
                                                             canDispatch: canDispatch, continuation: continuation)
                             } catch let failure as MachineSessionProcessFailure where failure == .resultUnknown || failure == .notDelivered {
-                                lock.withLock { if generation == signingGeneration { signingGeneration = UUID() } }
+                                retireSignatures(after: failure)
                                 throw failure
                             }
                             discardTemporaryOutputs(for: request.files.map(\.id))
@@ -319,35 +324,40 @@ final class AutogramCLIEngine: SigningEngine, @unchecked Sendable {
                         var completedFileIDs: [String] = []
                         var qualifications: [String: TimestampQualification] = [:]
                         continuation.yield(.started)
-                        for try await event in stream {
-                            guard event.sessionID == machineRequest.requestID else {
-                                throw SigningFailure.engine("The signing helper returned an invalid session.")
-                            }
-                            machineEvents.append(event)
-                            switch event.type {
-                            case .fileProgress:
-                                guard let phase = string(in: event.payload["phase"]),
-                                      let activity = SigningActivityPhase(machinePhase: phase) else {
-                                    continue
+                        do {
+                            for try await event in stream {
+                                guard event.sessionID == machineRequest.requestID else {
+                                    throw SigningFailure.engine("The signing helper returned an invalid session.")
                                 }
-                                continuation.yield(.activity(activity))
-                            case .fileSigningStarted:
-                                if let fileID = event.fileID { continuation.yield(.fileSigning(fileID)) }
-                            case .fileCompleted:
-                                guard let fileID = event.fileID else { continue }
-                                completedFileIDs.append(fileID)
-                                qualifications[fileID] = Self.timestampQualification(in: event.payload)
-                            case .fileFailed:
-                                Self.logFailureDetails(in: event.payload)
-                                if let fileID = event.fileID {
-                                    let code = string(in: event.payload["code"]) ?? "SIGNING_FAILED"
-                                    let message = Self.fileFailureMessage(
-                                        code: code, country: string(in: event.payload["country"]))
-                                    continuation.yield(.failed(fileID, .engine(message)))
+                                machineEvents.append(event)
+                                switch event.type {
+                                case .fileProgress:
+                                    guard let phase = string(in: event.payload["phase"]),
+                                          let activity = SigningActivityPhase(machinePhase: phase) else {
+                                        continue
+                                    }
+                                    continuation.yield(.activity(activity))
+                                case .fileSigningStarted:
+                                    if let fileID = event.fileID { continuation.yield(.fileSigning(fileID)) }
+                                case .fileCompleted:
+                                    guard let fileID = event.fileID else { continue }
+                                    completedFileIDs.append(fileID)
+                                    qualifications[fileID] = Self.timestampQualification(in: event.payload)
+                                case .fileFailed:
+                                    Self.logFailureDetails(in: event.payload)
+                                    if let fileID = event.fileID {
+                                        let code = string(in: event.payload["code"]) ?? "SIGNING_FAILED"
+                                        let message = Self.fileFailureMessage(
+                                            code: code, country: string(in: event.payload["country"]))
+                                        continuation.yield(.failed(fileID, .engine(message)))
+                                    }
+                                default:
+                                    break
                                 }
-                            default:
-                                break
                             }
+                        } catch MachineSessionProcessFailure.resultUnknown {
+                            retireSignatures(after: .resultUnknown)
+                            throw MachineSessionProcessFailure.resultUnknown
                         }
                         try validateTerminalEvent(in: machineEvents)
                         for fileID in completedFileIDs {

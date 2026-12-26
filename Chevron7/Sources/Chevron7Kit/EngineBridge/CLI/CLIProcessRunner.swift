@@ -33,6 +33,8 @@ actor CLIProcessRunner {
         let id: UUID
         let process: Process
         let input: HelperRequestPipe
+        let signingID: String?
+        var sent = false
         let finishReaders: @Sendable () -> Void
         let continuation: AsyncThrowingStream<MachineEvent, Error>.Continuation
         var stdoutBuffer: JSONLineBuffer
@@ -44,6 +46,12 @@ actor CLIProcessRunner {
         var terminalEventReceived = false
         var requestedFailure: CLIProcessFailure?
         var timeoutTask: Task<Void, Never>?
+
+        mutating func closeInputIfWritten() {
+            guard input.isEmpty else { return }
+            sent = true
+            input.close()
+        }
     }
 
     private var activeRun: ActiveRun?
@@ -161,6 +169,7 @@ actor CLIProcessRunner {
             id: id,
             process: process,
             input: input,
+            signingID: request.envelope.operation == .sign ? request.envelope.requestID : nil,
             finishReaders: startReaders(for: id, stdout: stdout.fileHandleForReading, stderr: stderr.fileHandleForReading),
             continuation: continuation,
             stdoutBuffer: JSONLineBuffer(maxLineBytes: configuration.maxStdoutLineBytes),
@@ -179,7 +188,7 @@ actor CLIProcessRunner {
         do {
             try input.send(MachineRequestEncoder.encode(request), id: request.envelope.requestID,
                            canDispatch: request.canDispatch)
-            if input.isEmpty { input.close() }
+            activeRun?.closeInputIfWritten()
         } catch is CancellationError {
             stop(runID: id, failure: .cancelled)
         } catch {
@@ -192,7 +201,7 @@ actor CLIProcessRunner {
         guard let run = activeRun, run.id == runID, run.requestedFailure == nil else { return }
         do {
             try run.input.drain()
-            if run.input.isEmpty { run.input.close() }
+            activeRun?.closeInputIfWritten()
         } catch {
             stop(runID: runID, failure: .inputClosed)
         }
@@ -244,6 +253,11 @@ actor CLIProcessRunner {
         guard var activeRun, activeRun.id == runID else { return }
         do {
             let events = try activeRun.stdoutBuffer.append(data)
+            if let signingID = activeRun.signingID, events.contains(where: { $0.sessionID != signingID }) {
+                self.activeRun = activeRun
+                stop(runID: runID, failure: .malformedOutput)
+                return
+            }
             let receivedTerminalEvent = events.contains {
                 $0.type == .sessionCompleted || $0.type == .sessionFailed
             }
@@ -362,7 +376,10 @@ actor CLIProcessRunner {
         activeRun.input.close()
         activeRun.finishReaders()
         self.activeRun = nil
-        if let failure {
+        // The helper may have acted on a complete SIGN even if it exited cleanly.
+        if activeRun.signingID != nil, activeRun.sent, !activeRun.terminalEventReceived, failure != .cancelled {
+            activeRun.continuation.finish(throwing: MachineSessionProcessFailure.resultUnknown)
+        } else if let failure {
             activeRun.continuation.finish(throwing: failure)
         } else {
             activeRun.continuation.finish()

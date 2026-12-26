@@ -753,7 +753,10 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 ?? Self.untimestampedLevel(for: request, wantsPAdES: wantsPAdES,
                                            sourceIsContainer: sourceURL.pathExtension.lowercased() == "asice"),
             timestampServersOverride: Self.timestampServers(for: request, signsXAdES: !wantsPAdES),
-            contentTimestamp: Self.wantsContentTimestamp(request))
+            contentTimestamp: Self.wantsContentTimestamp(request),
+            onUnconfirmedDelivery: { [signingGeneration] in
+                signingGeneration.withLock { if $0 == generation { $0 = UUID() } }
+            })
 
         timeline.mark("prepare")
         statusLog("Podpisujem kvalifikovaným podpisom (DSS)…")

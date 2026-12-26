@@ -28,6 +28,7 @@ actor MachineSessionProcess {
 
     private struct PendingRequest {
         let token: UUID
+        let isSigning: Bool
         var events: [MachineV2Event]
         let continuation: CheckedContinuation<[MachineV2Event], Error>
     }
@@ -102,7 +103,8 @@ actor MachineSessionProcess {
         let token = UUID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                pendingRequests[requestID] = PendingRequest(token: token, events: [], continuation: continuation)
+                pendingRequests[requestID] = PendingRequest(token: token, isSigning: request.envelope.operation == .sign,
+                                                            events: [], continuation: continuation)
                 do {
                     try activeProcess.input.send(MachineV2RequestEncoder.encode(request), id: requestID,
                                                  timeout: configuration.timeout, canDispatch: request.canDispatch) { [weak self] in
@@ -257,21 +259,21 @@ actor MachineSessionProcess {
 
     private func processExited(id: UUID, status: Int32) {
         guard let activeProcess, activeProcess.id == id else { return }
+        finishPending(with: .helperExited(status: status), input: activeProcess.input)
         activeProcess.input.close()
         activeProcess.outputReader.cancel()
         activeProcess.error.readabilityHandler = nil
         self.activeProcess = nil
-        finishPending(with: .helperExited(status: status))
     }
 
     private func failProcess(processID: UUID, failure: MachineSessionProcessFailure) {
         guard let activeProcess, activeProcess.id == processID else { return }
         self.activeProcess = nil
+        finishPending(with: failure, input: activeProcess.input)
         activeProcess.input.close()
         activeProcess.outputReader.cancel()
         activeProcess.error.readabilityHandler = nil
         activeProcess.process.terminate()
-        finishPending(with: failure)
     }
 
     private func resumeWrite(processID: UUID) {
@@ -326,12 +328,20 @@ actor MachineSessionProcess {
 
     /// Ends every request of the current helper process; a new process never emits events
     /// for a request cancelled on the old one.
-    private func finishPending(with failure: MachineSessionProcessFailure) {
+    private func finishPending(with failure: MachineSessionProcessFailure, input: HelperRequestPipe? = nil) {
         let pending = pendingRequests
         pendingRequests.removeAll()
         cancelledRequestIDs.removeAll()
-        for request in pending.values {
-            request.continuation.resume(throwing: failure)
+        for (id, request) in pending {
+            // On a broken connection only a fully written SIGN has an uncertain outcome.
+            // Explicit Stop has no input here and retains its cancellation semantics.
+            if request.isSigning, let input {
+                retireTokenWaiters(with: .notDelivered)
+                let delivery: MachineSessionProcessFailure = input.queuedIDs.contains(id) ? .notDelivered : .resultUnknown
+                request.continuation.resume(throwing: delivery)
+            } else {
+                request.continuation.resume(throwing: failure)
+            }
         }
     }
 

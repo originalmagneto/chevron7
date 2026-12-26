@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
+import os
 import XCTest
 @testable import Chevron7Kit
 
@@ -154,13 +155,39 @@ final class HelperRequestPipeTests: XCTestCase {
     }
 
     func testStopSigningDoesNotStartAnAlreadyQueuedSignature() async throws {
+        try await checkInterruptedSignature(version: 2, stop: true)
+    }
+
+    func testLosingTheReplyToADeliveredSignatureStopsQueuedSignatures() async throws {
+        for version in [1, 2] {
+            try await checkInterruptedSignature(version: version, stop: false)
+        }
+    }
+
+    private func checkInterruptedSignature(version: Int, stop: Bool) async throws {
         let log = directory.appending(path: "attempts")
+        defer { try? FileManager.default.removeItem(at: log) }
+        let release = directory.appending(path: "release-\(version)")
+        let first = UUID(), queued = UUID(), fresh = UUID()
+        let unconfirmed = OSAllocatedUnfairLock(initialState: [UUID]())
         let config = try helper("""
             IFS= read -r line
             id=$(printf '%s' "$line" | /usr/bin/sed -E 's/.*"requestId":"([^"]+)".*/\\1/')
             echo "$id" >> '\(log.path)'
-            if [ "$(wc -l < '\(log.path)')" -eq 1 ]; then exec /bin/sleep 4; fi
-            printf '{"protocolVersion":2,"type":"request.completed","requestId":"%s","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n' "$id"
+            if [ "$id" = '\(first.uuidString)' ]; then
+                for i in {1..300}; do [ -f '\(release.path)' ] && break; /bin/sleep 0.01; done
+                if [ "$4" = 1 ]; then
+                    printf '{"protocolVersion":1,"type":"session.completed","sessionId":"wrong","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n'
+                else
+                    printf '{"protocolVersion":'
+                fi
+                exit 0
+            fi
+            if [ "$4" = 1 ]; then
+                printf '{"protocolVersion":1,"type":"session.completed","sessionId":"%s","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n' "$id"
+            else
+                printf '{"protocolVersion":2,"type":"request.completed","requestId":"%s","emittedAt":"2026-10-07T10:00:00Z","payload":{}}\\n' "$id"
+            fi
             """)
         let engine = AutogramCLIEngine(configuration: config)
         let file = directory.appending(path: "form.xml")
@@ -169,26 +196,30 @@ final class HelperRequestPipeTests: XCTestCase {
             engine.sign(request: EngineSigningRequest(
                 sessionID: id, driverID: "test", certificateSerial: "*", pin: Secret(""),
                 files: [SigningFile(id: id.uuidString, sourceURL: file)], outputFormat: .asiceXAdES,
-                eform: EFormSigningAttributes(), signatureLevelOverride: "XAdES_BASELINE_B"))
+                eform: version == 2 ? EFormSigningAttributes() : nil, signatureLevelOverride: "XAdES_BASELINE_B",
+                onUnconfirmedDelivery: { unconfirmed.withLock { $0.append(id) } }))
         }
-        let first = UUID(), queued = UUID(), fresh = UUID()
         let active = sign(first)
         try await waitForMarker()
         let pending = sign(queued)
-        await engine.stopSigning()
-        for stream in [active, pending] {
-            do {
-                for try await _ in stream {}
-                XCTFail("Stopping must end both requests")
-            } catch is CancellationError {
-            } catch let failure as MachineSessionProcessFailure {
-                XCTAssertEqual(failure, .cancelled)
-            }
+        if stop { await engine.stopSigning() } else { try Data().write(to: release) }
+        do {
+            for try await _ in active {}
+            XCTFail("An interrupted request cannot report success")
+        } catch let error as MachineSessionProcessFailure {
+            XCTAssertEqual(error, stop ? .cancelled : .resultUnknown)
+        } catch {
+            XCTFail("Unexpected delivery state: \(error)")
         }
+        do {
+            for try await _ in pending {}
+            XCTFail("No queued signature may run after an interruption")
+        } catch is CancellationError {}
         for try await _ in sign(fresh) {}
         await engine.cancel()
         let sent = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
         XCTAssertEqual(sent, [first.uuidString, fresh.uuidString])
+        XCTAssertEqual(unconfirmed.withLock { $0 }, stop ? [] : [first])
     }
 
     func testStopWithdrawsTokenWaiters() async throws {

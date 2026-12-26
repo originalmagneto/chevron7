@@ -89,6 +89,8 @@ struct EngineSigningRequest: Sendable {
     /// A qualified timestamp inside the signed data from the same authorities
     /// (`timestamp.content` in the machine protocol), whatever the level.
     let contentTimestamp: Bool
+    /// Invalidates other signatures still preparing outside the engine's queue.
+    let onUnconfirmedDelivery: @Sendable () -> Void
 
     init(
         sessionID: UUID,
@@ -100,7 +102,8 @@ struct EngineSigningRequest: Sendable {
         eform: EFormSigningAttributes? = nil,
         signatureLevelOverride: String? = nil,
         timestampServersOverride: [String]? = nil,
-        contentTimestamp: Bool = false
+        contentTimestamp: Bool = false,
+        onUnconfirmedDelivery: @escaping @Sendable () -> Void = {}
     ) {
         self.sessionID = sessionID
         self.driverID = driverID
@@ -112,6 +115,7 @@ struct EngineSigningRequest: Sendable {
         self.signatureLevelOverride = signatureLevelOverride
         self.timestampServersOverride = timestampServersOverride
         self.contentTimestamp = contentTimestamp
+        self.onUnconfirmedDelivery = onUnconfirmedDelivery
     }
 }
 
