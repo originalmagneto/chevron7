@@ -64,6 +64,9 @@ public actor ExampleBank {
     private var cache: [BankEntry] = []
     private var pageCache: [ReviewedBankPage] = []
     private var loaded = false
+    // A failed atomic write leaves the edit in memory. Even an otherwise empty removal must retry it.
+    private var indexWritePending = false
+    private var pagesWritePending = false
     public private(set) var loadError: Error?
 
     public init(directory: URL) { self.directory = directory }
@@ -101,6 +104,8 @@ public actor ExampleBank {
             do { pageCache = try decoder.decode([ReviewedBankPage].self, from: Data(contentsOf: reviewedPagesURL)) }
             catch { loadError = error }
         }
+        indexWritePending = false
+        pagesWritePending = false
         loaded = true
     }
 
@@ -130,12 +135,15 @@ public actor ExampleBank {
 
     public func remove(id: UUID) throws {
         try ensureLoaded()
+        let previousCount = cache.count
         for entry in cache where entry.id == id {
             try invalidateReviewedPage(documentSHA256: entry.documentSHA256, pageIndex: entry.pageIndex)
         }
         cache.removeAll { $0.id == id }
         try? FileManager.default.removeItem(at: cropsDirectory.appendingPathComponent("\(id.uuidString).png"))
-        try persist()
+        if cache.count != previousCount || indexWritePending || !hasIndex(at: indexURL) {
+            try persist()
+        }
     }
 
     public func reviewedPages() throws -> [ReviewedBankPage] {
@@ -153,8 +161,11 @@ public actor ExampleBank {
 
     public func invalidateReviewedPage(documentSHA256: String, pageIndex: Int) throws {
         try ensureLoaded()
+        let previousCount = pageCache.count
         pageCache.removeAll { $0.documentSHA256 == documentSHA256 && $0.pageIndex == pageIndex }
-        try persistReviewedPages()
+        if pageCache.count != previousCount || pagesWritePending || !hasIndex(at: reviewedPagesURL) {
+            try persistReviewedPages()
+        }
     }
 
     public func removeAll() throws {
@@ -165,17 +176,26 @@ public actor ExampleBank {
         try load()
     }
 
+    private func hasIndex(at url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
+    }
+
     private func persist() throws {
+        indexWritePending = true
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(cache).write(to: indexURL, options: .atomic)
+        indexWritePending = false
     }
 
     private func persistReviewedPages() throws {
+        pagesWritePending = true
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(pageCache).write(to: reviewedPagesURL, options: .atomic)
+        pagesWritePending = false
     }
 }
