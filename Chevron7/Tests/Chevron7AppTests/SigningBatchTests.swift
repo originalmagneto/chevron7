@@ -1298,6 +1298,14 @@ final class SigningBatchTests: XCTestCase {
     }
 
     func testMainWindowStopBeforeDispatchSignsNothing() async {
+        await checkCancelledAtHandoff(stopInWindow: true)
+    }
+
+    func testCancellingTheTaskAtKeyboardHandoffSignsNothing() async {
+        await checkCancelledAtHandoff(stopInWindow: false)
+    }
+
+    private func checkCancelledAtHandoff(stopInWindow: Bool) async {
         for combined in [true, false] {
             let eid = SigningIdentityInfo(id: "engine-cert:eid", label: "Test", issuerSummary: "Test",
                                           usesProtectedAuthenticationPath: true)
@@ -1313,8 +1321,17 @@ final class SigningBatchTests: XCTestCase {
             store.batchASiCPackaging = combined ? .combined : .perDocument
             await store.prepareBatch(ids: store.queue.map(\.id))
             XCTAssertTrue(store.batchCanStart, store.lastError ?? "")
-            handoff.onBegin = { [weak store] in store?.stopBatchAfterCurrent() }
-            await store.startBatch()
+            let previousHandoffs = handoff.begins
+            handoff.onBegin = { [weak store] in
+                if stopInWindow {
+                    store?.stopBatchAfterCurrent()
+                } else {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            }
+            // Cancel only the child that performs the batch, leaving the test task alive.
+            await Task { await store.startBatch() }.value
+            XCTAssertEqual(handoff.begins, previousHandoffs + 1)
             let count = await provider.signCount()
             XCTAssertEqual(count, 0, "combined: \(combined)")
             XCTAssertEqual(store.batchPhase, .cancelled)

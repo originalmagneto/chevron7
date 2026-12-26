@@ -2251,6 +2251,7 @@ final class SigningSessionStore {
     /// alive until the provider returns so even a lost reply stays out of Sign All.
     private func checkBatchDispatch(_ generation: UUID) throws {
         try checkBatchGeneration(generation)
+        try Task.checkCancellation()
         if batchStopsAfterCurrent {
             cancelBatch()
             throw BatchCancellationError()
