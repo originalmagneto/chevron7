@@ -1,0 +1,1 @@
+- **Po odhlásení z EZZK sa rozbehnutá dávka zastaví.** Pri ručnom aj automatickom odosielaní Chevron7 nezačne ďalšie odoslanie ani po zmene účtu, prepnutí režimu alebo zrušení akcie. Potvrdenie o prijatí už odoslaného záznamu zostane v registri.

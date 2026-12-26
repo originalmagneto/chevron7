@@ -3,6 +3,7 @@
 
 import CryptoKit
 import Foundation
+import os
 
 public struct EZZKOwnRecord: Sendable {
     public var lookup: EZZKRecordLookup
@@ -34,6 +35,7 @@ public actor EZZKSOAPClient {
     private let transport: any EZZKHTTPTransport
     private let credentialsProvider: CredentialsProvider
     private let now: @Sendable () -> Date
+    private nonisolated let invalidated = OSAllocatedUnfairLock(initialState: false)
     private var token: String?
     private var loginTask: Task<String, Error>?
     /// SHA-256 of the credentials EZZK last rejected and the error it gave, in memory only.
@@ -48,6 +50,12 @@ public actor EZZKSOAPClient {
         self.credentialsProvider = credentials
         self.now = now
         self.productionPolicy = productionPolicy
+    }
+
+    /// Revoke retained adapters synchronously on sign-out or account replacement.
+    /// A dispatched request still reports its actual outcome.
+    public nonisolated func invalidate() {
+        invalidated.withLock { $0 = true }
     }
 
     /// Logs in with the provided credentials and returns the account name EZZK reports.
@@ -70,7 +78,7 @@ public actor EZZKSOAPClient {
     /// vanish mid-flight. The token is replaced on success and dropped when the credentials
     /// are missing or rejected.
     private func performLogIn() async throws -> String {
-        guard let credentials = try credentialsProvider(),
+        guard !invalidated.withLock({ $0 }), let credentials = try credentialsProvider(),
               !credentials.login.isEmpty, !credentials.password.isEmpty else {
             token = nil
             throw EZZKError.notConfigured
@@ -206,6 +214,13 @@ public actor EZZKSOAPClient {
         if request.requiresAuthentication, let sessionToken {
             urlRequest.setValue("IamTokenDescriptor=\(sessionToken)", forHTTPHeaderField: "Cookie")
         }
+        // The shared login may finish after this caller was cancelled. This check also
+        // covers the retry after an explicit token rejection, before dispatching it.
+        let revoked = invalidated.withLock { $0 }
+        if request.operation == EZZKSOAPRequest.receiveOperation, Task.isCancelled || revoked {
+            throw EZZKSubmissionCancelledBeforeSend()
+        }
+        guard !revoked else { throw EZZKError.notConfigured }
         do {
             return try await transport.send(urlRequest)
         } catch let error as EZZKError {

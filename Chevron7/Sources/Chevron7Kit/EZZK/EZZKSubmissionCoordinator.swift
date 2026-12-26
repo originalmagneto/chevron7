@@ -24,6 +24,9 @@ public struct EZZKRecordLookupFunction: EZZKRecordLookingUp {
     }
 }
 
+/// Only the sender can prove cancellation happened before the record reached the transport.
+struct EZZKSubmissionCancelledBeforeSend: Error {}
+
 /// The one set of rules for how a conversion-register row moves between EZZK submission
 /// states. The ZaKo flow, the Register screen and the periodic checker all go through it,
 /// so a record whose outcome is unknown is never sent twice and a missed day is noticed.
@@ -112,6 +115,8 @@ public struct EZZKSubmissionCoordinator: Sendable {
             updated.ezzkResultDescription = nil
             // A lookup from an earlier attempt must not delay the first check of this one.
             updated.lastLookupAt = nil
+        } catch is EZZKSubmissionCancelledBeforeSend {
+            return record
         } catch let error as EZZKError {
             apply(error, to: &updated)
         } catch {

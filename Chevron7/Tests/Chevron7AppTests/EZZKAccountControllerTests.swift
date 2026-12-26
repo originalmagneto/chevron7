@@ -87,6 +87,54 @@ final class EZZKAccountControllerTests: XCTestCase {
         XCTAssertFalse(controller.hasStoredCredentials)
     }
 
+    func testSignOutDuringSharedLoginStopsThePendingReceive() async throws {
+        let store = MemoryCredentialStore()
+        try store.save(.init(login: "test", password: "test"), environment: .sandbox)
+        let transport = GatedTransport(reply: loginSucceeded)
+        let controller = makeController(mode: .test, store: store, factory: { _ in transport })
+        let coordinator = EZZKSubmissionCoordinator(submitter: controller.service,
+            lookup: EZZKRecordLookupFunction { _, _ in throw EZZKError.notConfigured })
+        let row = EvidenceRecord(status: .queuedForSubmission, direction: .paperToElectronic,
+                                 originalName: "Original", newDocumentName: "Test.pdf",
+                                 evidenceNumber: "1563-260924-1", fingerprintSHA256Hex: "ab",
+                                 attestationXML: "<x/>", conversionTime: Date(), performingPersonName: "Test",
+                                 securityElementCount: 0, totalPages: 1, totalSheets: 1, ezzkMode: .test)
+
+        let send = Task { await coordinator.submit(row, container: Data("synthetic".utf8)) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while transport.requestCount == 0, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(transport.requestCount, 1)
+        controller.signOut()
+        transport.release()
+        let stopped = await send.value
+
+        XCTAssertEqual(transport.requestCount, 1, "only the already-started login reached the transport")
+        XCTAssertEqual(stopped.status, .queuedForSubmission)
+        XCTAssertEqual(stopped.updatedAt, row.updatedAt)
+        XCTAssertFalse(controller.hasStoredCredentials)
+    }
+
+    func testReplacedAccountRevokesRetainedServiceAndNewLoginStillWorks() async throws {
+        let store = MemoryCredentialStore()
+        try store.save(.init(login: "previous", password: "test"), environment: .sandbox)
+        let transport = ScriptedTransport([loginSucceeded, numbersReply, loginSucceeded, loginSucceeded, numbersReply])
+        let controller = makeController(mode: .test, store: store, factory: { _ in transport })
+        let original = controller.service
+        _ = try await original.requestEvidenceNumbers(count: 1)
+
+        await controller.signIn(login: "replacement", password: "test")
+        do {
+            _ = try await original.requestEvidenceNumbers(count: 1)
+            XCTFail("the previous account's token must be revoked")
+        } catch {
+            XCTAssertEqual(error as? EZZKError, .notConfigured)
+        }
+        XCTAssertEqual(transport.requestCount, 3)
+        let numbers = try await controller.requestTestNumbers()
+        XCTAssertEqual(numbers, ["260917-A"])
+        XCTAssertTrue(try XCTUnwrap(transport.bodies.dropFirst(3).first).contains("replacement"))
+    }
+
     func testProductionServiceRefusesAllocationWithoutNetwork() async {
         let transport = ScriptedTransport([])
         let controller = EZZKAccountController(mode: .production, credentialStore: MemoryCredentialStore(),
