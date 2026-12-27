@@ -335,7 +335,7 @@ private struct Chevron7Commands: Commands {
             .disabled(saveUnsigned == nil)
 
             OpenSettingsButton(section: .signatures) {
-                Label("Grafické podpisy…", systemImage: SettingsSection.signatures.symbol)
+                Label("Vizuálny podpis…", systemImage: SettingsSection.signatures.symbol)
             }
             .accessibilityIdentifier("mac.ink.open")
 
@@ -393,6 +393,11 @@ private struct Chevron7Commands: Commands {
                 openWindow(id: OnboardingWindow.id)
             } label: {
                 Label("Sprievodca Chevron7…", systemImage: "sparkles")
+            }
+            Button {
+                UserDefaults.standard.removeObject(forKey: VisualSignatureHint.seenKey)
+            } label: {
+                Label("Ukázať nápovedy znova", systemImage: "questionmark.bubble")
             }
             OpenSettingsButton(pane: .assistants) {
                 Label("Pluginy pre Codex, Claude Code a MCP…", systemImage: SettingsPane.assistants.symbol)
@@ -579,10 +584,13 @@ struct OpenSettingsButton<Label: View>: View {
     /// The pane or section to show, or neither for the pane Settings remember.
     var pane: SettingsPane? = nil
     var section: SettingsSection? = nil
+    /// For a sheet that has to go away first.
+    var onOpen: () -> Void = {}
     @ViewBuilder var label: () -> Label
 
     var body: some View {
         Button {
+            onOpen()
             SettingsRoute.shared.requested = section.map(SettingsTarget.init(section:))
                 ?? pane.map(SettingsTarget.init(pane:))
             AppDelegate.becomeRegularApp()

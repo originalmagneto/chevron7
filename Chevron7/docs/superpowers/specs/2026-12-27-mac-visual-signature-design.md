@@ -1,6 +1,6 @@
 # Visual signature on the Mac: safe first, then easy to find
 
-Draft of 27 December 2026, waiting for the owner's approval. Branch `feat/mac-visual-signature`, local only. No push, merge or release belongs to this step.
+Approved by the owner on 27 December 2026. Branch `feat/mac-visual-signature`, local only. No push, merge or release belongs to this step.
 
 ## Why
 

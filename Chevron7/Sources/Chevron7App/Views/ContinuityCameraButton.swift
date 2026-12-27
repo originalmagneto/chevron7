@@ -13,17 +13,19 @@ import UniformTypeIdentifiers
 /// The same menu always offers the guide for connecting a device, also when macOS finds none.
 struct ContinuityCameraButton: View {
     let title: String
+    var help = "Naskenujte listinu iPhonom alebo iPadom prihláseným do toho istého Apple účtu."
     let onImport: (Data) -> Void
     @State private var connecting = false
 
     var body: some View {
-        ContinuityCameraControl(title: title, onImport: onImport) { connecting = true }
+        ContinuityCameraControl(title: title, help: help, onImport: onImport) { connecting = true }
             .sheet(isPresented: $connecting) { DeviceConnectionSheet() }
     }
 }
 
 struct ContinuityCameraControl: NSViewRepresentable {
     let title: String
+    var help = ""
     let onImport: (Data) -> Void
     let onConnect: () -> Void
 
@@ -35,7 +37,7 @@ struct ContinuityCameraControl: NSViewRepresentable {
         button.bezelStyle = .push
         button.image = NSImage(systemSymbolName: "iphone", accessibilityDescription: nil)
         button.imagePosition = .imageLeading
-        button.toolTip = "Naskenujte listinu iPhonom alebo iPadom prihláseným do toho istého Apple účtu."
+        button.toolTip = help
         button.onImport = onImport
         button.onConnect = onConnect
         return button

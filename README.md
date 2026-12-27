@@ -98,7 +98,7 @@ Ak podpis zo stránky nejde, otvorte v Chevron7 **Nastavenia ▸ Safari, Chrome 
 
 Nastavenia (⌘,) majú šesť častí: Podpisovanie, Zaručená konverzia, iPhone a mobil, Safari, Chrome a Finder, Asistenti AI a Všeobecné. Konkrétnu voľbu nájdete cez vyhľadávacie pole hore v bočnom paneli. Technické voľby sú na konci každej časti v riadku **Podrobnosti**.
 
-- **Podpisovanie:** pridajte svoj grafický podpis a skontrolujte službu kvalifikovanej časovej pečiatky.
+- **Podpisovanie:** pridajte svoj vizuálny podpis a skontrolujte službu kvalifikovanej časovej pečiatky.
 - **iPhone a mobil:** Autogram v mobile funguje hneď. eIDENTITA potrebuje jednorazové nastavenie na portáli Autogram, ktorým vás prevedie **Nastaviť eIdentitu…**.
 - **Zaručená konverzia:** vyplňte svoje údaje do doložky, zadajte prihlasovacie údaje do EZZK a kliknite na **Pripojiť k EZZK**. Chevron7 sa pripojí k ostrej evidencii jedným krokom.
 

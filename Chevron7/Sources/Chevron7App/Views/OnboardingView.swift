@@ -797,7 +797,7 @@ struct FeatureCard: Identifiable, Equatable {
                     title: "Náhľad formulára z portálu",
                     text: "Pred podpisom na portáli vidíte celé PDF aj formulár s prílohami."),
         FeatureCard(id: "visible-signature", symbol: "signature",
-                    title: "Viditeľný podpis",
+                    title: "Vizuálny podpis",
                     text: "Meno a dátum alebo obrázok podpisu, umiestnený priamo v náhľade."),
         FeatureCard(id: "verify", symbol: "checkmark.seal",
                     title: "Overenie podpisov",

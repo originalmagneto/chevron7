@@ -633,6 +633,10 @@ struct RootView: View {
         .contentShape(Rectangle())
     }
 
+    static func pageCount(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "strana" : (2...4).contains(count) ? "strany" : "strán")"
+    }
+
     private var subtitle: String {
         switch selection {
         case .signing:
@@ -641,7 +645,10 @@ struct RootView: View {
             case .intake:
                 return "výber dokumentu · \(mode)"
             case .prepare:
-                return "nastavenie podpisu · \(mode)"
+                guard let name = signingStore.sourceURL?.lastPathComponent, signingStore.document != nil else {
+                    return "nastavenie podpisu · \(mode)"
+                }
+                return "\(name) · \(Self.pageCount(signingStore.analysis.totalPages)) · \(mode)"
             case .done:
                 return "podpísané · \(mode)"
             }
@@ -674,7 +681,8 @@ struct RootView: View {
         switch selection {
         case .signing:
             SigningFlowView(store: signingStore, openFiles: openMoreFiles,
-                            assistantTip: assistantReminder)
+                            assistantTip: assistantReminder,
+                            missingDriver: model.cardReader.missingDriver)
         case .documents:
             DocumentsView(canOpen: signingStore.canOpenDocuments, watcher: model.documentWatcher) { url in
                 selection = .signing

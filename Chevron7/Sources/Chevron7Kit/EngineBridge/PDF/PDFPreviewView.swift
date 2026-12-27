@@ -9,10 +9,13 @@ public struct PDFPreviewView: NSViewRepresentable {
     @Binding public var placement: VisibleSignaturePlacement?
     public var cardPreview: NSImage?
     var preloadDocument: PDFDocument?
+    /// A new value scrolls to the placement once, so a mark on the last page is seen at once.
+    var revealRequest = 0
 
     @MainActor
     public final class Coordinator: NSObject {
         var loadedURL: URL?
+        var revealed = 0
         weak var overlay: PDFPlacementOverlayView?
         weak var pdfView: PDFView?
         var placementBinding: Binding<VisibleSignaturePlacement?>?
@@ -65,7 +68,9 @@ public struct PDFPreviewView: NSViewRepresentable {
         self.preloadDocument = nil
     }
 
-    public init(document: PDFDocument, placement: Binding<VisibleSignaturePlacement?>, cardPreview: NSImage?) {
+    public init(document: PDFDocument, placement: Binding<VisibleSignaturePlacement?>, cardPreview: NSImage?,
+                revealRequest: Int = 0) {
+        self.revealRequest = revealRequest
         self.url = URL(fileURLWithPath: "/dev/null")
         self._placement = placement
         self.cardPreview = cardPreview
@@ -94,10 +99,24 @@ public struct PDFPreviewView: NSViewRepresentable {
             nsView.pdfView.document = preloadDocument ?? PDFDocument(url: url)
             coordinator.loadedURL = url
             coordinator.observe(nsView.pdfView)
+        } else if let preloadDocument, nsView.pdfView.document !== preloadDocument {
+            // Another document of the queue in the same window.
+            nsView.pdfView.document = preloadDocument
+            coordinator.revealed = 0
+            coordinator.observe(nsView.pdfView)
         }
         nsView.overlay.placement = placement
         nsView.overlay.cardPreview = cardPreview
         nsView.overlay.refresh()
+        if coordinator.revealed != revealRequest {
+            guard let placement, let page = nsView.pdfView.document?.page(at: placement.pageIndex) else { return }
+            coordinator.revealed = revealRequest
+            // After the layout pass: a document just set has no sizes to scroll by yet.
+            DispatchQueue.main.async { [weak nsView] in
+                guard let nsView else { return }
+                nsView.reveal(placement, on: page)
+            }
+        }
     }
 
     public static func dismantleNSView(_ nsView: PDFPreviewContainerView, coordinator: Coordinator) {
@@ -107,6 +126,15 @@ public struct PDFPreviewView: NSViewRepresentable {
 }
 
 public final class PDFPreviewContainerView: NSView {
+    /// Shows the place with some of the page around it.
+    func reveal(_ placement: VisibleSignaturePlacement, on page: PDFPage) {
+        let crop = page.bounds(for: .cropBox)
+        let place = PDFCoordinateConverter().pageRect(placement.pageRect, in: crop)
+        pdfView.layoutDocumentView()
+        pdfView.go(to: place.insetBy(dx: -40, dy: -120).intersection(crop), on: page)
+        overlay.refresh()
+    }
+
     public let pdfView = PDFView()
     public let overlay = PDFPlacementOverlayView()
 

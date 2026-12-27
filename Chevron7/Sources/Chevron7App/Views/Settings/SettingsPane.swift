@@ -28,7 +28,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .signing: "Grafické podpisy, časová pečiatka a PDF/A"
+        case .signing: "Vizuálny podpis, časová pečiatka a PDF/A"
         case .conversion: "Kto konvertuje, účet EZZK a kontrola skenov"
         case .mobile: "Podpis občianskym preukazom a spoločné dokumenty"
         case .browserFinder: "Podpisovanie na portáloch a priamo zo súborov"

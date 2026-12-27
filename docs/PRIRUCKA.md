@@ -41,9 +41,38 @@ Nástroje Chevron7 v tomto režime pracujú so spoločným priečinkom `~/Chevro
 
 1. Otvorte PDF cez `⌘O`, potiahnutím do okna, dvojklikom alebo cez **Otvoriť v** vo Finderi. Vo Finderi môžete použiť aj samostatnú rýchlu akciu. Pri podpise v okne aplikácie sa výsledok uloží vedľa pôvodného súboru s príponou `_podpisane`. Ak tam už taký súbor je, nový dostane číslo, napríklad `zmluva_podpisane (2).pdf`. Ak do priečinka nemožno zapisovať alebo ak z inej aplikácie potiahnete obrázok či dokument bez pôvodnej cesty, výsledok nájdete vo výstupnom priečinku aplikácie.
 2. Ak vyberiete alebo potiahnete do okna viac PDF naraz, otvorí sa [kontrola dávky](#dávkové-podpisovanie). Ak ste ich pridávali po jednom, použite vo fronte **Podpísať všetky**. Kontajner ASiC-E otvorte samostatne.
-3. Vyberte formát, certifikát a voliteľne vizuálny podpis a kvalifikovanú časovú pečiatku.
+3. Ak má byť podpis aj viditeľný na strane, kliknite pod dokumentom na **[Vložiť podpis…](#vizuálny-podpis)**. V paneli vyberte formát, certifikát a prípadne časovú pečiatku.
 4. Podpíšte cez **Podpísať KEP** (karta v čítačke) alebo telefónom (občiansky preukaz s NFC). Tlačidlo sa volá **Podpísať na iPhone**, ak dokument vie prevziať váš iPhone s Chevron7, inak **Podpísať mobilom**.
-5. Skontrolujte výsledok. Obrazovka po podpise ukáže podpisy dokumentu a ich overenie.
+   Ak sa podpísať ešte nedá, dôvod je pri tlačidle, napríklad **Vložte občiansky preukaz alebo kartu do čítačky.** Dlhšiu správu otvorí **Celá správa**.
+5. Skontrolujte výsledok. Obrazovka po podpise ukáže podpisy dokumentu a ich overenie. Povie aj to, či je vizuálny podpis na strane.
+
+### Vizuálny podpis
+
+Vizuálny podpis je obrázok vášho podpisu alebo meno a čas na strane PDF. Elektronický podpis nenahrádza, ten pridá až karta alebo telefón. Vkladá sa **pred podpísaním**.
+
+Riadok **Vizuálny podpis** pod dokumentom vždy ukazuje, či na strane je. Kliknite na **Vložiť podpis…**. Keď už podpis máte uložený, vloží sa rovno. Prvýkrát si vyberiete:
+
+| Možnosť | Ako funguje |
+|---|---|
+| **Odfotiť iPhonom** | Podpíšte sa na biely papier a odfoťte ho. Mac z obrázka odstráni papier. |
+| **Nakresliť** | Myšou alebo na trackpade. |
+| **Vybrať obrázok** | PNG, JPEG alebo PDF. Pri PDF s viacerými stranami vyberiete stranu. |
+| **Iba meno a čas** | Bez obrázka. Na strane vidíte presne to, čo sa vloží. |
+
+Pred vložením uvidíte, ako bude podpis vyzerať. Ak sa papier odstránil zle, prepínač **Odstrániť papier z pozadia** vypnite alebo skúste novú fotku.
+
+Podpis sa umiestni na voľné miesto pod textom na poslednej strane. Ak tam miesto nie je, riadok napíše **Skontrolujte, či neprekrýva text.** Na strane ho posuniete, zväčšíte aj otočíte myšou. Iný podpis, stranu alebo vzhľad vyberiete cez **Zmeniť…**, tam je aj **Vrátiť na pôvodné miesto**. **Odobrať** ho zo strany odstráni, uložený podpis ostane.
+
+Čo je dobré vedieť:
+
+- Do už podpísaného dokumentu ho pri podpise v kontajneri ASiC-E ani pri podpise mobilom vložiť nemožno, zmenil by podpísaný obsah.
+- Ak sú v PDF poznámky, ktorých text by sa stratil, Chevron7 to povie pred podpísaním. Podpíšte ho kartou vo formáte PAdES alebo bez vizuálneho podpisu.
+- Pri ASiC-E a podpise mobilom sa strany s vizuálnym podpisom zapíšu nanovo. Text ostane, no odkazy v dokumente, záložky a vypĺňacie polia už nebudú aktívne. Vyplnené hodnoty ostanú viditeľné. Pri PAdES kartou sa pôvodné PDF nemení, podpis sa iba pridá.
+- Pri podpise cez Chevron7 na iPhone sa vizuálny podpis z Macu neprenesie. Mac to pred odoslaním povie a podpísať môžete bez neho.
+
+Uložené podpisy spravujete v **Nastavenia ▸ Podpisovanie ▸ Vizuálny podpis**, aj bez otvoreného dokumentu, alebo cez **Súbor ▸ Vizuálny podpis…**. Ceruzkou podpis pomenujete. Odstránený sa presunie do priečinka, ktorý otvoríte cez **Odstránené vo Finderi**, a vrátite ho cez **Pridať podpis…**.
+
+Nápovedu pri prvom otvorení dokumentu zobrazíte znova cez **Pomocník ▸ Ukázať nápovedy znova**.
 
 ### Sken z iPhonu na podpis
 
@@ -108,8 +137,6 @@ Pri občianskom preukaze sa BOK zadáva v okne eID klienta; pri ostatných kart�
 
 ### Časová pečiatka
 
-Obrázky vlastnoručného podpisu spravujete v **Nastavenia ▸ Podpisovanie ▸ Grafické podpisy**, aj bez otvoreného dokumentu. Otvoríte ich aj cez **Súbor ▸ Grafické podpisy…** alebo pri podpisovaní cez **Spravovať grafické podpisy…**. Pridáte tam PNG, JPEG alebo prvú stranu PDF. Ceruzkou obrázok pomenujete, názov sa ukladá už počas písania. Odstránený obrázok sa presunie do priečinka, ktorý otvoríte cez **Odstránené vo Finderi**. Vrátite ho cez **Pridať podpis…**. Pri podpisovaní PDF potom vyberiete, ktorý obrázok sa na stranu umiestni. Obrázok nenahrádza elektronický podpis.
-
 Kvalifikovanú časovú pečiatku zapnete prepínačom pri podpise, v dávke aj v Nastaveniach (Podpisovanie). Ponuka obsahuje iba kvalifikované služby (predvolené Sectigo Qualified, BOSA, ktorá vo svojich podmienkach uvádza nekomerčné použitie, a CA Disig, ktorá vyžaduje zmluvu s Disigom) a vlastné adresy; pri vlastnej adrese aplikácia upozorní, že jej kvalifikáciu nevie overiť. Bez pečiatky sa podpisuje úrovňou B, rovnako ako v aplikácii Autogram. Pri podpise mobilom pridáva pečiatku služba v telefóne a obrazovka po podpise ukáže autoritu, ktorú overenie v pečiatke našlo.
 
 ### Dávkové podpisovanie
@@ -123,7 +150,7 @@ Kvalifikovanú časovú pečiatku zapnete prepínačom pri podpise, v dávke aj 
 | Názov kontajnera | Pri spoločnom kontajneri predvyplnený ako `<prvý dokument>_podpisane`. Nepovolené znaky sa nahradia a existujúci súbor sa nikdy neprepíše (pridá sa „(2)“). |
 | Časová pečiatka | Zapína sa priamo v dávke, s výberom služby. Pri viacerých PDF sa namiesto Sectigo použije BOSA, lebo Sectigo žiada medzi pečiatkami odstup aspoň 15 sekúnd. Kontajnery ASiC-E ostávajú na Sectigo, preto je pri väčšej dávke vhodnejší jeden spoločný kontajner. Neplatná adresa služby nechá dávku pripravenú, ale nedovolí ju spustiť. |
 | PDF/A | Konverzia do PDF/A pred podpisom. Už podpísané PDF sa nekonvertujú ani nepečiatkujú. |
-| Vizuálna pečiatka | Preberá sa z náhľadu dokumentu (umiestnenie a vzhľad). |
+| Vizuálny podpis | Preberá sa z náhľadu dokumentu (umiestnenie a vzhľad). |
 
 Riadok **Výstup** vždy povie, čo vznikne, napríklad „3 kontajnery, každý dokument vo vlastnom …_podpisane.asice“. Po spustení sa voľby zamknú; rovnaké údaje zapíše aj **Exportovať protokol…**. Kontajnery ASiC-E sa do dávky nepridávajú, podpisujú sa samostatne.
 
@@ -144,7 +171,7 @@ Bez čítačky podpíšete dokument občianskym preukazom s NFC a iPhonom. Tlač
 | Čo platí | Detail |
 |---|---|
 | Formát a pečiatka | Rovnaké voľby ako pri karte: podpis v PDF alebo kontajner ASiC-E. Zapnutú časovú pečiatku pridá služba mobilu, nie autorita z Nastavení. |
-| Vizuálny podpis | Vpáli sa do PDF lokálne ešte pred odoslaním. |
+| Vizuálny podpis | Pri Autograme v mobile a eIDENTITE sa do PDF vloží na Macu ešte pred odoslaním. Pri Chevron7 na iPhone sa neprenáša. |
 | Zaručená konverzia | Vyžaduje mandátny certifikát, ktorý mobil nemá. Podpis z mobilu bez neho aplikácia odmietne, nič neuloží a evidenciu nezmení. ZaKo mobilom je dostupná len v skúšobnom režime EZZK. |
 | Hranice | Mobil číta len občiansky preukaz, nie kartu SAK. |
 

@@ -9,6 +9,9 @@ struct NearbySigningSheet: View {
     @State private var issue: String?
     @State private var forgetAlert = false
     @State private var running = false
+    /// The mark on the Mac's page does not travel to the iPhone. The person says yes to that first.
+    @State private var acceptsNoMark = false
+    private var asksAboutMark: Bool { store.takesVisualMark && !acceptsNoMark && !running && issue == nil }
     private var session: NearbySession { flow.session }
     private var container: Bool { store.sourceSignatureKind == .asicContainer }
 
@@ -30,6 +33,9 @@ struct NearbySigningSheet: View {
             Divider()
             if let issue {
                 Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            } else if asksAboutMark {
+                Text("Podpis cez iPhone bude bez vizuálneho podpisu.").font(.headline)
+                Text("iPhone podpíše pôvodný dokument. Obrázok, ktorý ste na Macu vložili na stranu, v ňom nebude.")
             } else if running {
                 progress
             } else {
@@ -41,7 +47,11 @@ struct NearbySigningSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 if issue == nil {
-                    if !running {
+                    if asksAboutMark {
+                        Button("Podpísať bez neho") { acceptsNoMark = true }
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                    } else if !running {
                         Button("Odoslať na iPhone") {
                             running = true
                             Task {
@@ -76,6 +86,7 @@ struct NearbySigningSheet: View {
 
     private var cancelLabel: String {
         if flow.saved { return "Zavrieť" }
+        if asksAboutMark { return "Zrušiť" }
         if case .compare = session.phase { return "Číslice nesedia" }
         return running ? "Zrušiť prenos" : "Zavrieť"
     }
@@ -99,7 +110,7 @@ struct NearbySigningSheet: View {
         }
         Text(container
              ? "Podpis vždy dostane časovú pečiatku Sectigo. Služba dostane iba odtlačok podpisu a uvidí IP adresu iPhonu."
-             : "Pre tento podpis použijeme PAdES bez viditeľnej pečiatky a bez prevodu na PDF/A. Časovú pečiatku pridá iPhone. Vydá ju Sectigo, pri staršej verzii aplikácie BOSA. Služba dostane iba odtlačok podpisu a uvidí IP adresu iPhonu.")
+             : "Pre tento podpis použijeme PAdES bez vizuálneho podpisu a bez prevodu na PDF/A. Časovú pečiatku pridá iPhone. Vydá ju Sectigo, pri staršej verzii aplikácie BOSA. Služba dostane iba odtlačok podpisu a uvidí IP adresu iPhonu.")
             .font(.callout).foregroundStyle(.secondary)
         Text(container
              ? "Po podpise sa súbor .asice aj s údajmi z certifikátu vráti na tento Mac. Na iPhone treba aktuálnu verziu Chevron7."

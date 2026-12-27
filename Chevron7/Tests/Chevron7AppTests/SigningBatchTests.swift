@@ -700,7 +700,7 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertTrue(store.batchCanStart)
         XCTAssertEqual(store.batchItems.map(\.stampPageIndex), [0, 1])
         XCTAssertEqual(store.batchItems[0].stampNote,
-                       "Vizuálna pečiatka: posledná strana (1), dokument nemá stranu 2.")
+                       "Vizuálny podpis: posledná strana (1), dokument nemá stranu 2.")
         XCTAssertNil(store.batchItems[1].stampNote)
 
         await store.startBatch()
@@ -747,8 +747,8 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(store.batchItems.map(\.stampPageIndex), [11, 4, 1])
         XCTAssertEqual(store.batchItems.map(\.stampNote), [
             nil,
-            "Vizuálna pečiatka: posledná strana (5).",
-            "Vizuálna pečiatka: posledná strana (2).",
+            "Vizuálny podpis: posledná strana (5).",
+            "Vizuálny podpis: posledná strana (2).",
         ])
 
         await store.startBatch()
@@ -827,7 +827,7 @@ final class SigningBatchTests: XCTestCase {
 
         XCTAssertEqual(store.batchItems.map(\.state), [.pending, .pending])
         XCTAssertNotNil(store.batchItems[1].plannedOutputURL)
-        XCTAssertEqual(store.batchItems[1].stampNote, "Bez vizuálnej pečiatky, podľa vašej voľby.")
+        XCTAssertEqual(store.batchItems[1].stampNote, "Bez vizuálneho podpisu, podľa vašej voľby.")
         XCTAssertTrue(store.batchCanStart)
         await store.startBatch()
         XCTAssertEqual(store.batchItems.map(\.state), [.signed, .signed])

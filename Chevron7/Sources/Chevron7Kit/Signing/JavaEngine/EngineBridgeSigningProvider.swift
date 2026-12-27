@@ -722,7 +722,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
 
         var appearanceRequest: VisibleSignatureRequest?
         if wantsPAdES, let stamp = request.visualStamp {
-            statusLog("Renderujem grafický podpis…")
+            statusLog("Pripravujem vizuálny podpis…")
             appearanceRequest = try self.visibleAppearance(for: stamp,
                                                            certificateDisplayName: signerName,
                                                            qualification: signerQualification,
@@ -815,7 +815,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                !Self.addsVisibleSignatureField(signed: signedData, source: request.pdfData) {
                 timeline.mark("output")
                 throw SigningError.signingFailed(
-                    "Podpis je v PDF, ale vizuálna pečiatka v ňom nie je viditeľná. Umiestnite pečiatku na stránke znova alebo podpíšte bez prevodu do PDF/A.")
+                    "Podpis je v PDF, ale vizuálny podpis v ňom nevidno. Umiestnite ho na strane znova alebo podpíšte bez prevodu do PDF/A.")
             }
             timeline.mark("output")
             outcome = "completed"
@@ -881,7 +881,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             pageRect = converter.cropBoxLocalRect(displayed: kept, cropBox: cropBox, pageRotation: page.rotation)
         }
         guard pageRect.width > 8, pageRect.height > 8 else {
-            throw SigningError.signingFailed("Vizuálna pečiatka je mimo strany dokumentu, po prevode do PDF/A sa mohli zmeniť rozmery strany. Umiestnite pečiatku znova a skúste to ešte raz.")
+            throw SigningError.signingFailed("Vizuálny podpis je mimo strany dokumentu, po prevode do PDF/A sa mohli zmeniť rozmery strany. Umiestnite ho znova a skúste to ešte raz.")
         }
         let fieldRect = Self.fieldRect(for: pageRect, cropBox: cropBox, pageRotation: page.rotation,
                                        degrees: stamp.rotationDegrees, layout: stamp.layout)
@@ -921,7 +921,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                         pageRotation: page.rotation,
                         layout: stamp.layout)
         } catch {
-            throw SigningError.signingFailed("Náhľad grafického podpisu sa nepodarilo vyrenderovať.")
+            throw SigningError.signingFailed("Vizuálny podpis sa nepodarilo vykresliť.")
         }
 
         let field = PDFCoordinateConverter().dssField(fieldRect, pageIndex: pageIndex, cropBox: cropBox,
@@ -1101,7 +1101,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 + "Vyberte inú autoritu časovej pečiatky (z inej krajiny) alebo to skúste neskôr."
         }
         if code("TRUSTED_LIST_UNAVAILABLE") {
-            return "EU zoznam dôveryhodných CA sa nepodarilo stiahnuť. Zapnite internet a skúste znova; vizuálna pečiatka tento zoznam potrebuje."
+            return "EU zoznam dôveryhodných CA sa nepodarilo stiahnuť. Zapnite internet a skúste znova; vizuálny podpis tento zoznam potrebuje."
         }
         if code("PDFA_INVALID") {
             return "Výsledný PDF nespĺňa PDF/A-3b, preto nebol podpísaný. Zvoľte výstup ako kontajner ASiC-E alebo dokument skúste previesť znova."

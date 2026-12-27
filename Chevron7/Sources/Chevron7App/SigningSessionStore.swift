@@ -83,6 +83,8 @@ final class SigningSessionStore {
     private(set) var isSigningViaMobile = false
     /// Whether the last signature from `sign` carries a qualified timestamp, for the result screen.
     private(set) var lastSignatureTimestamped = false
+    /// What a person sees on the page of the result. Nil for a container or an output reopened later.
+    private(set) var lastVisualMark: VisualMarkOutcome?
     /// Whether the last signature from `sign` asked for a timestamp inside the signed data.
     private(set) var lastSignatureContentTimestamped = false
     /// How the phone signed the last document, nil when the card did; the done screen
@@ -144,7 +146,7 @@ final class SigningSessionStore {
     /// Page count of the document the stamp was placed on. A batch reads it to tell
     /// "the last page" from "page N" when its documents have other lengths.
     var visualPlacementPageCount: Int?
-    var visualSignatureLayout: VisibleSignatureLayout = .detailed
+    var visualSignatureLayout: VisibleSignatureLayout = .compact
     /// Hidden text or files of the open PDF that drawing its pages again would lose.
     private(set) var visualMarkObstacle: VisualMarkObstacle?
 
@@ -767,7 +769,7 @@ final class SigningSessionStore {
         }
     }
 
-    /// Certifikát musí byť známy pred vykreslením grafického podpisu.
+    /// Certifikát musí byť známy pred vykreslením vizuálneho podpisu.
     /// An eID reads its certificates with an empty PIN: the engine asks the eID client
     /// for the BOK in its own window.
     func resolveCertificateForPreview(force: Bool = false) async {
@@ -1333,6 +1335,13 @@ final class SigningSessionStore {
             }
 
             resultIdentity = signingIdentity
+            if sourceKind == .asicContainer {
+                lastVisualMark = nil
+            } else if visualStampWasPreapplied || (visualStamp != nil && !signingProviderIsDemo) {
+                lastVisualMark = .page(stampPage + 1)
+            } else {
+                lastVisualMark = visualStamp == nil ? .absent : .demo
+            }
             result = signed
             statusText = ""
             step = .done
@@ -2062,7 +2071,7 @@ final class SigningSessionStore {
         batchItems[index].stampUnavailable = false
         batchItems[index].stampOmitted = true
         batchItems[index].stampPageIndex = nil
-        batchItems[index].stampNote = "Bez vizuálnej pečiatky, podľa vašej voľby."
+        batchItems[index].stampNote = "Bez vizuálneho podpisu, podľa vašej voľby."
         batchFailedCount = batchCounts.failed
         let planningError = planBatchOutputs(for: snapshot)
         batchOptionsError = Self.batchOptionsError(for: snapshot) ?? planningError
@@ -2217,10 +2226,10 @@ final class SigningSessionStore {
         if let chosenDocumentPageCount, chosenDocumentPageCount > 0,
            chosen >= chosenDocumentPageCount - 1 {
             guard lastPage != chosen else { return (lastPage, nil) }
-            return (lastPage, "Vizuálna pečiatka: posledná strana (\(targetPageCount)).")
+            return (lastPage, "Vizuálny podpis: posledná strana (\(targetPageCount)).")
         }
         guard chosen > lastPage else { return (chosen, nil) }
-        return (lastPage, "Vizuálna pečiatka: posledná strana (\(targetPageCount)), "
+        return (lastPage, "Vizuálny podpis: posledná strana (\(targetPageCount)), "
             + "dokument nemá stranu \(chosen + 1).")
     }
 
@@ -2386,6 +2395,7 @@ final class SigningSessionStore {
         clientMissedReceipt = false
         lastSignatureTimestamped = false
         lastSignatureContentTimestamped = false
+        lastVisualMark = nil
         lastTimestampAuthority = nil
         lastTimestampQualification = nil
         pdfaPrepared = false

@@ -25,9 +25,13 @@ public final class SignaturePlacementState {
     public private(set) var usesName = false
     /// Exactly what the preview shows. Nil while there is nothing to draw.
     public private(set) var artwork: VisualMarkArtwork?
-    public private(set) var layout: VisibleSignatureLayout = .detailed
+    public private(set) var layout: VisibleSignatureLayout = .compact
     public var isEnabled = false
     public var placement: VisibleSignaturePlacement?
+    /// The page had no empty place for the mark. Stays until the person moves it.
+    public private(set) var mayCoverContent = false
+    /// Goes up when the preview should show the place, not when the person drags the mark.
+    public private(set) var revealRequest = 0
     public private(set) var pageCount = 0
     public private(set) var cardContent: VisibleSignatureCardContent?
     public private(set) var cardPreview: NSImage?
@@ -71,16 +75,24 @@ public final class SignaturePlacementState {
 
     // MARK: - Selection & editing
 
-    public func importArtwork(from sourceURL: URL, pdfPageIndex: Int = 0) throws {
-        let asset: SignatureAsset
-        if sourceURL.pathExtension.lowercased() == "pdf" {
-            asset = try assetStore.importPDF(sourceURL, pageIndex: pdfPageIndex)
-        } else {
-            asset = try assetStore.importImage(sourceURL)
-        }
+    /// Saves a new picture and puts it on the page.
+    public func add(_ image: CGImage) throws {
+        let asset = try assetStore.add(image)
         refreshAssets()
         select(asset)
         NotificationCenter.default.post(name: SignatureAssetStore.libraryChanged, object: nil)
+    }
+
+    /// One click: what the person used last, or the newest picture. False when there is nothing yet.
+    @discardableResult
+    public func insertLast() -> Bool {
+        refreshAssets()
+        if let asset = selectedAsset ?? (usesName ? nil : assets.last) {
+            select(asset)
+        } else if usesName {
+            selectName()
+        }
+        return isEnabled && artwork != nil
     }
 
     public func select(_ asset: SignatureAsset) {
@@ -102,30 +114,15 @@ public final class SignaturePlacementState {
         let kept = isEnabled ? placement : nil
         isEnabled = true
         refreshPreview()
-        placement = artwork == nil ? nil : (kept == nil ? defaultPlacement() : refittedPlacement() ?? defaultPlacement())
-        persistPreferences()
-    }
-
-    /// Neither a picture nor the name: nothing is drawn.
-    public func setNothing() {
-        selectedAsset = nil
-        usesName = false
-        clearComposition()
-        persistPreferences()
-    }
-
-    public func delete(_ asset: SignatureAsset) throws {
-        guard !Self.sessions.allObjects.contains(where: {
-            $0 !== self && $0.document != nil && $0.isEnabled && $0.selectedAsset?.id == asset.id
-        }) else { throw CocoaError(.fileWriteNoPermission) }
-        try assetStore.retire(asset)
-        if selectedAsset?.id == asset.id {
-            selectedAsset = nil
-            clearComposition()
-            persistPreferences()
+        if artwork == nil {
+            placement = nil
+        } else if kept == nil {
+            placeOnBlankSpace()
+            revealRequest += 1
+        } else {
+            placement = refittedPlacement() ?? kept
         }
-        refreshAssets()
-        NotificationCenter.default.post(name: SignatureAssetStore.libraryChanged, object: nil)
+        persistPreferences()
     }
 
     public func setEnabled(_ enabled: Bool) {
@@ -135,26 +132,48 @@ public final class SignaturePlacementState {
         if !isEnabled {
             placement = nil
         } else if placement == nil {
-            placement = defaultPlacement()
+            placeOnBlankSpace()
         }
         persistPreferences()
     }
 
     public func update(placement newValue: VisibleSignaturePlacement?) {
+        if newValue != placement { mayCoverContent = false }
         placement = newValue
         persistPreferences()
     }
 
-    public func selectPage(_ pageIndex: Int) {
-        guard var current = placement, pageCount > 0 else { return }
-        current.pageIndex = min(max(pageIndex, 0), pageCount - 1)
-        update(placement: current)
+    /// Back to the place the app chose, upright and in its first size.
+    public func resetPlacement() {
+        guard isEnabled, artwork != nil else { return }
+        placeOnBlankSpace()
+        revealRequest += 1
+        persistPreferences()
     }
 
-    public func resetRotation() {
-        guard var current = placement else { return }
-        current.rotationDegrees = 0
-        update(placement: current)
+    /// Scrolls the preview to the mark.
+    public func reveal() {
+        if placement != nil { revealRequest += 1 }
+    }
+
+    private func placeOnBlankSpace() {
+        let found = blankPlace()
+        placement = found?.placement
+        mayCoverContent = found.map { !$0.isFree } ?? false
+    }
+
+    public func selectPage(_ pageIndex: Int) {
+        guard var current = placement, pageCount > 0 else { return }
+        let target = min(max(pageIndex, 0), pageCount - 1)
+        guard target != current.pageIndex else { return }
+        guard let page = document?.page(at: target) else { return }
+        // Another page has other text, so the mark looks for its place again.
+        guard let found = BlankSpaceFinder().place(on: page, aspect: aspect) else { return }
+        current = VisibleSignaturePlacement(pageIndex: target, pageRect: found.rect, rotationDegrees: 0)
+        placement = current
+        mayCoverContent = !found.isFree
+        revealRequest += 1
+        persistPreferences()
     }
 
     /// Sets the signer, certificate, and timestamp content shown in the card.
@@ -188,25 +207,31 @@ public final class SignaturePlacementState {
               let page = document?.page(at: min(max(current.pageIndex, 0), max(pageCount - 1, 0))) else {
             return nil
         }
+        let converter = PDFCoordinateConverter()
         let cropBox = page.bounds(for: .cropBox)
-        guard cropBox.width > 0, cropBox.height > 0 else { return nil }
-        let size = cardPreview?.size ?? VisibleSignatureRenderer.cardSize(for: layout)
-        let aspect = size.width / max(size.height, 1)
+        let shown = converter.displayedSize(of: cropBox, pageRotation: page.rotation)
+        guard shown.width > 0, shown.height > 0 else { return nil }
+        let place = converter.displayedRect(current.pageRect, cropBox: cropBox, pageRotation: page.rotation)
         let cap = VisibleSignatureRenderer.cardSize(for: layout)
-        var width = min(current.pageRect.width, cropBox.width, cap.width)
+        var width = min(place.width * shown.width, shown.width, cap.width)
         var height = width / aspect
-        if height > min(cropBox.height, cap.height) {
-            height = min(cropBox.height, cap.height)
+        if height > min(shown.height, cap.height) {
+            height = min(shown.height, cap.height)
             width = height * aspect
         }
-        var x = current.pageRect.midX - width / 2
-        var y = current.pageRect.minY
-        x = min(max(x, 0), cropBox.width - width)
-        y = min(max(y, 0), cropBox.height - height)
-        current.pageRect = CGRect(x: x, y: y, width: width, height: height)
+        let x = min(max((place.x + place.width / 2) * shown.width - width / 2, 0), shown.width - width)
+        let y = min(max((place.y + place.height) * shown.height - height, 0), shown.height - height)
+        current.pageRect = converter.cropBoxLocalRect(
+            displayed: NormalizedRect(x: x / shown.width, y: y / shown.height,
+                                      width: width / shown.width, height: height / shown.height),
+            cropBox: cropBox, pageRotation: page.rotation)
         return current
     }
 
+    private var aspect: CGFloat {
+        let size = cardPreview?.size ?? VisibleSignatureRenderer.cardSize(for: layout)
+        return size.width / max(size.height, 1)
+    }
 
     public func clearComposition() {
         isEnabled = false
@@ -214,29 +239,16 @@ public final class SignaturePlacementState {
         cardContent = nil
         cardPreview = nil
         artwork = nil
+        mayCoverContent = false
     }
 
     // MARK: - Rendering
 
-    public func defaultPlacement() -> VisibleSignaturePlacement? {
-        guard pageCount > 0, let page = document?.page(at: pageCount - 1) else { return nil }
-        let cropBox = page.bounds(for: .cropBox)
-        guard cropBox.width > 0, cropBox.height > 0 else { return nil }
-        let aspectRatio = (cardPreview?.size ?? selectedAsset.flatMap {
-            NSImage(contentsOf: assetStore.fileURL(for: $0))?.size
-        }).map { max($0.width / max($0.height, 1), 1) } ?? (VisibleSignatureRenderer.cardSize(for: layout).width / VisibleSignatureRenderer.cardSize(for: layout).height)
-        let card = VisibleSignatureRenderer.cardSize(for: layout)
-        let maxWidth = min(cropBox.width, layout == .compact ? card.width : 420)
-        let maxHeight = min(cropBox.height, layout == .compact ? card.height : 180)
-        let width = min(maxWidth, maxHeight * aspectRatio)
-        let height = width / aspectRatio
-        return VisibleSignaturePlacement(
-            pageIndex: pageCount - 1,
-            pageRect: CGRect(x: (cropBox.width - width) / 2,
-                             y: (cropBox.height - height) / 2,
-                             width: width,
-                             height: height),
-            rotationDegrees: 0)
+    private func blankPlace() -> (placement: VisibleSignaturePlacement, isFree: Bool)? {
+        guard pageCount > 0, let page = document?.page(at: pageCount - 1),
+              let found = BlankSpaceFinder().place(on: page, aspect: aspect) else { return nil }
+        return (VisibleSignaturePlacement(pageIndex: pageCount - 1, pageRect: found.rect, rotationDegrees: 0),
+                found.isFree)
     }
 
     @discardableResult

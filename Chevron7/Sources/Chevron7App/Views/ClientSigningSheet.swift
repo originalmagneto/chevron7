@@ -139,7 +139,7 @@ struct ClientSigningContent: View {
                 Text("Pred odoslaním pozvánky Chevron7 overí prístup kancelárie. Služba pozná kanceláriu, IP adresu Macu, čas a počet žiadostí, nie klienta ani dokument.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Text("Klient podpíše PDF bez viditeľnej pečiatky a bez prevodu na PDF/A. Časovú pečiatku vydá Sectigo. Dostane iba odtlačok podpisu a uvidí IP adresu jeho iPhonu.")
+            Text("Klient podpíše PDF bez vizuálneho podpisu a bez prevodu na PDF/A. Časovú pečiatku vydá Sectigo. Dostane iba odtlačok podpisu a uvidí IP adresu jeho iPhonu.")
                 .font(.callout).foregroundStyle(.secondary)
             if addsToExisting {
                 Text("Dokument už obsahuje podpis. Pôvodné podpisy zostanú zachované.")

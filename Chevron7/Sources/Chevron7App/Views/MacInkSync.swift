@@ -103,21 +103,6 @@ struct MacInkSyncService: ViewModifier {
     }
 }
 
-/// The choice of a signature while signing. The library itself is managed in Settings.
-struct SignatureArtworkPicker: View {
-    let state: SignaturePlacementState
-    @AppStorage("phoneOutput.folder") private var bookmark = Data()
-    @AppStorage("phoneOutput.inkConsent") private var consent = ""
-
-    var body: some View {
-        VisibleAppearanceInspector(state: state, syncsWithPhone: PhoneSync.isAvailable
-            && PhoneFolderSelection(bookmark: bookmark, consent: consent).syncsInk)
-        OpenSettingsButton(section: .signatures) { Text("Spravovať grafické podpisy…") }
-            .buttonStyle(.link)
-            .controlSize(.small)
-    }
-}
-
 /// The row under the gallery in Settings. Connecting a folder for Dokumenty never turns this on.
 struct SignatureSyncRow: View {
     let state: InkSyncState
@@ -150,7 +135,7 @@ struct SignatureSyncRow: View {
             if offersFolder { DocumentFolderButtons(offersCloud: !besideDocuments) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .alert("Synchronizovať grafické podpisy?", isPresented: $asking) {
+        .alert("Synchronizovať vizuálne podpisy?", isPresented: $asking) {
             Button("Zapnúť synchronizáciu") { turn(true) }
             Button("Zrušiť", role: .cancel) {}
         } message: { Text(Self.consent(for: state.folder)) }
