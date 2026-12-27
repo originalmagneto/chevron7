@@ -30,7 +30,9 @@ for target in "$@"; do
             check "$target"
             count=0
             while IFS= read -r -d '' file_path; do
-                /usr/bin/file -b "$file_path" | grep -q '^Mach-O' || continue
+                # Read the full universal binary description. An early grep exit can cause SIGPIPE under pipefail.
+                file_type="$(/usr/bin/file -b "$file_path")"
+                [[ "$file_type" == Mach-O* ]] || continue
                 check "$file_path"
                 count=$((count + 1))
             done < <(find "$target/Contents" -type f -print0)
