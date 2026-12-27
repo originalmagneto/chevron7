@@ -18,7 +18,7 @@ final class StampAppearanceTests: XCTestCase {
         for (requested, image) in [(false, nil), (true, nil), (true, Data([1, 2, 3])), (true, graphic)] {
             let stamp = requested ? VisualStampSpec(
                 fullName: "Test", timestamp: Date(timeIntervalSince1970: 1_700_000_000), pageIndex: 1,
-                normalizedRect: .init(x: 0.1, y: 0.1, width: 0.4, height: 0.2), imagePNG: image) : nil
+                normalizedRect: .init(x: 0.1, y: 0.1, width: 0.4, height: 0.2), artwork: image.map { .picture($0) } ?? .nameAndTime) : nil
             let signed = try await PAdESSigner().sign(
                 pdf: source, certificateDER: certificate, signer: signer,
                 includeTimestamp: false, tsaURL: nil, stamp: stamp)

@@ -142,6 +142,13 @@ public struct VisibleAppearanceInspector: View {
                 }
             }
 
+            Toggle("Iba meno a čas", isOn: Binding(
+                get: { state.usesName },
+                set: { if $0 { state.selectName() } else if let first = state.assets.first { state.select(first) } else { state.setNothing() } }))
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .help("Namiesto obrázka vloží na stranu meno podpisujúceho a čas podpisu.")
+
             if state.pageCount > 1 {
                 HStack {
                     Text("Umiestnenie na strane:")

@@ -270,7 +270,7 @@ public struct VisualStampSpec: Sendable {
     public var timestamp: Date
     public var pageIndex: Int
     public var normalizedRect: NormalizedRect
-    public var imagePNG: Data?
+    public var artwork: VisualMarkArtwork
     public var pdfPageRect: CGRect?
     public var rotationDegrees: Double
     public var qualification: String?
@@ -283,7 +283,7 @@ public struct VisualStampSpec: Sendable {
         timestamp: Date,
         pageIndex: Int,
         normalizedRect: NormalizedRect,
-        imagePNG: Data? = nil,
+        artwork: VisualMarkArtwork,
         pdfPageRect: CGRect? = nil,
         rotationDegrees: Double = 0,
         qualification: String? = nil,
@@ -295,7 +295,7 @@ public struct VisualStampSpec: Sendable {
         self.timestamp = timestamp
         self.pageIndex = pageIndex
         self.normalizedRect = normalizedRect
-        self.imagePNG = imagePNG
+        self.artwork = artwork
         self.pdfPageRect = pdfPageRect
         self.rotationDegrees = rotationDegrees
         self.qualification = qualification

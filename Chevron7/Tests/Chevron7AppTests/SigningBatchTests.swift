@@ -411,6 +411,7 @@ final class SigningBatchTests: XCTestCase {
         store.selectedIdentityID = "identity"
         store.includeQualifiedTimestamp = false
         store.includeVisibleSignature = true
+        store.visualMarkArtwork = .nameAndTime
         store.visualPlacement = VisibleSignaturePlacement(
             pageIndex: 0,
             pageRect: CGRect(x: 350, y: 100, width: 180, height: 70),
@@ -435,6 +436,7 @@ final class SigningBatchTests: XCTestCase {
         store.includeQualifiedTimestamp = false
         store.includeVisibleSignature = true
         store.convertToPDFA = true
+        store.visualMarkArtwork = .nameAndTime
         store.visualPlacement = VisibleSignaturePlacement(
             pageIndex: 0,
             pageRect: CGRect(x: 350, y: 100, width: 180, height: 70),
@@ -461,6 +463,7 @@ final class SigningBatchTests: XCTestCase {
         store.outputFormat = .embeddedPAdES
         store.includeVisibleSignature = true
         store.visualSignatureLayout = .compact
+        store.visualMarkArtwork = .nameAndTime
         store.visualPlacement = VisibleSignaturePlacement(
             pageIndex: 0,
             pageRect: CGRect(x: 350, y: 100, width: 180, height: 70),
@@ -480,6 +483,7 @@ final class SigningBatchTests: XCTestCase {
         batch.outputFormat = .embeddedPAdES
         batch.includeVisibleSignature = true
         batch.visualSignatureLayout = .compact
+        batch.visualMarkArtwork = .nameAndTime
         batch.visualPlacement = store.visualPlacement
         await batch.prepareBatch(ids: batch.queue.map(\.id))
         XCTAssertEqual(batch.batchSettingsSnapshot?.visualSignatureLayout, .compact)
@@ -681,6 +685,7 @@ final class SigningBatchTests: XCTestCase {
         store.outputFormat = .embeddedPAdES
         store.signingPIN = "1234"
         // Page 2 of a three-page preview: not the last page, so the number counts.
+        store.visualMarkArtwork = .nameAndTime
         store.visualPlacement = VisibleSignaturePlacement(
             pageIndex: 1,
             pageRect: CGRect(x: 10, y: 20, width: 100, height: 50),
@@ -724,6 +729,7 @@ final class SigningBatchTests: XCTestCase {
         store.includeVisibleSignature = true
         store.outputFormat = .embeddedPAdES
         store.signingPIN = "1234"
+        store.visualMarkArtwork = .nameAndTime
         store.visualPlacement = VisibleSignaturePlacement(
             pageIndex: 11,
             pageRect: CGRect(x: 200, y: 300, width: 210, height: 90),
@@ -767,6 +773,7 @@ final class SigningBatchTests: XCTestCase {
         store.batchASiCPackaging = .perDocument
         store.convertToPDFA = false
         store.signingPIN = "1234"
+        store.visualMarkArtwork = .nameAndTime
         store.visualPlacement = VisibleSignaturePlacement(
             pageIndex: 3,
             pageRect: CGRect(x: 200, y: 300, width: 210, height: 90),
@@ -800,6 +807,7 @@ final class SigningBatchTests: XCTestCase {
         store.includeVisibleSignature = true
         store.outputFormat = .embeddedPAdES
         store.signingPIN = "1234"
+        store.visualMarkArtwork = .nameAndTime
         store.visualPlacement = VisibleSignaturePlacement(
             pageIndex: 0,
             pageRect: CGRect(x: 200, y: 300, width: 210, height: 90),
@@ -858,6 +866,7 @@ final class SigningBatchTests: XCTestCase {
         store.includeVisibleSignature = true
         store.outputFormat = .embeddedPAdES
         store.signingPIN = "1234"
+        store.visualMarkArtwork = .nameAndTime
         store.visualPlacement = VisibleSignaturePlacement(
             pageIndex: 0,
             pageRect: CGRect(x: 700, y: 800, width: 120, height: 60),
@@ -1517,6 +1526,7 @@ final class SigningBatchTests: XCTestCase {
         store.includeQualifiedTimestamp = false
         store.outputFormat = .embeddedPAdES
         store.includeVisibleSignature = true
+        store.visualMarkArtwork = .nameAndTime
         store.visualPlacement = VisibleSignaturePlacement(
             pageIndex: 0,
             pageRect: CGRect(x: 350, y: 100, width: 180, height: 70),
@@ -1659,24 +1669,127 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(store.queue.first?.status, .ready)
         XCTAssertNil(store.batchErrorDecisionRequest)
     }
-    func testStampHelperPreservesThePageCount() async throws {
-        let sourceURL = makePDF(named: "stamp.pdf")
-        let sourceData = try Data(contentsOf: sourceURL)
-        let stamp = VisibleSignatureStamper.StampData(
-            fullName: "Test signer",
-            timestamp: Date(timeIntervalSince1970: 1_700_000_000),
-            pageIndex: 0,
-            normalizedRect: NormalizedRect(x: 0.1, y: 0.1, width: 0.3, height: 0.1))
-
-        let stamped = await SigningSessionStore.stampPDFData(
-            sourceData, stamp: stamp, includeTimestamp: false,
-            stamper: VisibleSignatureStamper())
-
-        XCTAssertNotEqual(stamped, sourceData)
-        XCTAssertEqual(PDFDocument(data: stamped)?.pageCount, 1)
+    /// The switch, what the mark shows and its place: only together they draw something.
+    private func placeMark(in store: SigningSessionStore, artwork: VisualMarkArtwork = .nameAndTime) {
+        store.includeVisibleSignature = true
+        store.visualMarkArtwork = artwork
+        store.visualPlacement = VisibleSignaturePlacement(
+            pageIndex: 0, pageRect: CGRect(x: 100, y: 100, width: 200, height: 70), rotationDegrees: 0)
     }
 
+    /// The defect reported from the preview: a switch left on with no picture put a box with the
+    /// name into the PDF, although the page showed nothing.
+    func testTheSwitchWithoutAnythingChosenAddsNoMark() async throws {
+        for format in [SigningOutputFormat.attachedASIC, .embeddedPAdES] {
+            let provider = RecordingSigningProvider()
+            let store = makeStore(provider: provider)
+            let source = makePDF(named: "bez.pdf")
+            await store.loadDocument(at: source)
+            store.outputFormat = format
+            store.includeQualifiedTimestamp = false
+            store.includeVisibleSignature = true
+            XCTAssertFalse(store.takesVisualMark)
 
+            await store.sign()
+
+            let recorded = await provider.recordedRequests()
+            let request = try XCTUnwrap(recorded.first, store.lastError ?? "")
+            XCTAssertNil(request.visualStamp)
+            XCTAssertEqual(request.pdfData, try Data(contentsOf: source), "\(format)")
+        }
+    }
+
+    func testTheMarkKeepsItsPlaceThroughBothPDFAConversions() throws {
+        let document = try XCTUnwrap(PDFDocument(url: makePDF(named: "pdfa.pdf")))
+        let page = try XCTUnwrap(document.page(at: 0))
+        page.setBounds(CGRect(x: 56, y: 96, width: 500, height: 600), for: .cropBox)
+        page.rotation = 90
+        let rect = NormalizedRect(x: 0.1, y: 0.2, width: 0.3, height: 0.1)
+
+        let kept = try XCTUnwrap(document.dataRepresentation())
+        XCTAssertEqual(SigningSessionStore.markRect(rect, on: document, page: 0, movedTo: kept), rect)
+
+        let picture = try PDFAConverter.rasterizedPDFData(document: document)
+        let moved = SigningSessionStore.markRect(rect, on: document, page: 0, movedTo: picture)
+        // Displayed: 600 x 500 points of the crop box inside 792 x 612 of the media box.
+        XCTAssertEqual(moved.x, (0.1 * 600 + 96) / 792, accuracy: 0.001)
+        XCTAssertEqual(moved.y, (0.2 * 500 + 56) / 612, accuracy: 0.001)
+        XCTAssertEqual(moved.width, 0.3 * 600 / 792, accuracy: 0.001)
+        XCTAssertEqual(moved.height, 0.1 * 500 / 612, accuracy: 0.001)
+    }
+
+    private func makeNotedPDF(named name: String) throws -> URL {
+        let url = makePDF(named: name)
+        let document = try XCTUnwrap(PDFDocument(url: url))
+        let note = PDFAnnotation(bounds: CGRect(x: 60, y: 60, width: 24, height: 24), forType: .text, withProperties: nil)
+        note.contents = "Skrytý text"
+        try XCTUnwrap(document.page(at: 0)).addAnnotation(note)
+        try XCTUnwrap(document.dataRepresentation()).write(to: url)
+        return url
+    }
+
+    func testBatchReportsHiddenNotesPerDocumentAndOffersItWithoutTheMark() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        await store.addDocuments(at: [makePDF(named: "cisty.pdf"), try makeNotedPDF(named: "poznamka.pdf")], selectLast: false)
+        store.outputFormat = .attachedASIC
+        store.includeQualifiedTimestamp = false
+        placeMark(in: store)
+
+        await store.prepareBatch(ids: store.queue.map(\.id))
+
+        XCTAssertEqual(store.batchItems.map(\.state), [.pending, .failed])
+        XCTAssertEqual(store.batchItems[1].errorMessage, VisualMarkObstacle.comments.message)
+        XCTAssertTrue(store.batchItems[1].stampUnavailable)
+        store.signBatchItemWithoutVisualStamp(store.batchItems[1].id)
+        XCTAssertEqual(store.batchItems[1].state, .pending)
+        XCTAssertTrue(store.batchItems[1].stampOmitted)
+        XCTAssertNil(store.batchOptionsError)
+    }
+
+    /// As PAdES the engine adds the mark without drawing the page again. Switching to ASiC-E
+    /// afterwards has to be stopped too.
+    func testSwitchingTheBatchToASiCNoticesHiddenNotes() async throws {
+        let store = makeStore(provider: RecordingSigningProvider())
+        await store.addDocuments(at: [makePDF(named: "cisty.pdf"), try makeNotedPDF(named: "poznamka.pdf")], selectLast: false)
+        store.outputFormat = .embeddedPAdES
+        placeMark(in: store)
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        XCTAssertEqual(store.batchItems.map(\.state), [.pending, .pending])
+        XCTAssertNil(store.batchOptionsError)
+
+        store.outputFormat = .attachedASIC
+        store.refreshReadyBatchOptions()
+        XCTAssertTrue(store.batchOptionsError?.contains(VisualMarkObstacle.comments.message) == true)
+        XCTAssertFalse(store.batchCanStart)
+    }
+
+    /// A note with hidden text would be lost in an ASiC-E, so nothing reaches the card.
+    func testHiddenNotesStopTheMarkBeforeTheCard() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        let url = try makeNotedPDF(named: "poznamka.pdf")
+        await store.loadDocument(at: url)
+        store.outputFormat = .attachedASIC
+        store.includeQualifiedTimestamp = false
+        placeMark(in: store)
+
+        await store.sign()
+
+        var count = await provider.signCount()
+        XCTAssertEqual(count, 0)
+        XCTAssertEqual(store.lastError, VisualMarkObstacle.comments.message)
+        XCTAssertNil(store.signedOutputURL)
+
+        // Without the mark the same document is signed as it is.
+        store.includeVisibleSignature = false
+        await store.sign()
+        count = await provider.signCount()
+        XCTAssertEqual(count, 1)
+        let recorded = await provider.recordedRequests()
+        let request = try XCTUnwrap(recorded.first, store.lastError ?? "")
+        XCTAssertEqual(request.pdfData, try Data(contentsOf: url))
+    }
 
     // MARK: - Existing signatures and container layout
 
@@ -1697,7 +1810,7 @@ final class SigningBatchTests: XCTestCase {
             store.settingsStore.settings.signingPreferences.certificateID = selection == chosen.id ? other.id : chosen.id
             store.signingPIN = "1234"
             store.outputFormat = .embeddedPAdES
-            store.includeVisibleSignature = true
+            placeMark(in: store)
             await provider.onResolve { [weak store] pin in
                 XCTAssertEqual(pin, "1234")
                 store?.signingPIN = "5678"
@@ -1734,7 +1847,7 @@ final class SigningBatchTests: XCTestCase {
         await store.loadDocument(at: makePDF(named: "missing.pdf"))
         store.selectedIdentityID = "engine-cert:123"
         store.signingPIN = "1234"
-        store.includeVisibleSignature = true
+        placeMark(in: store)
 
         await store.sign()
 
@@ -2038,7 +2151,7 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertTrue(store.bakedVisualStampIsBlocked)
         // The phone cannot draw a stamp without rewriting the signed PDF.
         store.outputFormat = .embeddedPAdES
-        store.includeVisibleSignature = true
+        placeMark(in: store)
         XCTAssertFalse(store.canSignViaMobile)
     }
 
@@ -2081,7 +2194,7 @@ final class SigningBatchTests: XCTestCase {
         store.identities = [certificate]
         store.selectedIdentityID = certificate.id
         store.includeQualifiedTimestamp = false
-        store.includeVisibleSignature = true
+        placeMark(in: store)
 
         await store.sign()
 
@@ -2320,6 +2433,7 @@ final class SigningBatchTests: XCTestCase {
         store.batchASiCPackaging = .combined
         store.convertToPDFA = true
         store.includeVisibleSignature = true
+        store.visualMarkArtwork = .nameAndTime
         store.visualPlacement = VisibleSignaturePlacement(
             pageIndex: 0,
             pageRect: CGRect(x: 350, y: 100, width: 180, height: 70),
@@ -2527,7 +2641,7 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(store.sourceSignatureKind, .signedPDF)
         XCTAssertEqual(store.preferredMobileMethod(nearbyAvailable: true), .chevron7, "the iPhone adds a signature")
         // The stamp belongs to the card. It blocks the QR apps on a signed PDF, never the iPhone.
-        store.includeVisibleSignature = true
+        placeMark(in: store)
         XCTAssertFalse(store.canSignViaMobile)
         XCTAssertTrue(store.canSignNearby)
         XCTAssertEqual(store.preferredMobileMethod(nearbyAvailable: true), .chevron7)

@@ -27,6 +27,15 @@ public struct VisibleSignaturePlacement: Sendable, Equatable {
     }
 }
 
+/// What the visual signature on the page shows. There is no silent default: without one of
+/// these nothing is drawn, because the preview would not show it either.
+public enum VisualMarkArtwork: Sendable, Equatable {
+    /// PNG of the person's signature or stamp.
+    case picture(Data)
+    /// The person chose the signer's name with the time instead of a picture.
+    case nameAndTime
+}
+
 /// How much of the visible stamp is the signature itself.
 /// `.detailed` is the certificate card. `.compact` is the mark with QES and QTS beside it.
 public enum VisibleSignatureLayout: String, Codable, Sendable, Equatable {

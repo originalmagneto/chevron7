@@ -21,6 +21,10 @@ public final class SignaturePlacementState {
     public private(set) var assets: [SignatureAsset] = []
     public private(set) var titles: [UUID: String] = [:]
     public private(set) var selectedAsset: SignatureAsset?
+    /// The person chose the name with the time instead of a picture.
+    public private(set) var usesName = false
+    /// Exactly what the preview shows. Nil while there is nothing to draw.
+    public private(set) var artwork: VisualMarkArtwork?
     public private(set) var layout: VisibleSignatureLayout = .detailed
     public var isEnabled = false
     public var placement: VisibleSignaturePlacement?
@@ -82,9 +86,31 @@ public final class SignaturePlacementState {
     public func select(_ asset: SignatureAsset) {
         guard assets.contains(where: { $0.id == asset.id }) else { return }
         selectedAsset = asset
+        usesName = false
+        show()
+    }
+
+    /// "Iba meno a čas".
+    public func selectName() {
+        selectedAsset = nil
+        usesName = true
+        show()
+    }
+
+    /// Another picture keeps the place the person already has.
+    private func show() {
+        let kept = isEnabled ? placement : nil
         isEnabled = true
         refreshPreview()
-        placement = defaultPlacement()
+        placement = artwork == nil ? nil : (kept == nil ? defaultPlacement() : refittedPlacement() ?? defaultPlacement())
+        persistPreferences()
+    }
+
+    /// Neither a picture nor the name: nothing is drawn.
+    public func setNothing() {
+        selectedAsset = nil
+        usesName = false
+        clearComposition()
         persistPreferences()
     }
 
@@ -103,8 +129,12 @@ public final class SignaturePlacementState {
     }
 
     public func setEnabled(_ enabled: Bool) {
-        isEnabled = enabled
-        if enabled, placement == nil {
+        if enabled { refreshPreview() }
+        // Nothing chosen, nothing drawn: an empty place would end up in the signed PDF.
+        isEnabled = enabled && artwork != nil
+        if !isEnabled {
+            placement = nil
+        } else if placement == nil {
             placement = defaultPlacement()
         }
         persistPreferences()
@@ -183,6 +213,7 @@ public final class SignaturePlacementState {
         placement = nil
         cardContent = nil
         cardPreview = nil
+        artwork = nil
     }
 
     // MARK: - Rendering
@@ -210,26 +241,23 @@ public final class SignaturePlacementState {
 
     @discardableResult
     public func refreshPreview() -> Bool {
-        guard let asset = selectedAsset else {
+        artwork = nil
+        cardPreview = nil
+        guard usesName || selectedAsset != nil else {
             cardContent = nil
-            cardPreview = nil
             return false
         }
-        if cardContent == nil {
-            cardContent = VisibleSignatureCardContent(
-                signerName: "Certificate details pending")
-        }
-        guard let content = cardContent,
-              let previewURL = try? VisibleSignatureRenderer(assetStore: assetStore,
-                                                            cacheRoot: cacheRoot).render(
-                asset: asset, content: content, signingTime: .now, rotationDegrees: 0,
-                isPreview: true, layout: layout) else {
-            cardPreview = nil
-            return false
-        }
-        defer { try? FileManager.default.removeItem(at: previewURL) }
-        cardPreview = NSImage(contentsOf: previewURL)
-        return cardPreview != nil
+        let content = cardContent ?? VisibleSignatureCardContent(signerName: "Podpisový certifikát")
+        cardContent = content
+        let picture = selectedAsset.flatMap { try? Data(contentsOf: assetStore.fileURL(for: $0)) }
+        guard let drawn = usesName
+                ? try? VisibleSignatureRenderer.nameArtworkPNG(fullName: content.signerName, signingTime: nil) : picture,
+              let preview = try? VisibleSignatureRenderer(assetStore: assetStore, cacheRoot: cacheRoot).renderPNG(
+                artworkPNG: drawn, content: content, signingTime: .now, isPreview: true, layout: layout),
+              let image = NSImage(data: preview) else { return false }
+        cardPreview = image
+        artwork = usesName ? .nameAndTime : .picture(drawn)
+        return true
     }
 
     // MARK: - Persistence
@@ -249,39 +277,45 @@ public final class SignaturePlacementState {
               let preferences = try? JSONDecoder().decode(StoredPreferences.self, from: data) else { return }
         layout = preferences.layout
         selectedAsset = preferences.assetID.flatMap { id in assets.first { $0.id == id } }
+        usesName = selectedAsset == nil && preferences.usesName == true
         isEnabled = false
         refreshPreview()
     }
 
     func persistPreferences() {
-        let preferences = StoredPreferences(assetID: selectedAsset?.id, layout: layout)
+        let preferences = StoredPreferences(assetID: selectedAsset?.id, layout: layout, usesName: usesName ? true : nil)
         defaults.set(try? JSONEncoder().encode(preferences), forKey: Self.preferencesKey)
     }
 
     struct StoredPreferences: Codable {
         var assetID: UUID?
         var layout: VisibleSignatureLayout
+        var usesName: Bool?
 
-        init(assetID: UUID?, layout: VisibleSignatureLayout) {
+        init(assetID: UUID?, layout: VisibleSignatureLayout, usesName: Bool? = nil) {
             self.assetID = assetID
             self.layout = layout
+            self.usesName = usesName
         }
 
         private enum CodingKeys: String, CodingKey {
             case assetID
             case layout
+            case usesName
         }
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             assetID = try container.decodeIfPresent(UUID.self, forKey: .assetID)
             layout = try container.decodeIfPresent(VisibleSignatureLayout.self, forKey: .layout) ?? .detailed
+            usesName = try container.decodeIfPresent(Bool.self, forKey: .usesName)
         }
 
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encodeIfPresent(assetID, forKey: .assetID)
             try container.encode(layout, forKey: .layout)
+            try container.encodeIfPresent(usesName, forKey: .usesName)
         }
     }
 

@@ -69,9 +69,9 @@ final class ValidationAndPAdESTests: XCTestCase {
             timestamp: Date(timeIntervalSince1970: 1_700_000_000),
             pageIndex: 0,
             normalizedRect: NormalizedRect(x: 0.1, y: 0.1, width: 0.3, height: 0.15),
-            imagePNG: png)
-        let stampedData = try XCTUnwrap(
-            VisibleSignatureStamper().stamp(document: stamped, stamp: stamp, includeTimestamp: false))
+            artwork: .picture(png))
+        let stampedData = try VisibleSignatureStamper().stamped(
+            try XCTUnwrap(stamped.dataRepresentation()), stamp: stamp, includeTimestamp: false)
 
         let plainRaster = try PDFAConverter.rasterize(document: plain)
         let stampedRaster = try PDFAConverter.rasterize(
@@ -327,7 +327,7 @@ final class ValidationAndPAdESTests: XCTestCase {
                                                                    timestamp: Date(),
                                                                    pageIndex: 0,
                                                                    normalizedRect: NormalizedRect(x: 0.6, y: 0.8, width: 0.3, height: 0.09),
-                                                                   imagePNG: png))
+                                                                   artwork: .picture(png)))
         try StampAppearanceTests.checkOffsets(stamped)
         let stampedText = String(decoding: stamped, as: UTF8.self)
         XCTAssertTrue(stampedText.contains("/Subtype /Image"), "PNG musí byť vložené ako image XObject.")

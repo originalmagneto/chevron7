@@ -346,8 +346,8 @@ struct SigningPrepareView: View {
         .task(id: store.documentGeneration) {
             setupVisualComposition()
         }
-        .task(id: "\(store.signingPIN)|\(store.includeVisibleSignature)") {
-            guard store.includeVisibleSignature,
+        .task(id: "\(store.signingPIN)|\(store.takesVisualMark)") {
+            guard store.takesVisualMark,
                   !store.signingProviderIsDemo,
                   !store.hasResolvedCertificate,
                   !store.signingPIN.isEmpty else { return }
@@ -363,13 +363,14 @@ struct SigningPrepareView: View {
                 bridgePlacement = newValue
             }
         }
-        .onChange(of: visualState?.selectedAsset?.id) { _, selected in
-            if selected == nil {
+        .onChange(of: visualState?.artwork) { old, artwork in
+            store.visualMarkArtwork = artwork
+            if artwork != nil {
+                syncPlacementToStore(visualState?.placement)
+            } else if old != nil {
                 bridgePlacement = nil
-                store.visualArtworkOverride = nil
+                store.visualPlacement = nil
                 store.includeVisibleSignature = false
-            } else if let placement = visualState?.placement {
-                syncPlacementToStore(placement)
             }
         }
         .onChange(of: visualState?.layout) { _, layout in
@@ -387,6 +388,7 @@ struct SigningPrepareView: View {
                 }
             } else {
                 bridgePlacement = nil
+                store.visualPlacement = nil
             }
         }
         .onAppear {
@@ -451,9 +453,12 @@ struct SigningPrepareView: View {
         visualState = state
         refreshVisualCardContent()
         store.visualSignatureLayout = state.layout
+        store.visualMarkArtwork = state.artwork
+        bridgePlacement = nil
         if store.includeVisibleSignature {
             state.setEnabled(true)
             bridgePlacement = state.placement
+            syncPlacementToStore(state.placement)
         }
     }
 
@@ -474,19 +479,10 @@ struct SigningPrepareView: View {
         if let page = store.document?.page(at: store.signaturePage) {
             let cropBox = page.bounds(for: .cropBox)
             guard cropBox.width > 0, cropBox.height > 0 else { return }
-            let rect = placement.pageRect
-            store.signatureRect = NormalizedRect(
-                x: Double(rect.minX / cropBox.width),
-                y: Double(1 - (rect.maxY / cropBox.height)),
-                width: Double(rect.width / cropBox.width),
-                height: Double(rect.height / cropBox.height)
-            )
+            store.signatureRect = PDFCoordinateConverter().displayedRect(
+                placement.pageRect, cropBox: cropBox, pageRotation: page.rotation)
         }
-        if let state = visualState, let asset = state.selectedAsset {
-            store.visualArtworkOverride = try? Data(contentsOf: state.artworkURL(for: asset))
-        } else {
-            store.visualArtworkOverride = nil
-        }
+        store.visualMarkArtwork = visualState?.artwork
         store.visualSignatureLayout = visualState?.layout ?? store.visualSignatureLayout
     }
 
@@ -1634,7 +1630,7 @@ struct SigningBatchView: View {
     }
 
     private var visualStampSummary: String {
-        let enabled = store.batchSettingsSnapshot?.includeVisibleSignature ?? store.batchTakesVisibleSignature
+        let enabled = store.batchSettingsSnapshot?.includeVisibleSignature ?? store.takesVisualMark
         return enabled
             ? "Zapnutá, na mieste zvolenom v náhľade dokumentu"
             : "Vypnutá (nastavuje sa v náhľade dokumentu)"

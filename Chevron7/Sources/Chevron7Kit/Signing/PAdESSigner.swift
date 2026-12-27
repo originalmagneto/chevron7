@@ -87,7 +87,7 @@ public struct PAdESSigner: Sendable {
 
         var appearanceRefs = ""
         var extraObjects: [(number: Int, body: Data)] = []
-        if let png = stamp?.imagePNG,
+        if case .picture(let png) = stamp?.artwork,
            let raster = Self.decodeRGBA(png) {
             let (rgb, alpha) = Self.splitAlpha(raster)
             let rgbZ = Self.zlibCompress(rgb)
