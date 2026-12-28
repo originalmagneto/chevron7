@@ -283,6 +283,44 @@ final class SignaturePlacementChoiceTests: XCTestCase {
         guard case .picture = next.artwork else { return XCTFail("picture") }
     }
 
+    /// The buttons follow the page as displayed, keep the shape and stay on the page.
+    func testButtonsMoveAndResizeOnTheDisplayedPage() throws {
+        for rotation in [0, 90, 180, 270] {
+            let (state, asset, _) = try makeState()
+            let document = try XCTUnwrap(state.document)
+            state.select(asset)
+            state.selectPage(0)
+            let page = try XCTUnwrap(document.page(at: try XCTUnwrap(state.placement).pageIndex))
+            page.rotation = rotation
+            state.resetPlacement()
+            state.selectPage(0)
+            let crop = page.bounds(for: .cropBox), converter = PDFCoordinateConverter()
+            let size = converter.displayedSize(of: crop, pageRotation: rotation)
+            func shown() throws -> CGRect {
+                let place = converter.displayedRect(try XCTUnwrap(state.placement).pageRect, cropBox: crop, pageRotation: rotation)
+                return CGRect(x: place.x * size.width, y: place.y * size.height,
+                              width: place.width * size.width, height: place.height * size.height)
+            }
+            for _ in 0..<200 { state.move(right: -8, down: -8) }
+            XCTAssertEqual(try shown().minX, 0, accuracy: 0.01, "\(rotation)")
+            XCTAssertEqual(try shown().minY, 0, accuracy: 0.01, "\(rotation)")
+            XCTAssertFalse(state.isAutomatic)
+            let before = try shown()
+            state.move(right: 16, down: 24)
+            XCTAssertEqual(try shown().minX, before.minX + 16, accuracy: 0.01, "\(rotation)")
+            XCTAssertEqual(try shown().minY, before.minY + 24, accuracy: 0.01, "\(rotation)")
+
+            let shape = before.width / before.height
+            for _ in 0..<60 { state.resize(by: 0.9) }
+            XCTAssertGreaterThanOrEqual(try shown().width, PDFCoordinateConverter.minimumPlacementSize.width - 0.01)
+            XCTAssertGreaterThanOrEqual(try shown().height, PDFCoordinateConverter.minimumPlacementSize.height - 0.01)
+            XCTAssertEqual(try shown().width / shown().height, shape, accuracy: 0.01)
+            for _ in 0..<60 { state.resize(by: 1.1) }
+            XCTAssertTrue(CGRect(origin: .zero, size: size).insetBy(dx: -0.01, dy: -0.01).contains(try shown()), "\(rotation)")
+            XCTAssertEqual(try shown().width / shown().height, shape, accuracy: 0.01)
+        }
+    }
+
     func testAPictureThatDisappearedDrawsNothing() throws {
         let defaults = MemoryUserDefaults()
         let (state, asset, root) = try makeState(defaults: defaults)
