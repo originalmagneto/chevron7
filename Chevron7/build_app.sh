@@ -557,7 +557,8 @@ fi
 
 # Quick Look preview of signed containers (space bar in Finder): files, what each
 # signature claims about itself and the inner PDFs, marked "Neoverené". Sandboxed and
-# offline; it never validates. Data-based, so it needs no view controller. Finder shows
+# offline; it never validates. View-based, so the narrow column beside a selected file
+# gets a rundown of its own. Finder shows
 # it; `qlmanage -p` aborts while connecting to any preview extension on macOS 27.3
 # (docs/QUICKLOOK-SPIKE-2026-12-14.md). The .asice type is whichever installed app
 # declared it first, so both identifiers are listed.
@@ -606,7 +607,7 @@ if [[ -x "$QUICKLOOK_BIN" ]]; then
         <key>NSExtensionAttributes</key>
         <dict>
             <key>QLIsDataBasedPreview</key>
-            <true/>
+            <false/>
             <key>QLSupportsSearchableItems</key>
             <false/>
             <key>QLSupportedContentTypes</key>
@@ -639,12 +640,19 @@ echo "  Spustenie: open \"$APP_DIR\""
 # pluginkit -r does not stick while the appex file remains: discovery adds it
 # back. Dev builds drop the extensions. `package` keeps them so the DMG can ship them.
 strip_build_product_extension() {
-    local lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
     pluginkit -r "$APP_DIR/Contents/PlugIns/Chevron7WebExtension.appex" >/dev/null 2>&1 || true
     pluginkit -r "$APP_DIR/Contents/PlugIns/Chevron7QuickLook.appex" >/dev/null 2>&1 || true
     rm -rf "$APP_DIR/Contents/PlugIns"
     codesign --force --sign - --entitlements "$APP_ENTITLEMENTS" "$APP_DIR" >/dev/null 2>&1 || true
-    "$lsregister" -u "$APP_DIR" >/dev/null 2>&1 || true
+    forget_build_product
+}
+
+# Every registered copy is another "Chevron7" in Finder's "Open With" for PDF and .asice,
+# and a worktree or the release runner keeps its copy for months. Only the installed app
+# belongs there. Launch Services may take a moment to notice a new bundle, so this runs last.
+forget_build_product() {
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister" \
+        -u "$APP_DIR" >/dev/null 2>&1 || true
 }
 
 if [[ "$INSTALL" == true ]]; then
@@ -706,6 +714,7 @@ if [[ "$INSTALL" == true ]]; then
         echo "  Safari beží: ukončite ho (⌘Q) a otvorte znova, inak rozšírenie hlási SFErrorDomain error 3."
     fi
 elif [[ "$PACKAGE" == true ]]; then
+    forget_build_product
     echo "▸ Safari rozšírenie ostáva v balíku: $APP_DIR"
 else
     strip_build_product_extension

@@ -902,10 +902,16 @@ private final class RecordingSigningEngine: SigningEngine, @unchecked Sendable {
     private let inspections: [PDFInspection]?
     private var probeCount = 0
     var driverProbes: Int { lock.withLock { probeCount } }
+    private var discoveryCount = 0
+    /// Every discovery on an eID is one BOK entry.
+    var discoveries: Int { lock.withLock { discoveryCount } }
+    private let signingFailure: SigningFailure?
     private let cardCertificates: [SigningCertificate]
 
     init(drivers: [SigningDriver] = [SigningDriver(id: "eid", displayName: "Fake eID", tokenPresent: true)],
-         certificates: [SigningCertificate] = [], inspections: [PDFInspection]? = nil) {
+         certificates: [SigningCertificate] = [], inspections: [PDFInspection]? = nil,
+         signingFailure: SigningFailure? = nil) {
+        self.signingFailure = signingFailure
         signingDrivers = drivers
         cardCertificates = certificates
         self.inspections = inspections
@@ -931,7 +937,8 @@ private final class RecordingSigningEngine: SigningEngine, @unchecked Sendable {
     }
 
     func certificateDiscovery(driverID: String, pin: Secret?) async throws -> CertificateDiscovery {
-        CertificateDiscovery(token: SigningToken(tokenKey: "fake", providerName: "Fake"), certificates: cardCertificates)
+        lock.withLock { discoveryCount += 1 }
+        return CertificateDiscovery(token: SigningToken(tokenKey: "fake", providerName: "Fake"), certificates: cardCertificates)
     }
 
     func inspect(files: [PDFItemDescriptor]) async throws -> [PDFInspection] {
@@ -943,7 +950,11 @@ private final class RecordingSigningEngine: SigningEngine, @unchecked Sendable {
         lock.lock()
         _capturedRequest = request
         lock.unlock()
-        return AsyncThrowingStream { continuation in
+        return AsyncThrowingStream { [signingFailure] continuation in
+            if let signingFailure {
+                continuation.finish(throwing: signingFailure)
+                return
+            }
             let outputURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("recording-engine-\(UUID().uuidString).asice")
             try? Data("signed".utf8).write(to: outputURL)
@@ -1476,6 +1487,84 @@ final class EngineBridgeSignerIssuerTests: XCTestCase {
 
         XCTAssertEqual(engine.capturedRequest?.certificateSerial, EngineBridgeSigningProvider.signingKeyOnToken)
         XCTAssertNil(signed.signerIssuer)
+    }
+}
+
+/// The last eID's certificate is remembered, so a visual signature needs no BOK just to learn
+/// the signer's name. The engine still gets the exact serial, and another card is refused.
+final class RememberedEIDSignerTests: XCTestCase {
+    private func certificate(_ serial: String = "77", validUntil: Date = Date().addingTimeInterval(86_400)) -> SigningCertificate {
+        SigningCertificate(serialNumber: serial, displayName: "Vzorová Osoba", issuer: "SVK eID ACA2",
+                           validFrom: Date().addingTimeInterval(-86_400), validUntil: validUntil,
+                           certificateKey: "v1:key-\(serial)", holderKey: "holder-\(serial)",
+                           certificateQualification: "QESIG")
+    }
+
+    private func provider(_ engine: RecordingSigningEngine, _ defaults: UserDefaults) -> EngineBridgeSigningProvider {
+        EngineBridgeSigningProvider(engine: engine,
+                                    rememberedSigner: DefaultsRememberedSignerStore(defaults: defaults),
+                                    readerSnapshot: { nil })
+    }
+
+    private func request(identityID: String) -> SigningRequest {
+        SigningRequest(pdfData: TestPDFBuilder.singlePageWhitePDF(), identityID: identityID,
+                       includeTimestamp: false, filename: "zmluva.pdf")
+    }
+
+    func testTheNextLaunchKnowsTheSignerWithoutReadingTheCard() async throws {
+        let defaults = MemoryUserDefaults()
+        _ = await provider(RecordingSigningEngine(certificates: [certificate()]), defaults).resolveIdentities(pin: "")
+
+        let engine = RecordingSigningEngine(certificates: [certificate()])
+        let next = provider(engine, defaults)
+        let identities = await next.availableIdentities()
+        XCTAssertEqual(identities.map(\.label), ["Vzorová Osoba"])
+        _ = try await next.sign(request(identityID: try XCTUnwrap(identities.first?.id)))
+
+        XCTAssertEqual(engine.discoveries, 0)
+        XCTAssertEqual(engine.capturedRequest?.certificateSerial, "77")
+    }
+
+    func testTakingTheCardOutKeepsTheSignerKnown() async {
+        let defaults = MemoryUserDefaults()
+        let provider = provider(RecordingSigningEngine(certificates: [certificate()]), defaults)
+        _ = await provider.resolveIdentities(pin: "")
+        provider.cardDidChange()
+        let identities = await provider.availableIdentities()
+        XCTAssertEqual(identities.map(\.label), ["Vzorová Osoba"])
+    }
+
+    func testAnotherEIDIsForgottenAndNamed() async {
+        let defaults = MemoryUserDefaults()
+        let store = DefaultsRememberedSignerStore(defaults: defaults)
+        store.save([certificate()])
+        let engine = RecordingSigningEngine(signingFailure: .engine("[CERTIFICATE_NOT_FOUND]"))
+        do {
+            _ = try await provider(engine, defaults).sign(request(identityID: "engine-cert:77"))
+            XCTFail("Another card must not sign.")
+        } catch {
+            guard case SigningError.signingFailed(let message) = error else { return XCTFail("\(error)") }
+            XCTAssertEqual(message, EngineBridgeSigningProvider.otherEIDMessage)
+        }
+        XCTAssertTrue(store.load().isEmpty)
+    }
+
+    func testAnExpiredCertificateIsReadAgain() async {
+        let defaults = MemoryUserDefaults()
+        DefaultsRememberedSignerStore(defaults: defaults).save([certificate(validUntil: Date().addingTimeInterval(-60))])
+        let identities = await provider(RecordingSigningEngine(), defaults).availableIdentities()
+        XCTAssertEqual(identities.map(\.id), ["engine:eid"])
+    }
+
+    /// A card that takes its PIN from the app is read with that PIN each time.
+    func testACardWithItsOwnPINIsNeverRemembered() async {
+        let defaults = MemoryUserDefaults()
+        let engine = RecordingSigningEngine(
+            drivers: [SigningDriver(id: "ica", displayName: "I.CA", tokenPresent: true)],
+            certificates: [certificate()])
+        _ = await provider(engine, defaults).resolveIdentities(pin: "1234")
+        XCTAssertEqual(engine.discoveries, 1)
+        XCTAssertTrue(DefaultsRememberedSignerStore(defaults: defaults).load().isEmpty)
     }
 }
 

@@ -24,7 +24,7 @@ import static digital.slovensko.autogram.core.errors.XMLValidationException.Erro
 import static digital.slovensko.autogram.core.errors.XMLValidationException.Error.XSLT_OR_XSD_NOT_FOUND;
 
 public class FsEFormResources extends EFormResources {
-    private static final String SOURCE_URL = "https://forms-slovensko-digital.s3.eu-central-1.amazonaws.com/fs/";
+    static final String SOURCE_URL = "https://forms-slovensko-digital.s3.eu-central-1.amazonaws.com/fs/";
     private String xdcIdentifier;
 
     private FsEFormResources(String formUrl, String canonicalizationMethod, String xsdDigest, String xsltDigest) {
@@ -41,7 +41,11 @@ public class FsEFormResources extends EFormResources {
     }
 
     private static String getFormUrlFromFsFormId(String fsFormId) {
-        var forms_xml = new EFormResourceLoader().getResource(SOURCE_URL + "forms.xml");
+        return getFormUrlFromFsFormId(fsFormId, new EFormResourceLoader());
+    }
+
+    static String getFormUrlFromFsFormId(String fsFormId, EFormResourceLoader loader) {
+        var forms_xml = loader.getResource(SOURCE_URL + "forms.xml");
         if (forms_xml == null)
             throw new XMLValidationException(FORMS_NOT_FOUND);
 
@@ -65,7 +69,11 @@ public class FsEFormResources extends EFormResources {
     }
 
     private static String getFormUrlFromXdcIdentifier(String xdcIdentifier) {
-        var forms_xml = new EFormResourceLoader().getResource(SOURCE_URL + "forms.xml");
+        return getFormUrlFromXdcIdentifier(xdcIdentifier, new EFormResourceLoader());
+    }
+
+    static String getFormUrlFromXdcIdentifier(String xdcIdentifier, EFormResourceLoader loader) {
+        var forms_xml = loader.getResource(SOURCE_URL + "forms.xml");
         if (forms_xml == null)
             throw new XMLValidationException(FORMS_NOT_FOUND);
 

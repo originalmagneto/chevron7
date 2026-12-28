@@ -1,5 +1,6 @@
 package digital.slovensko.autogram.ui.machine;
 
+import digital.slovensko.autogram.core.eforms.FsFormPage;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -75,6 +78,33 @@ class MachineFormVisualizationServiceTest {
             stream.readAllBytes();
         }
         assertEquals(1, hits.get());
+    }
+
+    /// The text is what the signature references; the page is extra and may never cost it.
+    @Test
+    void aTextFormAlsoCarriesItsPageWhenThereIsOne() throws Exception {
+        var source = Files.write(directory.resolve("form.xml"), resource("general_agenda.xml"));
+        var text = new String(stylesheet("Text"), StandardCharsets.UTF_8).replace("method=\"html\"", "method=\"text\"")
+                .getBytes(StandardCharsets.UTF_8);
+        var shown = new MachineFormVisualizationService((document, form, identifier, schema) -> Optional.of(
+                new FsFormPage.Page("<p>page</p>", List.of("Rok: 2026"))),
+                5_000).visualize(source, eform(text));
+        assertEquals("TXT", shown.get("kind").getAsString());
+        assertEquals("Text", shown.get("content").getAsString());
+        assertEquals("<p>page</p>", shown.get("page").getAsString());
+        assertEquals("[\"Rok: 2026\"]", shown.get("pageOmits").toString());
+
+        for (MachineFormVisualizationService.PageSource failing : List.<MachineFormVisualizationService.PageSource>of(
+                (document, form, identifier, schema) -> Optional.empty(),
+                (document, form, identifier, schema) -> { throw new IllegalStateException(); },
+                (document, form, identifier, schema) -> {
+                    java.util.concurrent.locks.LockSupport.parkNanos(5_000_000_000L);
+                    return Optional.empty();
+                })) {
+            var plain = new MachineFormVisualizationService(failing, 100).visualize(source, eform(text));
+            assertEquals("Text", plain.get("content").getAsString());
+            assertFalse(plain.has("page"));
+        }
     }
 
     @Test

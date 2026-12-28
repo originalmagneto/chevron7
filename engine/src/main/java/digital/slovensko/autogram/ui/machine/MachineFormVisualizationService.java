@@ -1,10 +1,13 @@
 package digital.slovensko.autogram.ui.machine;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import digital.slovensko.autogram.core.SigningParameters;
 import digital.slovensko.autogram.core.eforms.EFormUtils;
+import digital.slovensko.autogram.core.eforms.FsFormPage;
 import eu.europa.esig.dss.enumerations.DigestAlgorithm;
 import eu.europa.esig.dss.enumerations.SignatureLevel;
+import eu.europa.esig.dss.model.DSSDocument;
 import eu.europa.esig.dss.model.InMemoryDocument;
 
 import java.io.IOException;
@@ -12,6 +15,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /// What an electronic form looks like to the person about to sign it: the form's own
 /// transformation applied to its data, before any key is asked for.
@@ -24,6 +32,26 @@ import java.util.Locale;
 public final class MachineFormVisualizationService {
     /// A rendered form larger than this is not sent back: the event is one JSON line.
     static final int MAXIMUM_OUTPUT_CHARACTERS = 8 * 1024 * 1024;
+
+    static final int MAXIMUM_OMITTED_VALUES = 20;
+
+    @FunctionalInterface
+    interface PageSource {
+        Optional<FsFormPage.Page> render(DSSDocument document, String fsFormId, String identifier,
+                String schemaIdentifier);
+    }
+
+    private final PageSource pages;
+    private final long pageTimeoutMillis;
+
+    public MachineFormVisualizationService() {
+        this(FsFormPage::render, 15_000);
+    }
+
+    MachineFormVisualizationService(PageSource pages, long pageTimeoutMillis) {
+        this.pages = pages;
+        this.pageTimeoutMillis = pageTimeoutMillis;
+    }
 
     public JsonObject visualize(Path source, EFormRequest eform) throws Exception {
         if (eform == null) {
@@ -82,7 +110,38 @@ public final class MachineFormVisualizationService {
         payload.addProperty("kind", kind);
         payload.addProperty("content", output);
         payload.addProperty("bytes", output.getBytes(StandardCharsets.UTF_8).length);
+        if ("TXT".equals(kind)) {
+            addPage(payload, page(document, eform.fsFormId(), parameters.getIdentifier(),
+                    parameters.getXsdIdentifier()));
+        }
         return payload;
+    }
+
+    /// The page needs further downloads, so a slow registry costs it, never the text.
+    private Optional<FsFormPage.Page> page(DSSDocument document, String fsFormId, String identifier,
+            String schemaIdentifier) throws InterruptedException {
+        var task = new FutureTask<>(() -> pages.render(document, fsFormId, identifier, schemaIdentifier));
+        var thread = new Thread(task, "form-page");
+        thread.setDaemon(true);
+        thread.start();
+        try {
+            return task.get(pageTimeoutMillis, TimeUnit.MILLISECONDS);
+        } catch (ExecutionException | TimeoutException exception) {
+            task.cancel(true);
+            return Optional.empty();
+        }
+    }
+
+    /// The form as its authority draws it, beside the text the signature references.
+    private static void addPage(JsonObject payload, Optional<FsFormPage.Page> page) {
+        if (page.isEmpty() || page.get().html().length() > MAXIMUM_OUTPUT_CHARACTERS) {
+            return;
+        }
+        payload.addProperty("page", page.get().html());
+        var omitted = new JsonArray();
+        page.get().omitted().stream().limit(MAXIMUM_OMITTED_VALUES).forEach(omitted::add);
+        payload.add("pageOmits", omitted);
+        payload.addProperty("pageOmitsCount", page.get().omitted().size());
     }
 
     /// The destination types upstream Autogram's own visualization shows: HTML and XHTML

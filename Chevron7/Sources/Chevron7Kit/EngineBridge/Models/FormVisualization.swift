@@ -10,6 +10,8 @@ public enum FormVisualization: Sendable, Equatable {
     /// HTML or XHTML: untrusted markup from the portal's or the registry's XSLT.
     case html(String)
     case text(String)
+    /// The text the signature references and, beside it, the form as its authority draws it.
+    case page(FormPage)
     /// The form carries no transformation to show.
     case none
     /// The transformation produces something the panel cannot show (an XSL-FO, say).
@@ -24,7 +26,13 @@ public enum FormVisualization: Sendable, Equatable {
             guard case .string(let content)? = payload["content"] else {
                 throw SigningFailure.engine("The signing helper returned an incomplete form preview.")
             }
-            return kind == "HTML" ? .html(content) : .text(content)
+            if kind == "HTML" { return .html(content) }
+            guard case .string(let html)? = payload["page"] else { return .text(content) }
+            var omitted: [String] = []
+            if case .array(let values)? = payload["pageOmits"] {
+                omitted = values.compactMap { if case .string(let value) = $0 { value } else { nil } }
+            }
+            return .page(FormPage(html: html, signedText: content, omitted: omitted))
         case "NONE":
             return .none
         case "UNSUPPORTED":
@@ -35,6 +43,31 @@ public enum FormVisualization: Sendable, Equatable {
         default:
             throw SigningFailure.engine("The signing helper returned an unknown form preview.")
         }
+    }
+}
+
+/// A tax form drawn as a page. The page is only for reading; the signature names the
+/// transformation that writes `signedText`.
+public struct FormPage: Sendable, Equatable {
+    /// Untrusted markup from the forms registry.
+    public let html: String
+    public let signedText: String
+    /// "name: value" of the form's data the page does not show, such as a year its layout
+    /// does not know yet.
+    public let omitted: [String]
+
+    public init(html: String, signedText: String, omitted: [String]) {
+        self.html = html
+        self.signedText = signedText
+        self.omitted = omitted
+    }
+
+    /// What to tell the person about values missing on the page, nil when it shows them all.
+    public var omissionNotice: String? {
+        guard !omitted.isEmpty else { return nil }
+        let named = omitted.prefix(3).joined(separator: ", ")
+        let rest = omitted.count > 3 ? " a ďalšie" : ""
+        return "Na tejto stránke chýba \(named)\(rest). Pozrite aj podpisovaný text."
     }
 }
 

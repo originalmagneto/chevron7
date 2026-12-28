@@ -270,6 +270,7 @@ final class HelperErrorLogTests: XCTestCase {
         XCTAssertTrue(HelperErrorLog.isPublicFailureLine(
             "Signing a file failed (SIGNING_FAILED): eu.europa.esig.dss.alert.exception.AlertException"))
         XCTAssertTrue(HelperErrorLog.isPublicFailureLine("Signing failed: CKR_PIN_INCORRECT"))
+        XCTAssertTrue(HelperErrorLog.isPublicFailureLine("Signing timing: preflight 12 ms, card session 9100 ms"))
         XCTAssertFalse(HelperErrorLog.isPublicFailureLine("INFO Loading /Users/someone/Desktop/zmluva.pdf"))
     }
 }

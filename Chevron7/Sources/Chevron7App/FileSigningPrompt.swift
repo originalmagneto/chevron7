@@ -29,7 +29,7 @@ private final class FileSigningPanelDelegate: NSObject, NSWindowDelegate {
     }
 }
 
-/// Lowers the panel beneath the eID client's BOK window while the engine waits for it.
+/// Lowers the panel beneath the eID client's BOK window while one is on screen.
 @MainActor
 private final class FileSigningPanelHandoff: MiddlewareInputHandoff {
     weak var prompt: FileSigningPrompt?
@@ -37,13 +37,13 @@ private final class FileSigningPanelHandoff: MiddlewareInputHandoff {
     /// Its own handoff: the panel orders itself beneath the BOK window and never takes
     /// activation back; the panel gives it to Finder when it closes.
     private let keyboardHandoff = EIDKeyboardHandoff(reclaimsActivation: false)
+    private let position = EIDPanelPosition()
 
     func begin() {
         depth += 1
         guard depth == 1 else { return }
-        prompt?.panel?.level = .normal
-        keyboardHandoff.onKeyboardWindow = { [weak self] window in
-            self?.prompt?.panel?.order(.below, relativeTo: window)
+        keyboardHandoff.onEIDWindow = { [weak self] window in
+            self?.position.update(self?.prompt?.panel, eidWindow: window)
         }
         keyboardHandoff.begin()
     }
@@ -53,6 +53,7 @@ private final class FileSigningPanelHandoff: MiddlewareInputHandoff {
         depth -= 1
         guard depth == 0 else { return }
         keyboardHandoff.end()
+        position.reset()
         guard let panel = prompt?.panel else { return }
         panel.level = .floating
         panel.orderFrontRegardless()
@@ -61,6 +62,7 @@ private final class FileSigningPanelHandoff: MiddlewareInputHandoff {
     func reset() {
         depth = 0
         keyboardHandoff.reset()
+        position.reset()
     }
 }
 

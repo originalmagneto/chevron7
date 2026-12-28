@@ -18,7 +18,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * Loads the EU trusted lists before a visible signature or a trusted validation.
+ * Loads the EU trusted lists beside a visible signature or before a trusted validation.
  *
  * <p>The national lists download in parallel, each capped by {@link TrustedListCacheLoader}
  * and all of them by {@link #DOWNLOAD_BUDGET}, after which every unfinished download falls

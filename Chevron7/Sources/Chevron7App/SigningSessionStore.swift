@@ -1526,9 +1526,9 @@ final class SigningSessionStore {
             batchItems[batchIndex].errorMessage = inspection.detail
         }
 
-        // An eID's certificates are read again too, with its BOK instead of a PIN.
+        // An eID already known by its certificate is not read again: that would cost a BOK
+        // entry, and the engine signs with exactly that certificate or not at all.
         let requiresCertificateResolution = identity.requiresPIN
-            || identity.usesProtectedAuthenticationPath
             || discoveredIdentityID.hasPrefix(EngineBridgeSigningProvider.syntheticIdentityIDPrefix)
         guard !identity.requiresPIN || !pin.isEmpty else {
             blockingErrors.append("Pre vybraný certifikát je potrebný PIN.")

@@ -1,0 +1,1 @@
+- **Podpis občianskym preukazom s vizuálnym podpisom je rýchlejší.** Chevron7 už nečaká na načítanie dôveryhodných zoznamov Európskej únie pred oknom na BOK, načíta ich súbežne s podpisovaním, a hotový dokument nekontroluje dvakrát.

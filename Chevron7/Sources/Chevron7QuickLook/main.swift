@@ -1,26 +1,36 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
+import AppKit
 import Chevron7Kit
 import Foundation
 @preconcurrency import QuickLookUI
-import UniformTypeIdentifiers
 
-/// Finder's Quick Look for signed files: a summary page (type, each signature with what it says
-/// about itself, the files, a calm "Neoverené" note) followed by the pages of the PDFs.
-/// Data-based and sandboxed: it reads only the file Quick Look hands it and reaches no network,
-/// so it never validates; the app does that.
+/// Finder's preview of signed files. In the narrow column beside a selected file it is a
+/// rundown (type, each signature with what it says about itself, the files); in the Quick Look
+/// window it is the summary page followed by the pages of the PDFs. Sandboxed: it reads only
+/// the file Quick Look hands it and reaches no network, so it never validates and says so; the
+/// app does that.
 @objc(Chevron7QuickLookPreview)
-final class Chevron7QuickLookPreview: QLPreviewProvider, QLPreviewingController {
-    func providePreview(for request: QLFilePreviewRequest) async throws -> QLPreviewReply {
-        let url = request.fileURL
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+final class Chevron7QuickLookPreview: NSViewController, @preconcurrency QLPreviewingController {
+    override func loadView() {
+        view = NSView(frame: NSRect(origin: .zero, size: PreviewSummaryRenderer.pageSize))
+        preferredContentSize = PreviewSummaryRenderer.pageSize
+    }
+
+    func preparePreviewOfFile(at url: URL) async throws {
         let name = url.lastPathComponent
-        guard let preview = ContainerPreview(container: data) ?? ContainerPreview(pdf: data, name: name) else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        let pdf = preview.renderedPDF(containerName: name)
-        return QLPreviewReply(dataOfContentType: .pdf, contentSize: PreviewSummaryRenderer.pageSize) { _ in pdf }
+        let preview = try await Task.detached(priority: .userInitiated) {
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            guard let preview = ContainerPreview(container: data) ?? ContainerPreview(pdf: data, name: name) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return preview
+        }.value
+        view.subviews.forEach { $0.removeFromSuperview() }
+        let content = ContainerPreviewView(preview: preview, name: name, frame: view.bounds)
+        content.autoresizingMask = [.width, .height]
+        view.addSubview(content)
     }
 }
 

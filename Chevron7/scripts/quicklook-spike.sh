@@ -2,10 +2,11 @@
 # SPDX-FileCopyrightText: 2026 Marián Čuprík
 # SPDX-License-Identifier: EUPL-1.2
 #
-# Quick Look spike: does a SwiftPM-built, hand-assembled preview extension load for .asice?
+# Try the Quick Look extension of this checkout without installing the app.
 #
-# The extension sits in a throwaway host app with its own bundle identifier, so the installed
-# Chevron7 and its Safari extension are never touched or re-registered. The script builds,
+# The extension sits in a throwaway host app with its own bundle identifier and its own file
+# type (.c7spike, a copy of the given container), so the installed Chevron7 keeps every .asice
+# and neither it nor its Safari extension is touched or re-registered. The script builds,
 # assembles, signs ad hoc, registers, renders the given container with `qlmanage -p -o` (no
 # window), and then unregisters and deletes everything, also when a step fails.
 #
@@ -20,6 +21,7 @@ cd "$(dirname "$0")/.."
 CONTAINER="${1:?Usage: $0 <container.asice> [output-dir]}"
 OUT="${2:-$(mktemp -d -t chevron7-ql-spike)}"
 HOST="$OUT/Chevron7QLSpike.app"
+SAMPLE="$OUT/$(basename "${CONTAINER%.*}").c7spike"
 APPEX="$HOST/Contents/PlugIns/Chevron7QuickLook.appex"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
@@ -27,7 +29,7 @@ cleanup() {
     [[ "${CHEVRON7_QL_KEEP:-0}" == 1 ]] && { echo "▸ Ponechané: $HOST"; return; }
     pluginkit -r "$APPEX" >/dev/null 2>&1 || true
     "$LSREGISTER" -u "$HOST" >/dev/null 2>&1 || true
-    rm -rf "$HOST"
+    rm -rf "$HOST" "$SAMPLE"
     qlmanage -r >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -56,16 +58,15 @@ cat > "$HOST/Contents/Info.plist" <<'PLIST'
     <key>CFBundleShortVersionString</key><string>0.0.1</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSUIElement</key><true/>
-    <key>UTImportedTypeDeclarations</key>
+    <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>
-            <key>UTTypeIdentifier</key><string>org.autogram.asice</string>
-            <key>UTTypeDescription</key><string>ASiC-E signed container</string>
-            <key>UTTypeConformsTo</key><array><string>public.zip-archive</string></array>
+            <key>UTTypeIdentifier</key><string>app.slovensko.chevron7.qlspike.container</string>
+            <key>UTTypeDescription</key><string>Chevron7 preview test</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
             <key>UTTypeTagSpecification</key>
             <dict>
-                <key>public.filename-extension</key><array><string>asice</string><string>sce</string></array>
-                <key>public.mime-type</key><string>application/vnd.etsi.asic-e+zip</string>
+                <key>public.filename-extension</key><array><string>c7spike</string></array>
             </dict>
         </dict>
     </array>
@@ -95,13 +96,10 @@ cat > "$APPEX/Contents/Info.plist" <<'PLIST'
         <key>NSExtensionPrincipalClass</key><string>Chevron7QuickLookPreview</string>
         <key>NSExtensionAttributes</key>
         <dict>
-            <key>QLIsDataBasedPreview</key><true/>
+            <key>QLIsDataBasedPreview</key><false/>
             <key>QLSupportedContentTypes</key>
             <array>
-                <!-- The type of an .asice file is whichever installed app declared it first:
-                     Podpisuj exports its own, Chevron7 and Autogram import org.autogram.asice. -->
-                <string>org.autogram.asice</string>
-                <string>com.archimetes.podpisuj.desktopapp.podpisuj.asice</string>
+                <string>app.slovensko.chevron7.qlspike.container</string>
             </array>
             <key>QLSupportsSearchableItems</key><false/>
         </dict>
@@ -120,6 +118,7 @@ codesign --force --sign "$IDENTITY" --entitlements Config/Chevron7QuickLook.enti
 codesign --force --sign "$IDENTITY" "$HOST"
 codesign --verify --deep --strict "$HOST"
 
+cp "$CONTAINER" "$SAMPLE"
 echo "▸ Registration"
 "$LSREGISTER" -f "$HOST"
 pluginkit -a "$APPEX"
@@ -131,14 +130,14 @@ pluginkit -m -v -p com.apple.quicklook.preview -i app.slovensko.chevron7.qlspike
 qlmanage -r >/dev/null 2>&1 || true
 
 if [[ "${CHEVRON7_QL_RENDER:-1}" == 0 ]]; then
-    echo "▸ Registered; press the space bar on the container in Finder."
+    echo "▸ Registered; press the space bar on $SAMPLE in Finder."
     exit 0
 fi
 
 # qlmanage aborts while connecting to any preview extension on macOS 27.3, also to an
 # Xcode-built one; Finder shows the same extension. Prefer CHEVRON7_QL_RENDER=0 with
 # CHEVRON7_QL_KEEP=1 and the space bar in Finder.
-echo "▸ Type of the container: $(mdls -raw -name kMDItemContentType "$CONTAINER" 2>/dev/null || echo '?')"
+echo "▸ Type of the container: $(mdls -raw -name kMDItemContentType "$SAMPLE" 2>/dev/null || echo '?')"
 echo "▸ Rendering with qlmanage -p -o $OUT"
-qlmanage -p -o "$OUT" "$CONTAINER" 2>&1 | tail -5
+qlmanage -p -o "$OUT" "$SAMPLE" 2>&1 | tail -5
 ls -la "$OUT"

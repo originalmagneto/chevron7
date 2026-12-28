@@ -407,9 +407,7 @@ struct WebSigningSheet: View {
                 Image(systemName: "person.text.rectangle")
                     .foregroundStyle(.secondary)
             }
-            Text(coordinator.isReadingCertificates || coordinator.isWorking
-                 ? "Zadajte BOK v okne eID klienta."
-                 : "Po kliknutí na Podpísať si eID klient vypýta BOK dvakrát: prihlásenie ku karte a potvrdenie podpisu.")
+            Text(coordinator.eidNotice)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

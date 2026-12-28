@@ -39,11 +39,13 @@ final class WebSigningCoordinator {
         /// Untrusted markup from the portal's or the registry's XSLT.
         case html(String)
         case text(String)
+        /// A tax form as the financial administration draws it, with the signed text beside it.
+        case page(FormPage)
         case unavailable(String)
 
         var isRendered: Bool {
             switch self {
-            case .html, .text: return true
+            case .html, .text, .page: return true
             case .loading, .unavailable: return false
             }
         }
@@ -104,6 +106,8 @@ final class WebSigningCoordinator {
     var selectedIdentityID: String?
     var identities: [SigningIdentityInfo] = []
     private(set) var isWorking = false
+    /// The panel sees the eID client's BOK window (`WebSigningPrompt`).
+    var isEIDWindowOpen = false
     /// True while `provider.sign` runs for a card, which `cancel` can stop.
     private var cardSignatureInFlight = false
     private(set) var errorText: String?
@@ -684,9 +688,22 @@ final class WebSigningCoordinator {
         }
     }
 
+    /// What the panel says about the eID while it is read or signs.
+    var eidNotice: String {
+        if isEIDWindowOpen { return "Zadajte BOK v okne eID klienta." }
+        if isReadingCertificates { return "Načítavam občiansky preukaz…" }
+        if isWorking { return "Pracujem s občianskym preukazom. Preukaz nechajte v čítačke." }
+        return "Po kliknutí na Podpísať si eID klient vypýta BOK dvakrát: "
+            + "prihlásenie ku karte a potvrdenie podpisu."
+    }
+
     /// The web view could not show the rendered form (no rule list, a failed load, a crashed
     /// web process): the panel falls back to the XML excerpt instead of a blank box.
     func formPreviewCouldNotBeShown() {
+        if case .page(let page) = formPreview {
+            formPreview = .text(page.signedText)
+            return
+        }
         guard case .html = formPreview else { return }
         formPreview = .unavailable("Náhľad formulára sa nepodarilo zobraziť. Jeho obsah je v ukážke XML.")
     }
@@ -697,6 +714,8 @@ final class WebSigningCoordinator {
             return .html(html)
         case .text(let text):
             return .text(text)
+        case .page(let page):
+            return .page(page)
         case .none:
             return .unavailable("Formulár nemá vlastné zobrazenie. Jeho obsah je v ukážke XML.")
         case .unsupported:
@@ -731,7 +750,12 @@ final class WebSigningCoordinator {
         formPreview = nil
         signatureCheck.stop()
         pin = ""
-        prompt.hide()
+        // Another app gets its document back at once; a page takes a moment to show it.
+        if case .success = result, !isIntegrationRequest {
+            prompt.hideAfterSigning()
+        } else {
+            prompt.hide()
+        }
         session.close(token, with: result)
     }
 

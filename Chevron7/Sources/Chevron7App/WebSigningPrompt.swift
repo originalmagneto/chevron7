@@ -28,6 +28,12 @@ protocol WebSigningPromptPresenting: AnyObject {
     func beginMiddlewareInput()
     func endMiddlewareInput()
     func hide()
+    /// Closes the panel after a signature, saying first that the document is signed.
+    func hideAfterSigning()
+}
+
+extension WebSigningPromptPresenting {
+    func hideAfterSigning() { hide() }
 }
 
 /// Shows the browser signing prompt in a floating panel instead of a sheet.
@@ -47,6 +53,10 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
     private var panel: NSPanel?
     private var delegate: WebSigningPanelDelegate?
     private var middlewareInputDepth = 0
+    private let position = EIDPanelPosition()
+    /// The panel with the short "signed" message, on its way out.
+    private var farewell: (panel: NSPanel, close: Task<Void, Never>)?
+    static let farewellDuration = Duration.milliseconds(1600)
     private let log = Logger(subsystem: ProductIdentity.bundleIdentifier, category: "web-signing")
     /// Its own handoff: the panel orders itself beneath the BOK window and hands
     /// activation to the browser when it closes, never back to this app.
@@ -60,6 +70,8 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
     func show(coordinator: WebSigningCoordinator) {
         isIntegration = coordinator.isIntegrationRequest
         browser = coordinator.requestBrowser
+        position.onEIDWindowOpen = { [weak coordinator] in coordinator?.isEIDWindowOpen = $0 }
+        closeFarewell()
         if let panel {
             place(panel)
             panel.orderFrontRegardless()
@@ -145,15 +157,14 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
 
     /// Steps aside while the eID client asks for the BOK.
     ///
-    /// The panel drops to the normal level so it cannot cover the eID client's BOK
-    /// window, and `EIDKeyboardHandoff` activates that window, keeping the panel
-    /// just beneath it rather than letting it drop behind the browser.
+    /// While a BOK window is on screen the panel drops to the normal level just beneath
+    /// it, so it can never cover it, and `EIDKeyboardHandoff` activates that window.
+    /// Before, between and after those windows the panel stays in front of the browser.
     func beginMiddlewareInput() {
         middlewareInputDepth += 1
         guard middlewareInputDepth == 1 else { return }
-        panel?.level = .normal
-        keyboardHandoff.onKeyboardWindow = { [weak self] window in
-            self?.panel?.order(.below, relativeTo: window)
+        keyboardHandoff.onEIDWindow = { [weak self] window in
+            self?.position.update(self?.panel, eidWindow: window)
         }
         keyboardHandoff.begin()
     }
@@ -163,6 +174,7 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
         middlewareInputDepth -= 1
         guard middlewareInputDepth == 0 else { return }
         keyboardHandoff.end()
+        position.reset()
         guard let panel else { return }
         panel.level = .floating
         // Closing the BOK window hands activation back to this app, which raises
@@ -174,10 +186,39 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
         }
     }
 
+    func hideAfterSigning() {
+        guard let panel, panel.isVisible else { return hide() }
+        let farewellPanel = panel
+        farewellPanel.delegate = nil
+        // `hide` closes `self.panel`; the signed message outlives it on its own.
+        self.panel = nil
+        hide()
+        farewellPanel.level = .floating
+        farewellPanel.ignoresMouseEvents = true
+        farewellPanel.contentView = NSHostingView(rootView: WebSigningFarewell())
+        farewellPanel.orderFrontRegardless()
+        NSAccessibility.post(element: farewellPanel, notification: .announcementRequested, userInfo: [
+            .announcement: WebSigningFarewell.title,
+            .priority: NSAccessibilityPriorityLevel.high.rawValue,
+        ])
+        farewell = (farewellPanel, Task { [weak self] in
+            try? await Task.sleep(for: Self.farewellDuration)
+            guard !Task.isCancelled else { return }
+            self?.closeFarewell()
+        })
+    }
+
+    private func closeFarewell() {
+        farewell?.close.cancel()
+        farewell?.panel.close()
+        farewell = nil
+    }
+
     func hide() {
         WebSigningQuickLook.shared.close()
         keyboardHandoff.reset()
         middlewareInputDepth = 0
+        position.reset()
         // Before the panel closes: closing the key panel of the active app would
         // first bring up the main window over the browser.
         returnActivationToRequester()
@@ -217,6 +258,27 @@ final class WebSigningPrompt: WebSigningPromptPresenting {
     }
 }
 
+
+/// What the panel says for a moment before it closes. The signature is already on its way to
+/// the page, so nothing here can be clicked or cancelled.
+struct WebSigningFarewell: View {
+    static let title = "Dokument je podpísaný"
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 52))
+                .foregroundStyle(.green)
+            Text(Self.title)
+                .font(.title2.weight(.semibold))
+            Text("Podpis odovzdávam stránke. Pokračujte v prehliadači.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .chevronWorkspace()
+    }
+}
 
 enum IntegrationPanelLayout {
     static let minimum = NSSize(width: 620, height: 460)

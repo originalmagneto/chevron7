@@ -663,10 +663,12 @@ public final class DemoSigningProvider: QualifiedSigningProviding, @unchecked Se
 }
 
 public enum SigningProviderFactory {
-    public static func makeDefault() -> any QualifiedSigningProviding {
+    /// `defaults` keeps the last eID's certificates; without it they are read after every launch.
+    public static func makeDefault(defaults: UserDefaults? = nil) -> any QualifiedSigningProviding {
         if let installation = JavaEngineLocator().locate(),
            FileManager.default.isExecutableFile(atPath: installation.helperURL.path) {
-            return EngineBridgeSigningProvider()
+            return EngineBridgeSigningProvider(
+                rememberedSigner: defaults.map(DefaultsRememberedSignerStore.init(defaults:)) ?? NoRememberedSigner())
         }
         let hasRealIdentity = KeychainIdentityScanner.scanAll().contains { $0.hasPrivateKey }
         return hasRealIdentity ? KeychainXAdESSigningProvider() : DemoSigningProvider()

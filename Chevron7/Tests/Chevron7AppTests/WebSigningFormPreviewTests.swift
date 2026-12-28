@@ -69,6 +69,22 @@ final class WebSigningFormPreviewTests: XCTestCase {
         XCTAssertNil(coordinator.formPreview)
     }
 
+    /// A page the web view cannot show gives way to the text the signature references.
+    func testATaxFormFallsBackToItsSignedText() async throws {
+        let page = FormPage(html: "<p>strana</p>", signedText: "text", omitted: ["Rok: 2026"])
+        let provider = VisualizingProvider(answer: .page(page))
+        let coordinator = makeCoordinator(provider: provider)
+        let handling = Task { try await coordinator.handle(formRequest()) }
+        provider.release()
+        try await waitUntil { coordinator.formPreview == .page(page) }
+        XCTAssertEqual(coordinator.formPreview?.isRendered, true)
+
+        coordinator.formPreviewCouldNotBeShown()
+        XCTAssertEqual(coordinator.formPreview, .text("text"))
+        coordinator.cancel()
+        _ = try? await handling.value
+    }
+
     func testAPreviewThatArrivesAfterThePanelClosedIsDropped() async throws {
         let provider = VisualizingProvider(answer: .text("Všeobecná agenda"))
         let coordinator = makeCoordinator(provider: provider)
