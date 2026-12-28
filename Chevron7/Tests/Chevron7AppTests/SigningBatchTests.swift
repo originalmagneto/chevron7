@@ -1782,6 +1782,7 @@ final class SigningBatchTests: XCTestCase {
         store.batchASiCPackaging = .combined
         store.includeQualifiedTimestamp = false
         placeMark(in: store)
+        store.signingPIN = "0000"
         await store.prepareBatch(ids: store.queue.map(\.id))
         // As if the check had not seen the note.
         store.batchItems[1].stampObstacle = nil
@@ -1803,6 +1804,8 @@ final class SigningBatchTests: XCTestCase {
         count = await provider.signCount()
         XCTAssertEqual(count, 1)
         XCTAssertEqual(store.batchItems.map(\.state), [.signed, .signed])
+        let pins = await provider.recordedRequests().map(\.pin)
+        XCTAssertEqual(pins, ["0000"], "the second start still has the PIN of the ready batch")
     }
 
     /// Its bytes stay untouched, so in an ASiC-E the row says that the mark is missing.

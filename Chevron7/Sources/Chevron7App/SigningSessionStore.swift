@@ -2000,7 +2000,8 @@ final class SigningSessionStore {
                         pdfData = try await Self.stampPDFData(
                             pdfData, stamp: stamp, includeTimestamp: snapshot.includeQualifiedTimestamp, stamper: stamper)
                     } catch let error as VisualMarkError {
-                        // Nothing was signed yet: go back to the check and let the person decide about this one.
+                        // Nothing was signed yet: go back to the check and let the person decide about
+                        // this one. The PIN stays with the ready batch, as after the check.
                         try checkBatchGeneration(generation)
                         if let index = batchItems.firstIndex(where: { $0.id == item.id }) {
                             batchItems[index].stampObstacle = error.localizedDescription
@@ -2008,7 +2009,6 @@ final class SigningSessionStore {
                         applyStampPlans(for: snapshot)
                         lastError = "\(item.displayName): \(error.localizedDescription)"
                         batchCurrentIndex = nil
-                        batchPIN = nil
                         batchPhase = .ready
                         return
                     }

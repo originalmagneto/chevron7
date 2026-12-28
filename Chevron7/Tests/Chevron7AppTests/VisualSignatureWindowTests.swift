@@ -9,7 +9,7 @@ import XCTest
 @testable import Chevron7App
 @testable import Chevron7Kit
 
-/// The signing screen in a window, driven with its own buttons.
+/// The signing screen in a window, driven through the store the way its buttons do.
 @MainActor
 final class VisualSignatureWindowTests: XCTestCase {
     private var root = URL(fileURLWithPath: "/dev/null")
@@ -135,6 +135,16 @@ final class VisualSignatureWindowTests: XCTestCase {
         XCTAssertFalse(store.takesVisualMark)
         XCTAssertEqual(row(store), .empty)
         XCTAssertEqual(try SignatureAssetStore(applicationSupportRoot: root).listAssets().count, 1)
+    }
+
+    /// The screen then opens the sheet for adding one.
+    func testWithoutASavedSignatureThereIsNothingToInsert() async throws {
+        let store = makeStore()
+        await store.loadDocument(at: try pdf("Zmluva A", lines: [10]))
+        try await show(store)
+        XCTAssertFalse(store.insertVisualMark())
+        XCTAssertEqual(row(store), .empty)
+        XCTAssertNil(store.visualPlacement)
     }
 
     func testAnotherSectionOrWindowKeepsTheChosenPlace() async throws {

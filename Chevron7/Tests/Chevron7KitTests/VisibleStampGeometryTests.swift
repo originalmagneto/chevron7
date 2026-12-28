@@ -72,6 +72,18 @@ final class VisibleStampGeometryTests: XCTestCase {
         XCTAssertGreaterThan(rect.height, 8, file: file, line: line)
     }
 
+    /// The preview lets the mark be smaller than 120 points, so the signed file must too.
+    func testASmallMarkIsNotEnlarged() throws {
+        let page = CGRect(x: 0, y: 0, width: 600, height: 800)
+        let rect = NormalizedRect(x: 0.5, y: 0.5, width: 60.0 / 600, height: 40.0 / 800)
+        let field = try appearance(for: makePDF([.init(mediaBox: page)]), pageIndex: 0, rect: rect)
+        let place = shown(field, mediaBox: page, cropBox: page, rotation: 0)
+        XCTAssertLessThanOrEqual(place.width, 60.5)
+        XCTAssertLessThanOrEqual(place.height, 40.5)
+        XCTAssertEqual(place.midX, 330, accuracy: 1)
+        XCTAssertEqual(place.midY, 420, accuracy: 1)
+    }
+
     func testCropBoxAtAnOffsetKeepsTheChosenPlaceAndSize() throws {
         let media = CGRect(x: 0, y: 0, width: 612, height: 792)
         let cropBox = CGRect(x: 50, y: 60, width: 500, height: 700)
