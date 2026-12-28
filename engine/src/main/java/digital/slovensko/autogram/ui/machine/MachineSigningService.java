@@ -97,6 +97,8 @@ public final class MachineSigningService {
         String sessionFailureCode = null;
         List<PreparedFile> preparedFiles = List.of();
         int processedFiles = 0;
+        QualificationTrust trust = null;
+        var timing = new SigningTiming();
         var requestFiles = request != null && request.files() != null ? request.files() : List.<MachineFile>of();
         var requestPin = request != null ? request.pin() : null;
         try {
@@ -104,19 +106,24 @@ public final class MachineSigningService {
             // A state-portal eForm travels as plain XML; without its attributes such a
             // source stays refused below, so ordinary file signing never changes shape.
             preparedFiles = prepare(requestId, validatedRequest.files(), validatedRequest.request().eform() != null);
-            // The lists only tell whether a visible signature's timestamp is qualified, which
-            // the result reports and never decides: Baseline B has no timestamp to judge.
-            if (preparedFiles.stream().anyMatch(PreparedFile::hasVisibleAppearance)
-                    && validatedRequest.request().signatureLevel().endsWith("_T")) {
-                initializeTrustForQualification();
-            }
+            // Before the lists start loading: the validator reads one document or loads the
+            // lists, never both at once, so a later read would wait for the whole load.
             for (var prepared : preparedFiles) {
                 prepared.setPreviousSignatureIds(previousSignatureIds(prepared));
             }
+            // The lists only tell whether a visible signature's timestamp is qualified, which
+            // the result reports and never decides: Baseline B has no timestamp to judge.
+            // They load while the person enters the BOK and PIN, not before the card opens.
+            if (preparedFiles.stream().anyMatch(PreparedFile::hasVisibleAppearance)
+                    && validatedRequest.request().signatureLevel().endsWith("_T")) {
+                trust = QualificationTrust.start(trustInitializer);
+            }
+            timing.mark("preflight");
             try (var session = sessionFactory.apply(request)) {
+                timing.mark("card session");
                 for (; processedFiles < preparedFiles.size(); processedFiles++) {
                     signFile(requestId, session, preparedFiles.get(processedFiles), validatedRequest.request().signatureLevel(),
-                            request.timestamp() != null && request.timestamp().content());
+                            request.timestamp() != null && request.timestamp().content(), trust, timing);
                 }
             }
         } catch (Throwable exception) {
@@ -127,6 +134,11 @@ public final class MachineSigningService {
             int firstUnprocessed = Math.min(processedFiles, requestFiles.size());
             failUnprocessedFiles(requestId, requestFiles.subList(firstUnprocessed, requestFiles.size()), sessionFailureCode);
         } finally {
+            if (trust != null) {
+                trust.abandon();
+            }
+            // Durations only, for the app's log: which step a slow signature spent its time in.
+            System.err.println("Signing timing: " + timing.summary());
             if (!closePreparedFiles(preparedFiles)) {
                 sessionFailureCode = "OUTPUT_CLEANUP_FAILED";
             }
@@ -179,7 +191,7 @@ public final class MachineSigningService {
     }
 
     private void signFile(String requestId, SigningSession session, PreparedFile prepared, String requestedLevel,
-            boolean contentTimestamp) {
+            boolean contentTimestamp, QualificationTrust trust, SigningTiming timing) {
         var file = prepared.file();
         writer.write("file.signingStarted", requestId, file.id(), new JsonObject());
         try {
@@ -187,10 +199,15 @@ public final class MachineSigningService {
             var previousSignatureIds = prepared.previousSignatureIds();
             progress(requestId, file, "signing");
             session.sign(prepared.signingInput(), () -> completed[0] = true);
+            timing.mark("signature and timestamp");
             if (!completed[0]) {
                 throw new MachineProtocolException("OUTPUT_VALIDATION_FAILED");
             }
             progress(requestId, file, "validating");
+            if (trust != null) {
+                trust.await();
+                timing.mark("trusted lists");
+            }
             var signedContent = prepared.readSignedContent();
             String validationFailure;
             if (prepared.appendClause() != null) {
@@ -214,6 +231,7 @@ public final class MachineSigningService {
             }
             var qualification = timestampQualification(signedContent, previousSignatureIds,
                     prepared.hasVisibleAppearance(), requestedLevel);
+            timing.mark("output check");
             progress(requestId, file, "saving");
             prepared.publish();
             writer.write("file.completed", requestId, file.id(), completion(qualification));
@@ -229,14 +247,55 @@ public final class MachineSigningService {
         }
     }
 
-    /// A trusted list that does not load leaves the timestamp's qualification unverified;
-    /// it never stops the signature.
-    private void initializeTrustForQualification() {
-        try {
-            trustInitializer.run();
-        } catch (RuntimeException exception) {
-            System.err.println("Trusted lists unavailable, timestamp qualification stays unverified: "
-                    + exception.getMessage());
+    /// The trusted lists loading beside the signature. A list that does not load leaves the
+    /// timestamp's qualification unverified; it never stops the signature.
+    static final class QualificationTrust {
+        private final Thread loader;
+
+        private QualificationTrust(Thread loader) {
+            this.loader = loader;
+        }
+
+        static QualificationTrust start(Runnable trustInitializer) {
+            var loader = new Thread(() -> {
+                try {
+                    trustInitializer.run();
+                } catch (Throwable exception) {
+                    System.err.println("Trusted lists unavailable, timestamp qualification stays unverified: "
+                            + exception.getMessage());
+                }
+            }, "qualification-trust");
+            loader.setDaemon(true);
+            loader.start();
+            return new QualificationTrust(loader);
+        }
+
+        /// Bounded by the initializer's own load timeout.
+        void await() throws InterruptedException {
+            loader.join();
+        }
+
+        /// A signature that failed leaves nobody to use the lists; the next request in this
+        /// helper must not wait for them.
+        void abandon() {
+            loader.interrupt();
+        }
+    }
+
+    /// Wall-clock durations of one request's steps, without names or paths.
+    static final class SigningTiming {
+        private final StringBuilder steps = new StringBuilder();
+        private long last = System.nanoTime();
+
+        void mark(String step) {
+            var current = System.nanoTime();
+            steps.append(steps.isEmpty() ? "" : ", ").append(step).append(' ')
+                    .append((current - last) / 1_000_000).append(" ms");
+            last = current;
+        }
+
+        String summary() {
+            return steps.isEmpty() ? "nothing finished" : steps.toString();
         }
     }
 
@@ -1225,6 +1284,8 @@ public final class MachineSigningService {
     static final class PdfOutputValidator implements OutputValidator {
         private final MachineInspectionService inspectionService;
         private final MissingTrustAnchor trustAnchors;
+        private byte[] inspectedContent;
+        private JsonObject inspection;
 
         PdfOutputValidator(MachineInspectionService inspectionService) {
             this(inspectionService, TimestampTrustAnchors.production());
@@ -1233,6 +1294,17 @@ public final class MachineSigningService {
         PdfOutputValidator(MachineInspectionService inspectionService, MissingTrustAnchor trustAnchors) {
             this.inspectionService = inspectionService;
             this.trustAnchors = trustAnchors;
+        }
+
+        /// One output is read by the output check, the content timestamp check and the
+        /// qualification. Each read of a visible signature asks the revocation services
+        /// again, so the same bytes are inspected once.
+        private JsonObject inspected(byte[] content) {
+            if (inspection == null || inspectedContent != content) {
+                inspection = inspectionService.inspect(content);
+                inspectedContent = content;
+            }
+            return inspection;
         }
 
         boolean isValid(Path target) throws IOException {
@@ -1245,7 +1317,7 @@ public final class MachineSigningService {
 
         @Override
         public Set<String> signatureIds(byte[] content) throws IOException {
-            var signatures = inspectionService.inspect(content).getAsJsonArray("signatures");
+            var signatures = inspected(content).getAsJsonArray("signatures");
             var ids = new HashSet<String>();
             for (var value : signatures) {
                 var signature = value.getAsJsonObject();
@@ -1287,7 +1359,7 @@ public final class MachineSigningService {
                     : !hasPdfHeaderAndEof(content) && !isAsic("output.asice", content)) {
                 return "OUTPUT_VALIDATION_FAILED";
             }
-            var signatures = inspectionService.inspect(content).getAsJsonArray("signatures");
+            var signatures = inspected(content).getAsJsonArray("signatures");
             var signatureIds = signatures.asList().stream().map(value -> value.getAsJsonObject())
                     .map(signature -> string(signature, "id")).collect(java.util.stream.Collectors.toSet());
             if (!signatureIds.containsAll(previousSignatureIds)) {
@@ -1309,7 +1381,7 @@ public final class MachineSigningService {
                     : !hasPdfHeaderAndEof(content) && !isAsic("output.asice", content)) {
                 return "OUTPUT_VALIDATION_FAILED";
             }
-            var signatures = inspectionService.inspect(content).getAsJsonArray("signatures");
+            var signatures = inspected(content).getAsJsonArray("signatures");
             var signatureIds = signatures.asList().stream().map(value -> value.getAsJsonObject())
                     .map(signature -> string(signature, "id")).collect(java.util.stream.Collectors.toSet());
             if (!signatureIds.containsAll(previousSignatureIds)) {
@@ -1340,7 +1412,7 @@ public final class MachineSigningService {
             if (!visibleAppearance || requestedLevel == null || !requestedLevel.endsWith("_T")) {
                 return null;
             }
-            var added = inspectionService.inspect(content).getAsJsonArray("signatures").asList().stream()
+            var added = inspected(content).getAsJsonArray("signatures").asList().stream()
                     .map(value -> value.getAsJsonObject())
                     .filter(signature -> !previousSignatureIds.contains(string(signature, "id"))).toList();
             if (added.size() != 1) {
@@ -1418,7 +1490,7 @@ public final class MachineSigningService {
             } catch (IOException exception) {
                 return failed;
             }
-            var signatures = inspectionService.inspect(content).getAsJsonArray("signatures");
+            var signatures = inspected(content).getAsJsonArray("signatures");
             if (signatures.size() != 1) {
                 return failed;
             }
@@ -1487,7 +1559,7 @@ public final class MachineSigningService {
 
         @Override
         public String contentTimestampFailure(byte[] content, Set<String> previousSignatureIds) {
-            var added = inspectionService.inspect(content).getAsJsonArray("signatures").asList().stream()
+            var added = inspected(content).getAsJsonArray("signatures").asList().stream()
                     .map(value -> value.getAsJsonObject())
                     .filter(signature -> !previousSignatureIds.contains(string(signature, "id"))).toList();
             if (added.size() != 1 || !added.getFirst().has("timestamps")) {

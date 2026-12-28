@@ -165,6 +165,93 @@ class MachineSigningServiceTest {
         assertEquals("BE", writer.payloadString(2, "country"));
     }
 
+    /// The card opens at once: the lists load while the person enters the BOK and PIN, and
+    /// the output is checked only when they are in.
+    @Test
+    void trustedListsLoadBesideTheVisibleSignature() throws Exception {
+        var writer = new RecordingWriter();
+        var target = target("visible-beside.pdf");
+        var signed = new java.util.concurrent.CountDownLatch(1);
+        var listsLoaded = new AtomicBoolean();
+        var checkedAfterLists = new AtomicBoolean();
+        var service = new MachineSigningService(writer.writer(), request -> new FakeSession((file, completed) -> {
+            file.writeSignedContent("%PDF-1.7\nsigned\n%%EOF".getBytes());
+            completed.run();
+            signed.countDown();
+        }), new MachineSigningService.OutputValidator() {
+            @Override
+            public boolean isValid(byte[] content) {
+                checkedAfterLists.set(listsLoaded.get());
+                return true;
+            }
+        }, () -> {
+            try {
+                // Loading first would wait here for a signature that has not started.
+                listsLoaded.set(signed.await(20, java.util.concurrent.TimeUnit.SECONDS));
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        });
+
+        service.sign("request-1", request("1234".toCharArray(),
+                visibleFile("one", "visible-source.pdf", target.getFileName().toString())));
+
+        assertTrue(Files.exists(target));
+        assertTrue(checkedAfterLists.get());
+    }
+
+    /// A cancelled BOK must not leave the next request in this helper waiting for the lists.
+    @Test
+    void aFailedSignatureStopsTheTrustedListLoad() throws Exception {
+        var writer = new RecordingWriter();
+        var target = target("visible-cancelled.pdf");
+        var interrupted = new java.util.concurrent.CountDownLatch(1);
+        var service = new MachineSigningService(writer.writer(), request -> {
+            throw new IllegalStateException("cancelled");
+        }, content -> true, () -> {
+            try {
+                Thread.sleep(20_000);
+            } catch (InterruptedException exception) {
+                interrupted.countDown();
+            }
+        });
+
+        service.sign("request-1", request("1234".toCharArray(),
+                visibleFile("one", "visible-source.pdf", target.getFileName().toString())));
+
+        assertTrue(interrupted.await(10, java.util.concurrent.TimeUnit.SECONDS));
+        assertFalse(Files.exists(target));
+    }
+
+    /// Reading a visible signature asks the revocation services, so the output check and the
+    /// qualification share one read; other bytes are read again.
+    @Test
+    void theSameOutputIsInspectedOnce() {
+        var report = qualifiedReport("new");
+        var reads = new java.util.concurrent.atomic.AtomicInteger();
+        var validator = new MachineSigningService.PdfOutputValidator(new MachineInspectionService(path -> report,
+                content -> {
+                    reads.incrementAndGet();
+                    return report;
+                }));
+        var output = "%PDF-1.7\nvalidated\n%%EOF".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+
+        assertEquals(null, validator.validationFailure(output, java.util.Set.of(), true));
+        assertEquals("qualified",
+                validator.timestampQualification(output, java.util.Set.of(), true, "PAdES_BASELINE_T"));
+        assertEquals(1, reads.get());
+        assertEquals(null, validator.validationFailure(output.clone(), java.util.Set.of(), true));
+        assertEquals(2, reads.get());
+    }
+
+    @Test
+    void timingNamesOnlyStepsAndDurations() {
+        var timing = new MachineSigningService.SigningTiming();
+        assertEquals("nothing finished", timing.summary());
+        timing.mark("card session");
+        assertTrue(timing.summary().matches("card session \\d+ ms"), timing.summary());
+    }
+
     /// Without a timestamp there is nothing to judge, so the lists are never loaded.
     @Test
     void visibleBaselineBNeverLoadsTrustedLists() throws Exception {

@@ -51,9 +51,11 @@ final class HelperErrorLog: @unchecked Sendable {
         }
     }
 
-    /// The engine's failure lines carry only exception classes and PKCS#11 codes; other output
-    /// (library logging) may name files, so it stays private.
+    /// The engine's failure lines carry only exception classes and PKCS#11 codes, its timing
+    /// line only step names and durations; other output (library logging) may name files, so
+    /// it stays private.
     static func isPublicFailureLine(_ text: String) -> Bool {
         text.hasPrefix("Signing failed") || text.hasPrefix("Signing a file failed")
+            || text.hasPrefix("Signing timing: ")
     }
 }
