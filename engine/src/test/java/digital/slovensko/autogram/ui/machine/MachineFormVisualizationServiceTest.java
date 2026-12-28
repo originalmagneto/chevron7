@@ -86,7 +86,7 @@ class MachineFormVisualizationServiceTest {
         var source = Files.write(directory.resolve("form.xml"), resource("general_agenda.xml"));
         var text = new String(stylesheet("Text"), StandardCharsets.UTF_8).replace("method=\"html\"", "method=\"text\"")
                 .getBytes(StandardCharsets.UTF_8);
-        var shown = new MachineFormVisualizationService((document, form, identifier) -> Optional.of(
+        var shown = new MachineFormVisualizationService((document, form, identifier, schema) -> Optional.of(
                 new FsFormPage.Page("<p>page</p>", List.of("Rok: 2026"))),
                 5_000).visualize(source, eform(text));
         assertEquals("TXT", shown.get("kind").getAsString());
@@ -95,9 +95,9 @@ class MachineFormVisualizationServiceTest {
         assertEquals("[\"Rok: 2026\"]", shown.get("pageOmits").toString());
 
         for (MachineFormVisualizationService.PageSource failing : List.<MachineFormVisualizationService.PageSource>of(
-                (document, form, identifier) -> Optional.empty(),
-                (document, form, identifier) -> { throw new IllegalStateException(); },
-                (document, form, identifier) -> {
+                (document, form, identifier, schema) -> Optional.empty(),
+                (document, form, identifier, schema) -> { throw new IllegalStateException(); },
+                (document, form, identifier, schema) -> {
                     java.util.concurrent.locks.LockSupport.parkNanos(5_000_000_000L);
                     return Optional.empty();
                 })) {

@@ -37,7 +37,8 @@ public final class MachineFormVisualizationService {
 
     @FunctionalInterface
     interface PageSource {
-        Optional<FsFormPage.Page> render(DSSDocument document, String fsFormId, String identifier);
+        Optional<FsFormPage.Page> render(DSSDocument document, String fsFormId, String identifier,
+                String schemaIdentifier);
     }
 
     private final PageSource pages;
@@ -110,15 +111,16 @@ public final class MachineFormVisualizationService {
         payload.addProperty("content", output);
         payload.addProperty("bytes", output.getBytes(StandardCharsets.UTF_8).length);
         if ("TXT".equals(kind)) {
-            addPage(payload, page(document, eform.fsFormId(), parameters.getIdentifier()));
+            addPage(payload, page(document, eform.fsFormId(), parameters.getIdentifier(),
+                    parameters.getXsdIdentifier()));
         }
         return payload;
     }
 
     /// The page needs further downloads, so a slow registry costs it, never the text.
-    private Optional<FsFormPage.Page> page(DSSDocument document, String fsFormId, String identifier)
-            throws InterruptedException {
-        var task = new FutureTask<>(() -> pages.render(document, fsFormId, identifier));
+    private Optional<FsFormPage.Page> page(DSSDocument document, String fsFormId, String identifier,
+            String schemaIdentifier) throws InterruptedException {
+        var task = new FutureTask<>(() -> pages.render(document, fsFormId, identifier, schemaIdentifier));
         var thread = new Thread(task, "form-page");
         thread.setDaemon(true);
         thread.start();

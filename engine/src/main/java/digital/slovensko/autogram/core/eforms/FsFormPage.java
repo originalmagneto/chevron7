@@ -27,6 +27,7 @@ import org.w3c.dom.Node;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
+import digital.slovensko.autogram.core.errors.UnknownEformException;
 import digital.slovensko.autogram.util.XMLUtils;
 import eu.europa.esig.dss.model.DSSDocument;
 import eu.europa.esig.dss.model.InMemoryDocument;
@@ -53,6 +54,11 @@ public final class FsFormPage {
     /** The registry's layouts declare exactly this one entity; the secure parser takes no DOCTYPE. */
     private static final Pattern NBSP_DOCTYPE = Pattern.compile(
             "<!DOCTYPE\\s+xsl:stylesheet\\s*\\[\\s*<!ENTITY\\s+nbsp\\s+\"&#(?:x[aA]0|160);\"\\s*>\\s*]\\s*>");
+    /** How the financial administration's own site names a form: slug and version, not the registry's identifier. */
+    private static final Pattern PORTAL_IDENTIFIER = Pattern.compile(
+            "https?://(?:ekr|pfseform)\\.financnasprava\\.sk/xdc/([A-Za-z0-9_-]+)/([0-9]+(?:\\.[0-9]+)*)");
+    private static final Pattern REGISTRY_IDENTIFIER = Pattern.compile(
+            "https?://(?:ekr\\.financnasprava\\.sk|www\\.drsr\\.sk)/.+");
     private static final String TICKED = "ticked:";
     private static final String XSLT = "http://www.w3.org/1999/XSL/Transform";
     /** Text with nothing but simple inline elements, as the layouts use in their labels. */
@@ -71,17 +77,24 @@ public final class FsFormPage {
     private FsFormPage() {
     }
 
-    /** The page, or empty when the registry has none for this form or it cannot be drawn. */
-    public static Optional<Page> render(DSSDocument document, String fsFormId, String identifier) {
-        return render(document, fsFormId, identifier, new EFormResourceLoader());
+    /**
+     * The page, or empty when the registry has none for this form or it cannot be drawn. A form
+     * of any other authority is not looked up at all.
+     *
+     * @param schemaIdentifier the schema's address in the request, the registry's name for a form
+     */
+    public static Optional<Page> render(DSSDocument document, String fsFormId, String identifier,
+            String schemaIdentifier) {
+        return render(document, fsFormId, identifier, schemaIdentifier, new EFormResourceLoader());
     }
 
     static Optional<Page> render(DSSDocument document, String fsFormId, String identifier,
-            EFormResourceLoader loader) {
+            String schemaIdentifier, EFormResourceLoader loader) {
         try {
-            var form = fsFormId != null && !fsFormId.isBlank()
-                    ? FsEFormResources.getFormUrlFromFsFormId(fsFormId, loader)
-                    : FsEFormResources.getFormUrlFromXdcIdentifier(identifier, loader);
+            var form = formUrl(fsFormId, identifier, schemaIdentifier, loader);
+            if (form == null) {
+                return Optional.empty();
+            }
             var base = FsEFormResources.SOURCE_URL + form + "/";
             var path = layoutPath(loader.getResource(base + "META-INF/manifest.xml"));
             if (path == null) {
@@ -105,6 +118,30 @@ public final class FsFormPage {
             System.err.println("Form page unavailable: " + exception.getClass().getName());
             return Optional.empty();
         }
+    }
+
+    private static String formUrl(String fsFormId, String identifier, String schemaIdentifier,
+            EFormResourceLoader loader) {
+        if (fsFormId != null && !fsFormId.isBlank()) {
+            return FsEFormResources.getFormUrlFromFsFormId(fsFormId, loader);
+        }
+        var portal = PORTAL_IDENTIFIER.matcher(identifier == null ? "" : identifier);
+        if (portal.matches()) {
+            return portal.group(1) + "/" + portal.group(2);
+        }
+        for (var candidate : new String[] { identifier, schemaIdentifier }) {
+            if (candidate == null || !REGISTRY_IDENTIFIER.matcher(candidate).matches()) {
+                continue;
+            }
+            try {
+                // The site writes the folder as XSD, the registry as xsd.
+                return FsEFormResources.getFormUrlFromXdcIdentifier(
+                        candidate.replace("/Formulare/XSD/", "/Formulare/xsd/"), loader);
+            } catch (UnknownEformException unknown) {
+                // The other identifier may still name it.
+            }
+        }
+        return null;
     }
 
     /**

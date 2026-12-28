@@ -14,6 +14,8 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import eu.europa.esig.dss.enumerations.MimeTypeEnum;
 import eu.europa.esig.dss.model.DSSDocument;
@@ -90,6 +92,46 @@ class FsFormPageTest {
         assertTrue(page(form("2025"), new HashMap<>()).isEmpty());
     }
 
+    /// The tax portal names no form id. Its identifier is the slug, its schema address differs
+    /// from the registry's in the case of one folder (DPHv25 as the portal sends it).
+    @Test
+    void findsTheFormByWhatThePortalSends() {
+        var identifier = "https://ekr.financnasprava.sk/xdc/TESTv25/1.0";
+        assertTrue(page(identifier, null, registry(LAYOUT)).isPresent());
+
+        var registry = registry(LAYOUT);
+        registry.put(FsEFormResources.SOURCE_URL + "forms.xml", FORMS.replace(
+                "http://data.gov.sk/doc/eform/TEST/1.0", "https://ekr.financnasprava.sk/Formulare/xsd/test2025.xsd"));
+        var schema = "https://ekr.financnasprava.sk/Formulare/XSD/test2025.xsd";
+        assertTrue(page("https://ekr.financnasprava.sk/other", schema, registry).isPresent());
+        assertTrue(page(null, schema, registry).isPresent());
+        assertTrue(page(null, schema.replace("test", "none"), registry).isEmpty());
+        assertTrue(page("https://ekr.financnasprava.sk/xdc/../x/1.0", null, registry).isEmpty());
+    }
+
+    /// Nothing about another authority's form is asked of the tax registry.
+    @Test
+    void looksUpNoOtherAuthoritysForm() {
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        var loader = new EFormResourceLoader(new FileCacheDataLoader() {
+            @Override
+            public DSSDocument getDocument(String url) {
+                asked.incrementAndGet();
+                return null;
+            }
+        });
+        for (var identifier : new String[] { null, "", "http://data.gov.sk/doc/eform/App.GeneralAgenda/1.9",
+                "https://example.com/ekr.financnasprava.sk/xdc/TESTv25/1.0" }) {
+            assertTrue(FsFormPage.render(form("2025"), null, identifier, identifier, loader).isEmpty());
+        }
+        assertEquals(0, asked.get());
+    }
+
+    private static Optional<FsFormPage.Page> page(String identifier, String schema, Map<String, String> registry) {
+        return FsFormPage.render(form("2025"), null, identifier, schema,
+                new EFormResourceLoader(new RegistryLoader(registry)));
+    }
+
     /// Any other declaration stays and the secure parser refuses it.
     @Test
     void onlyTheKnownEntityDeclarationIsReplaced() {
@@ -98,29 +140,31 @@ class FsFormPageTest {
         assertTrue(page(form("2025"), registry(hostile)).isEmpty());
     }
 
-    /// The registry's real layout, kept out of the repository: CHEVRON7_FS_FORMS names a folder.
-    @Test
+    /// The registry's real layouts, kept out of the repository: CHEVRON7_FS_FORMS names a folder.
+    @ParameterizedTest
+    @CsvSource({ "KVDPHv25,607,kv.xml", "DPHv25,616,dph.xml" })
     @EnabledIfEnvironmentVariable(named = "CHEVRON7_FS_FORMS", matches = ".+")
-    void drawsTheRealVATLedgerStatement() throws Exception {
+    void drawsTheRealForms(String slug, String number, String sample) throws Exception {
         var folder = Path.of(System.getenv("CHEVRON7_FS_FORMS"));
         var registry = new HashMap<String, String>();
-        var base = FsEFormResources.SOURCE_URL + "KVDPHv25/1.0/";
-        registry.put(FsEFormResources.SOURCE_URL + "forms.xml", FORMS.replace("TESTv25", "KVDPHv25"));
-        registry.put(base + "META-INF/manifest.xml", Files.readString(folder.resolve("KVDPHv25.manifest.xml")));
-        registry.put(base + "Content/form.607.ro.xslt", Files.readString(folder.resolve("KVDPHv25.form.607.ro.xslt")));
+        var base = FsEFormResources.SOURCE_URL + slug + "/1.0/";
+        var layout = "form." + number + ".ro.xslt";
+        registry.put(base + "META-INF/manifest.xml", Files.readString(folder.resolve(slug + ".manifest.xml")));
+        registry.put(base + "Content/" + layout, Files.readString(folder.resolve(slug + "." + layout)));
         try (var styles = Files.list(folder.resolve("Styles"))) {
             for (var style : styles.toList()) {
                 registry.put(base + "Content/Styles/" + style.getFileName(), Files.readString(style));
             }
         }
-        var page = page(new InMemoryDocument(Files.readAllBytes(folder.resolve("kv.xml")), "kv.xml", MimeTypeEnum.XML),
-                registry).orElseThrow();
-        Files.writeString(folder.resolve("engine.html"), page.html());
-        System.out.println("OMITTED " + page.omitted());
+        var document = new InMemoryDocument(Files.readAllBytes(folder.resolve(sample)), sample, MimeTypeEnum.XML);
+        var page = FsFormPage.render(document, null, "https://ekr.financnasprava.sk/xdc/" + slug + "/1.0", null,
+                new EFormResourceLoader(new RegistryLoader(registry))).orElseThrow();
+        Files.writeString(folder.resolve(slug + ".engine.html"), page.html());
+        System.out.println("OMITTED " + slug + " " + page.omitted());
     }
 
     private static Optional<FsFormPage.Page> page(DSSDocument document, Map<String, String> registry) {
-        return FsFormPage.render(document, "792_1", null, new EFormResourceLoader(new RegistryLoader(registry)));
+        return FsFormPage.render(document, "792_1", null, null, new EFormResourceLoader(new RegistryLoader(registry)));
     }
 
     private static DSSDocument form(String year) {
