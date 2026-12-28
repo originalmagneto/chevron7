@@ -116,7 +116,7 @@ Chevron7 checks for updates with Sparkle 2 (`AppUpdater`, menu "Skontrolovať ak
 ## Download link and version
 
 - Every release also uploads the DMG as `Chevron7.dmg`, so https://github.com/originalmagneto/chevron7/releases/latest/download/Chevron7.dmg always serves the newest release. The website and the README link there.
-- The version comes from the Conventional Commits since the last tag (`scripts/next-version.sh`). A `Release-As: X.Y.Z` footer in any of those commits sets it outright, for a milestone the rules would not reach from 0.x (1.0.0). A hand-written `docs/releases/vX.Y.Z.md` replaces the generated notes.
+- The version comes from the Conventional Commits since the last tag (`scripts/next-version.sh`). A `Release-As: X.Y.Z` footer in any of those commits sets it outright, for a milestone the rules would not reach from 0.x (1.0.0) or a number the owner picks (1.50.0 after 1.45.0). It must be higher than the last release: numbers compare part by part, so 1.5.0 is older than 1.45.0, already exists as a tag, and Sparkle would never offer it. A hand-written `docs/releases/vX.Y.Z.md` replaces the generated notes.
 
 ## Effects of the Developer ID signature
 
