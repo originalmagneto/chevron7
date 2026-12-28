@@ -36,7 +36,7 @@ struct SignatureLibrarySection: View {
         let sync = sync
         SettingsGroup(section: .signatures) {
             if assets.isEmpty {
-                Label("Zatiaľ nemáte uložený grafický podpis.", systemImage: "signature")
+                Label("Zatiaľ nemáte uložený vizuálny podpis.", systemImage: "signature")
                     .foregroundStyle(.secondary)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
@@ -117,7 +117,7 @@ struct SignatureLibrarySection: View {
                     Button("Premenovať \(name)", systemImage: "pencil") { renaming = asset.id }
                         .help("Premenovať")
                     Button("Odstrániť \(name)", systemImage: "trash", role: .destructive) { removal = asset }
-                        .help("Odstrániť grafický podpis")
+                        .help("Odstrániť vizuálny podpis")
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
@@ -147,7 +147,7 @@ struct SignatureLibrarySection: View {
             assets = try store.listAssets()
             titles = store.titles(for: assets)
             hasRemoved = FileManager.default.fileExists(atPath: store.removedDirectory.path)
-        } catch { message = "Grafické podpisy sa nepodarilo načítať." }
+        } catch { message = "Vizuálne podpisy sa nepodarilo načítať." }
     }
 
     private func add(_ url: URL) {

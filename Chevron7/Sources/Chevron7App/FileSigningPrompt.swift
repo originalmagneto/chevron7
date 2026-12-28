@@ -535,8 +535,8 @@ struct FileSigningPanel: View {
                 settingRow("Formát", symbol: "doc.badge.gearshape") { Text(coordinator.formatDescription) }
                 settingRow("Časová pečiatka", symbol: "clock.badge.checkmark") { Text(coordinator.timestampDescription) }
                 settingRow("PDF/A", symbol: "archivebox") { Text(coordinator.pdfaDescription) }
-                settingRow("Vizuálna pečiatka", symbol: "signature") {
-                    Text(coordinator.stampDescription ?? "Bez vizuálnej pečiatky")
+                settingRow("Vizuálny podpis", symbol: "signature") {
+                    Text(coordinator.stampDescription ?? "Bez vizuálneho podpisu")
                 }
             }
             .font(.callout)
@@ -693,7 +693,7 @@ struct FileSigningPanel: View {
     private var documentActions: some View {
         HStack(spacing: 12) {
             Button("Otvoriť v Chevron7") { coordinator.openInChevron7() }
-                .help("Otvorí dokumenty v hlavnom okne, kde zvolíte miesto pečiatky alebo podpis mobilom.")
+                .help("Otvorí dokumenty v hlavnom okne, kde vložíte vizuálny podpis alebo podpíšete mobilom.")
             Spacer(minLength: 8)
             if coordinator.phase == .confirming, coordinator.selectedIdentity == nil {
                 Button("Skúsiť znova") { Task { await coordinator.loadCard() } }

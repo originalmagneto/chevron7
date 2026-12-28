@@ -88,6 +88,16 @@ public struct SignatureAssetStore {
         return SignatureAsset(id: id, kind: .png, managedFilename: managedFilename)
     }
 
+    /// A picture the person has just drawn or approved.
+    public func add(_ image: CGImage) throws -> SignatureAsset {
+        let cropped = try croppedToVisiblePixels(image)
+        let id = UUID()
+        let managedFilename = managedFilename(for: id)
+        let destination = try prepareManagedURL(filename: managedFilename)
+        try pngData(for: cropped).write(to: destination, options: .withoutOverwriting)
+        return SignatureAsset(id: id, kind: .png, managedFilename: managedFilename)
+    }
+
     public func fileURL(for asset: SignatureAsset) -> URL {
         assetsDirectory.appending(path: asset.managedFilename)
     }

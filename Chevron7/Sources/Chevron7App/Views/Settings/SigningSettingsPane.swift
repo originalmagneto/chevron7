@@ -54,7 +54,7 @@ struct SigningSettingsPane: View {
             }
 
             SettingsGroup(section: .documentChoices) {
-                LabeledContent("Formát, vizuálna pečiatka a certifikát", value: "Podľa posledného podpisu")
+                LabeledContent("Formát, vizuálny podpis a certifikát", value: "Podľa posledného podpisu")
             } footer: {
                 Text("Meníte ich pri podpisovaní, v paneli vpravo od dokumentu. Chevron7 si ich zapamätá.")
             }

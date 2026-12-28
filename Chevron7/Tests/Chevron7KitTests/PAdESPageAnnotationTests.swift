@@ -101,7 +101,7 @@ final class PAdESPageAnnotationTests: XCTestCase {
     private func stamp(index: Int = 1, explicit: CGRect? = nil, rotation: Double = 0,
                        relative: NormalizedRect = .init(x: 0.1, y: 0.1, width: 0.4, height: 0.2)) -> VisualStampSpec {
         VisualStampSpec(fullName: "Test", timestamp: Date(timeIntervalSince1970: 1_700_000_000),
-                        pageIndex: index, normalizedRect: relative, pdfPageRect: explicit, rotationDegrees: rotation)
+                        pageIndex: index, normalizedRect: relative, artwork: .nameAndTime, pdfPageRect: explicit, rotationDegrees: rotation)
     }
 
     private func signed(_ source: Data, stamp: VisualStampSpec) async throws -> Data {

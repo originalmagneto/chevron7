@@ -168,8 +168,8 @@ final class FileSigningCoordinator {
 
     /// The remembered stamp needs a place chosen in the preview; from Finder there is none.
     var stampDescription: String? {
-        guard let store, store.includeVisibleSignature, !store.batchTakesVisibleSignature else { return nil }
-        return "Bez vizuálnej pečiatky: miesto pečiatky sa volí v náhľade dokumentu v Chevron7."
+        guard let store, store.includeVisibleSignature, !store.takesVisualMark else { return nil }
+        return "Bez vizuálneho podpisu: miesto naň sa volí v náhľade dokumentu v Chevron7."
     }
 
     var outputDescription: String {

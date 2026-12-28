@@ -41,11 +41,14 @@ public struct VisibleSignatureRenderer {
         )
     }
 
+    /// The angle is clockwise, as the person turns the mark in the preview. `pageRotation` turns
+    /// the picture back on a rotated page, where the engine draws it before the rotation.
     public func render(
         asset: SignatureAsset,
         content: VisibleSignatureCardContent,
         signingTime: Date,
         rotationDegrees: Double,
+        pageRotation: Int = 0,
         isPreview: Bool = false,
         layout: VisibleSignatureLayout = .detailed
     ) throws -> URL {
@@ -59,7 +62,7 @@ public struct VisibleSignatureRenderer {
             isPreview: isPreview,
             layout: layout
         )
-        let rotated = try rotatedImage(card, degrees: rotationDegrees)
+        let rotated = try rotatedImage(card, clockwise: rotationDegrees - Double(pageRotation))
         let directory = cacheRoot.appending(path: "\(ProductIdentity.name)/Visual Signatures", directoryHint: .isDirectory)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let output = directory.appending(path: UUID().uuidString).appendingPathExtension("png")
@@ -75,6 +78,7 @@ public struct VisibleSignatureRenderer {
         artworkPNG: Data,
         content: VisibleSignatureCardContent,
         signingTime: Date,
+        isPreview: Bool = false,
         layout: VisibleSignatureLayout = .detailed
     ) throws -> Data {
         guard let artwork = NSImage(data: artworkPNG) else {
@@ -84,7 +88,7 @@ public struct VisibleSignatureRenderer {
             artwork: artwork,
             content: content,
             signingTime: signingTime,
-            isPreview: false,
+            isPreview: isPreview,
             layout: layout)
         guard let tiff = card.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: tiff),
@@ -94,6 +98,55 @@ public struct VisibleSignatureRenderer {
         return png
     }
 
+
+    /// The artwork of "Iba meno a čas". Without a time it is the preview, the real time
+    /// comes with the signature.
+    public static func nameArtworkPNG(fullName: String, signingTime: Date?) throws -> Data {
+        let size = NSSize(width: 364, height: 120)
+        let scale = renderScale
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+            throw VisibleSignatureRendererError.unableToRender
+        }
+        rep.size = size
+        guard let graphics = NSGraphicsContext(bitmapImageRep: rep) else {
+            throw VisibleSignatureRendererError.unableToRender
+        }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = graphics
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byWordWrapping
+        func line(_ text: String, _ font: NSFont, _ color: NSColor) -> NSAttributedString {
+            NSAttributedString(string: text, attributes: [
+                .font: font, .foregroundColor: color, .paragraphStyle: paragraph
+            ])
+        }
+        let time = line(signingTime.map(signingTimeFormatter.string) ?? "Čas podpisu sa doplní",
+                        .systemFont(ofSize: 20), mutedInkColor)
+        time.draw(in: NSRect(x: 0, y: 4, width: size.width, height: 28))
+        let room = NSSize(width: size.width, height: size.height - 36)
+        var points: CGFloat = 30
+        var name = line(fullName, .systemFont(ofSize: points, weight: .semibold), inkColor)
+        var bounds = name.boundingRect(with: NSSize(width: room.width, height: .greatestFiniteMagnitude),
+                                       options: [.usesLineFragmentOrigin])
+        while bounds.height > room.height, points > 12 {
+            points -= 2
+            name = line(fullName, .systemFont(ofSize: points, weight: .semibold), inkColor)
+            bounds = name.boundingRect(with: NSSize(width: room.width, height: .greatestFiniteMagnitude),
+                                       options: [.usesLineFragmentOrigin])
+        }
+        name.draw(with: NSRect(x: 0, y: 36 + (room.height - bounds.height) / 2,
+                               width: room.width, height: ceil(bounds.height)),
+                  options: [.usesLineFragmentOrigin])
+        guard let png = rep.representation(using: .png, properties: [:]) else {
+            throw VisibleSignatureRendererError.unableToEncode
+        }
+        return png
+    }
 
     /// Logical card size in points. The bitmap is rendered at `renderScale` so text and
     /// artwork stay crisp when the stamp is stretched across a wide signature field.
@@ -369,34 +422,41 @@ public struct VisibleSignatureRenderer {
                     respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high])
     }
 
-    private func rotatedImage(_ image: NSImage, degrees: Double) throws -> NSImage {
-        // Unrotated cards keep their high-resolution bitmap; lockFocus would resample them.
-        if degrees.truncatingRemainder(dividingBy: 360) == 0 { return image }
+    /// The upright box around a card of this size turned by the angle.
+    static func boundingSize(of size: CGSize, turnedBy degrees: Double) -> CGSize {
         let radians = degrees * .pi / 180
-        let sine = abs(sin(radians))
-        let cosine = abs(cos(radians))
+        let sine = abs(sin(radians)), cosine = abs(cos(radians))
+        return CGSize(width: size.width * cosine + size.height * sine,
+                      height: size.width * sine + size.height * cosine)
+    }
+
+    private func rotatedImage(_ image: NSImage, clockwise degrees: Double) throws -> NSImage {
+        if degrees.truncatingRemainder(dividingBy: 360) == 0 { return image }
         let size = image.size
-        let canvas = NSSize(
-            width: ceil(size.width * cosine + size.height * sine) + 2,
-            height: ceil(size.width * sine + size.height * cosine) + 2
-        )
-        let rotated = NSImage(size: canvas)
-        rotated.lockFocus()
-        guard let context = NSGraphicsContext.current?.cgContext else {
-            rotated.unlockFocus()
+        let canvas = Self.boundingSize(of: size, turnedBy: degrees)
+        // Its own bitmap at the card's scale: `lockFocus` would drop to the screen's.
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int((canvas.width * Self.renderScale).rounded()),
+            pixelsHigh: Int((canvas.height * Self.renderScale).rounded()),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
             throw VisibleSignatureRendererError.unableToRender
         }
-        context.setFillColor(NSColor.clear.cgColor)
-        context.fill(CGRect(origin: .zero, size: canvas))
-        context.translateBy(x: canvas.width / 2, y: canvas.height / 2)
-        context.rotate(by: CGFloat(radians))
-        image.draw(
-            in: NSRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height),
-            from: .zero,
-            operation: .sourceOver,
-            fraction: 1
-        )
-        rotated.unlockFocus()
+        rep.size = canvas
+        guard let graphics = NSGraphicsContext(bitmapImageRep: rep) else {
+            throw VisibleSignatureRendererError.unableToRender
+        }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = graphics
+        graphics.imageInterpolation = .high
+        graphics.cgContext.translateBy(x: canvas.width / 2, y: canvas.height / 2)
+        graphics.cgContext.rotate(by: -degrees * .pi / 180)
+        image.draw(in: NSRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height),
+                   from: .zero, operation: .sourceOver, fraction: 1)
+        let rotated = NSImage(size: canvas)
+        rotated.addRepresentation(rep)
         return rotated
     }
 }

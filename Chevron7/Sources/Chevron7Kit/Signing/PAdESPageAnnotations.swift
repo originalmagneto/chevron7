@@ -58,10 +58,11 @@ enum PAdESPageAnnotations {
         guard let source = CGDataProvider(data: data as CFData), let document = CGPDFDocument(source),
               (0..<document.numberOfPages).contains(stamp.pageIndex),
               let page = document.page(at: stamp.pageIndex + 1) else { throw invalidPlacement }
-        return try requestedRect(for: stamp, in: page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox)))
+        return try requestedRect(for: stamp, in: page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox)),
+                                 pageRotation: Int(page.rotationAngle))
     }
 
-    private static func requestedRect(for stamp: VisualStampSpec, in box: CGRect) throws -> CGRect {
+    private static func requestedRect(for stamp: VisualStampSpec, in box: CGRect, pageRotation: Int) throws -> CGRect {
         // Page rotation applies to the widget too. This writer cannot rotate the stamp independently.
         guard stamp.rotationDegrees.truncatingRemainder(dividingBy: 360) == 0,
               !box.isEmpty, !box.isInfinite else { throw invalidPlacement }
@@ -78,10 +79,12 @@ enum PAdESPageAnnotations {
             let r = stamp.normalizedRect
             guard r.x >= 0, r.y >= 0, r.width > 0, r.height > 0,
                   r.x + r.width <= 1, r.y + r.height <= 1 else { throw invalidPlacement }
-            rect = CGRect(x: box.minX + r.x * box.width,
-                          y: box.minY + (1 - (r.y + r.height)) * box.height,
-                          width: max(r.width * box.width, 90),
-                          height: max(r.height * box.height, 30))
+            let converter = PDFCoordinateConverter()
+            var local = converter.cropBoxLocalRect(displayed: r, cropBox: box, pageRotation: pageRotation)
+            let sideways = pageRotation % 180 != 0
+            local.size.width = max(local.width, sideways ? 30 : 90)
+            local.size.height = max(local.height, sideways ? 90 : 30)
+            rect = converter.pageRect(local, in: box)
         }
         guard rect.minX.isFinite, rect.minY.isFinite, rect.maxX.isFinite, rect.maxY.isFinite,
               box.contains(rect) else { throw invalidPlacement }
@@ -97,7 +100,7 @@ enum PAdESPageAnnotations {
               let dictionary = page.dictionary, let catalog = document.catalog else { throw invalidPlacement }
         try withExtendedLifetime((document, page)) {
             let visible = page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox))
-            let expected = try requestedRect(for: stamp, in: visible)
+            let expected = try requestedRect(for: stamp, in: visible, pageRotation: Int(page.rotationAngle))
             var form: CGPDFDictionaryRef?
             guard CGPDFDictionaryGetDictionary(catalog, "AcroForm", &form), let form,
                   hasNewWidget(in: form, key: "Fields", byteRange: byteRange, visible: visible, expected: expected),

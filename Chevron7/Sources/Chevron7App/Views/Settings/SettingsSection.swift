@@ -40,7 +40,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .signatures: "Grafické podpisy"
+        case .signatures: "Vizuálny podpis"
         case .timestamp: "Časová pečiatka"
         case .pdfa: "Prevod do PDF/A"
         case .documentChoices: "Voľby pri dokumente"
@@ -112,11 +112,11 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     /// including rows that sit in a sheet the section opens.
     var keywords: String {
         switch self {
-        case .signatures: "obrázok parafa png jpeg jpg moje podpisy vlastnoručný pridať premenovať názov odstránené"
+        case .signatures: "grafické podpisy obrázok parafa pečiatka png jpeg jpg moje podpisy vlastnoručný pridať premenovať názov odstránené"
             + (PhoneSync.isAvailable ? " iphone ipad synchronizácia" : "")
         case .timestamp: "časovú pečiatku vydáva tsa qts sectigo bosa disig kvalifikovaná"
         case .pdfa: "pdfa zachovať text previesť na obrázky vektorová rasterizovaná sken archív"
-        case .documentChoices: "formát pades xades asic asice kontajner certifikát karta vizuálna pečiatka predvolené dávka"
+        case .documentChoices: "formát pades xades asic asice kontajner certifikát karta vizuálny podpis pečiatka predvolené dávka"
         case .timestampConnection: "tsa časová pečiatka adresa otestovať spojenie test server url"
         case .customTimestamps: "tsa časová pečiatka server adresa url pridať"
         case .profile: "profil advokát osoba meno priezvisko funkcia sak ičo kancelária právnická osoba doložka"

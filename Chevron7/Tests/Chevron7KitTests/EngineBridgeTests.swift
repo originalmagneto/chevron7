@@ -22,31 +22,17 @@ final class EngineBridgeGeometryTests: XCTestCase {
         }
     }
 
-    func testDSSFieldConvertsCropBoxLocalPlacementForPageRotations() {
-        let placement = VisibleSignaturePlacement(
-            pageIndex: 1,
-            pageRect: CGRect(x: 72, y: 144, width: 216, height: 108),
-            rotationDegrees: 31
-        )
-        let cropBox = CGRect(x: 0, y: 0, width: 612, height: 792)
-        let converter = PDFCoordinateConverter()
-        let cases: [(rotation: Int, originX: CGFloat, originY: CGFloat, width: CGFloat, height: CGFloat)] = [
-            (0, 72, 540, 216, 108),
-            (90, 540, 324, 108, 216),
-            (180, 324, 144, 216, 108),
-            (270, 144, 72, 108, 216)
-        ]
-
-        for testCase in cases {
-            let field = converter.dssField(placement,
-                                           cropBox: cropBox,
-                                           pageRotation: testCase.rotation)
-            XCTAssertEqual(field.page, 2)
-            XCTAssertEqual(field.originX, testCase.originX)
-            XCTAssertEqual(field.originY, testCase.originY)
-            XCTAssertEqual(field.width, testCase.width)
-            XCTAssertEqual(field.height, testCase.height)
-        }
+    /// The engine side of this contract is `VisibleSignaturePlacementTest` in `engine/`.
+    func testDSSFieldIsMeasuredFromTheUnrotatedMediaBox() {
+        let field = PDFCoordinateConverter().dssField(
+            CGRect(x: 300, y: 90, width: 160, height: 80), pageIndex: 1,
+            cropBox: CGRect(x: 50, y: 80, width: 500, height: 700),
+            mediaBox: CGRect(x: 10, y: 20, width: 612, height: 792))
+        XCTAssertEqual(field.page, 2)
+        XCTAssertEqual(field.originX, 340)
+        XCTAssertEqual(field.originY, 562)
+        XCTAssertEqual(field.width, 160)
+        XCTAssertEqual(field.height, 80)
     }
 
     func testProviderVisibleAppearanceUsesCropBoxAndTopLeftOrigin() throws {
@@ -64,7 +50,7 @@ final class EngineBridgeGeometryTests: XCTestCase {
                                     timestamp: Date(),
                                     pageIndex: 0,
                                     normalizedRect: NormalizedRect(x: 0.1, y: 0.25, width: 0.3, height: 0.1),
-                                    imagePNG: Data())
+                                    artwork: .nameAndTime)
         let appearance = try provider.visibleAppearance(for: stamp,
                                                         certificateDisplayName: "Test",
                                                         qualification: nil,
@@ -72,18 +58,17 @@ final class EngineBridgeGeometryTests: XCTestCase {
                                                         directory: workDirectory)
 
         XCTAssertEqual(appearance.page, 1)
-        XCTAssertEqual(appearance.originX, cropBox.width * 0.1, accuracy: 0.5)
-        // normalizovaná aj DSS os y rastie zhora nadol → originY = 0.25 * výška
-        XCTAssertEqual(appearance.originY, cropBox.height * 0.25, accuracy: 0.5)
-        XCTAssertEqual(appearance.width, cropBox.width * 0.3, accuracy: 0.5)
+        // The card keeps its shape in the middle of the place, y grows downwards.
+        XCTAssertEqual(appearance.originX + appearance.width / 2, cropBox.width * 0.25, accuracy: 0.5)
+        XCTAssertEqual(appearance.originY + appearance.height / 2, cropBox.height * 0.3, accuracy: 0.5)
         XCTAssertEqual(appearance.height, cropBox.height * 0.1, accuracy: 0.5)
 
         let pngData = try Data(contentsOf: appearance.renderedPNGURL)
         XCTAssertEqual(Array(pngData.prefix(4)), [0x89, 0x50, 0x4E, 0x47], "appearance musí byť PNG")
     }
 
-    func testTextArtworkRendersPNG() {
-        let png = EngineBridgeSigningProvider.textArtworkPNG(fullName: "Advokát Test", timestamp: Date())
+    func testTextArtworkRendersPNG() throws {
+        let png = try VisibleSignatureRenderer.nameArtworkPNG(fullName: "Advokát Test", signingTime: Date())
         XCTAssertEqual(Array(png.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
         XCTAssertGreaterThan(png.count, 200)
     }
@@ -96,7 +81,7 @@ final class EngineBridgeGeometryTests: XCTestCase {
         let store = SignatureAssetStore(applicationSupportRoot: work)
         try FileManager.default.createDirectory(at: store.assetsDirectory, withIntermediateDirectories: true)
         let asset = SignatureAsset(id: UUID(), kind: .png, managedFilename: "art.png")
-        try EngineBridgeSigningProvider.textArtworkPNG(fullName: "Test", timestamp: Date())
+        try VisibleSignatureRenderer.nameArtworkPNG(fullName: "Test", signingTime: Date())
             .write(to: store.fileURL(for: asset))
         let url = try VisibleSignatureRenderer(assetStore: store, cacheRoot: work).render(
             asset: asset,
@@ -235,13 +220,16 @@ final class VisibleSignatureLayoutTests: XCTestCase {
         try FileManager.default.createDirectory(at: assets.assetsDirectory, withIntermediateDirectories: true)
         let id = UUID()
         let asset = SignatureAsset(id: id, kind: .png, managedFilename: "\(id.uuidString).png")
-        try EngineBridgeSigningProvider.textArtworkPNG(fullName: "Test", timestamp: Date())
+        try VisibleSignatureRenderer.nameArtworkPNG(fullName: "Test", signingTime: Date())
             .write(to: assets.fileURL(for: asset))
         let document = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.singlePageWhitePDF()))
         let defaults = MemoryUserDefaults()
         let state = SignaturePlacementState(assetStore: assets, document: document,
                                             defaults: defaults, cacheRoot: cache)
         state.select(asset)
+        XCTAssertEqual(state.layout, .compact)
+        state.setLayout(.detailed)
+        state.resetPlacement()
         let placed = try XCTUnwrap(state.placement)
         state.setLayout(.compact)
         let refitted = try XCTUnwrap(state.placement)
@@ -276,22 +264,8 @@ final class VisibleSignatureLayoutTests: XCTestCase {
     }
 
     func testCompactLayoutReachesStamperAndEngineAppearance() throws {
-        let artwork = EngineBridgeSigningProvider.textArtworkPNG(fullName: "Test", timestamp: Date())
+        let artwork = try VisibleSignatureRenderer.nameArtworkPNG(fullName: "Test", signingTime: Date())
         let document = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.singlePageWhitePDF()))
-        let compactStamp = VisibleSignatureStamper.StampData(
-            fullName: "JUDr. Test",
-            timestamp: Date(timeIntervalSince1970: 1_700_000_000),
-            pageIndex: 0,
-            normalizedRect: NormalizedRect(x: 0.5, y: 0.7, width: 0.3, height: 0.08),
-            imagePNG: artwork,
-            layout: .compact)
-        _ = VisibleSignatureStamper().stamp(
-            document: document, stamp: compactStamp, includeTimestamp: true)
-        let annotation = try XCTUnwrap(
-            document.page(at: 0)?.annotations
-                .compactMap { $0 as? ImageStampAnnotation }.first)
-        XCTAssertEqual(annotation.renderedSize, VisibleSignatureRenderer.compactCardSize)
-
         let work = FileManager.default.temporaryDirectory
             .appendingPathComponent("appearance-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -301,7 +275,7 @@ final class VisibleSignatureLayoutTests: XCTestCase {
                                    timestamp: Date(),
                                    pageIndex: 0,
                                    normalizedRect: NormalizedRect(x: 0.1, y: 0.2, width: 0.4, height: 0.1),
-                                   imagePNG: artwork,
+                                   artwork: .picture(artwork),
                                    layout: .compact)
         let appearance = try provider.visibleAppearance(for: spec,
                                                         certificateDisplayName: "JUDr. Test",
@@ -1385,7 +1359,7 @@ final class EngineBridgeLiveSignTests: XCTestCase {
         let store = SignatureAssetStore(applicationSupportRoot: work)
         try FileManager.default.createDirectory(at: store.assetsDirectory, withIntermediateDirectories: true)
         let asset = SignatureAsset(id: UUID(), kind: .png, managedFilename: "art.png")
-        try EngineBridgeSigningProvider.textArtworkPNG(fullName: "Test", timestamp: Date())
+        try VisibleSignatureRenderer.nameArtworkPNG(fullName: "Test", signingTime: Date())
             .write(to: store.fileURL(for: asset))
         let rendered = try VisibleSignatureRenderer(assetStore: store, cacheRoot: work).render(
             asset: asset,
@@ -1393,13 +1367,10 @@ final class EngineBridgeLiveSignTests: XCTestCase {
             signingTime: Date(),
             rotationDegrees: 0)
 
-        let placement = VisibleSignaturePlacement(pageIndex: 0,
-                                                  pageRect: CGRect(x: 100, y: 600, width: 200, height: 120),
-                                                  rotationDegrees: 0)
         guard let page = PDFDocument(url: source)?.page(at: 0) else { return XCTFail("PDF") }
-        let field = PDFCoordinateConverter().dssField(placement,
+        let field = PDFCoordinateConverter().dssField(CGRect(x: 100, y: 600, width: 200, height: 120), pageIndex: 0,
                                                       cropBox: page.bounds(for: .cropBox),
-                                                      pageRotation: Int(page.rotation))
+                                                      mediaBox: page.bounds(for: .mediaBox))
         let appearance = VisibleSignatureRequest(renderedPNGURL: rendered,
                                                  page: field.page,
                                                  originX: Double(field.originX),
@@ -1556,7 +1527,8 @@ final class EngineBridgeAppendedClauseTests: XCTestCase {
     func testAppendedClauseRefusesASiCOutputOrExtras() async throws {
         let provider = EngineBridgeSigningProvider(engine: RecordingSigningEngine())
         let stamp = VisualStampSpec(fullName: "A", timestamp: Date(), pageIndex: 0,
-                                    normalizedRect: NormalizedRect(x: 0, y: 0, width: 0.2, height: 0.1))
+                                    normalizedRect: NormalizedRect(x: 0, y: 0, width: 0.2, height: 0.1),
+                                    artwork: .nameAndTime)
         let refused: [SigningRequest] = [
             request(.attachedASIC),
             request(extraFiles: [ASiCEPackager.Entry(path: "a.txt", data: Data("a".utf8))]),

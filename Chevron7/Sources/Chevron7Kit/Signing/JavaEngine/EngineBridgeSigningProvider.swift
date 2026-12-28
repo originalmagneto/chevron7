@@ -722,7 +722,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
 
         var appearanceRequest: VisibleSignatureRequest?
         if wantsPAdES, let stamp = request.visualStamp {
-            statusLog("Renderujem grafický podpis…")
+            statusLog("Pripravujem vizuálny podpis…")
             appearanceRequest = try self.visibleAppearance(for: stamp,
                                                            certificateDisplayName: signerName,
                                                            qualification: signerQualification,
@@ -815,7 +815,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                !Self.addsVisibleSignatureField(signed: signedData, source: request.pdfData) {
                 timeline.mark("output")
                 throw SigningError.signingFailed(
-                    "Podpis je v PDF, ale vizuálna pečiatka v ňom nie je viditeľná. Umiestnite pečiatku na stránke znova alebo podpíšte bez prevodu do PDF/A.")
+                    "Podpis je v PDF, ale vizuálny podpis v ňom nevidno. Umiestnite ho na strane znova alebo podpíšte bez prevodu do PDF/A.")
             }
             timeline.mark("output")
             outcome = "completed"
@@ -866,22 +866,27 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
            localBounds.intersects(explicit) {
             pageRect = explicit.intersection(localBounds)
         } else {
-            // Relative to the target page: keep the size and move the stamp inside the
+            // Relative to the target page as displayed: keep the size and move the mark inside the
             // page instead of cutting it, shrinking it only on a page smaller than the card.
-            let width = min(max(stamp.normalizedRect.width * cropBox.width, 120), cropBox.width)
-            let height = min(max(stamp.normalizedRect.height * cropBox.height, 60), cropBox.height)
-            let originX = stamp.normalizedRect.x * cropBox.width
-            let originY = (1 - stamp.normalizedRect.y - stamp.normalizedRect.height) * cropBox.height
-            pageRect = CGRect(x: min(max(originX, 0), cropBox.width - width),
-                              y: min(max(originY, 0), cropBox.height - height),
-                              width: width, height: height)
+            let converter = PDFCoordinateConverter()
+            let shown = converter.displayedSize(of: cropBox, pageRotation: page.rotation)
+            // As small as the preview lets it be, never larger than the person saw it.
+            let least = PDFCoordinateConverter.minimumPlacementSize
+            let width = min(max(stamp.normalizedRect.width * shown.width, least.width), shown.width)
+            let height = min(max(stamp.normalizedRect.height * shown.height, least.height), shown.height)
+            let middle = CGPoint(x: (stamp.normalizedRect.x + stamp.normalizedRect.width / 2) * shown.width,
+                                 y: (stamp.normalizedRect.y + stamp.normalizedRect.height / 2) * shown.height)
+            let kept = NormalizedRect(
+                x: min(max(middle.x - width / 2, 0), shown.width - width) / shown.width,
+                y: min(max(middle.y - height / 2, 0), shown.height - height) / shown.height,
+                width: width / shown.width, height: height / shown.height)
+            pageRect = converter.cropBoxLocalRect(displayed: kept, cropBox: cropBox, pageRotation: page.rotation)
         }
         guard pageRect.width > 8, pageRect.height > 8 else {
-            throw SigningError.signingFailed("Vizuálna pečiatka je mimo strany dokumentu, po prevode do PDF/A sa mohli zmeniť rozmery strany. Umiestnite pečiatku znova a skúste to ešte raz.")
+            throw SigningError.signingFailed("Vizuálny podpis je mimo strany dokumentu, po prevode do PDF/A sa mohli zmeniť rozmery strany. Umiestnite ho znova a skúste to ešte raz.")
         }
-        let placement = VisibleSignaturePlacement(pageIndex: pageIndex,
-                                                  pageRect: pageRect,
-                                                  rotationDegrees: stamp.rotationDegrees)
+        let fieldRect = Self.fieldRect(for: pageRect, cropBox: cropBox, pageRotation: page.rotation,
+                                       degrees: stamp.rotationDegrees, layout: stamp.layout)
 
         let store = SignatureAssetStore(applicationSupportRoot: directory)
         let artworkName = "artwork-\(UUID().uuidString).png"
@@ -889,8 +894,11 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         do {
             try FileManager.default.createDirectory(at: store.assetsDirectory,
                                                     withIntermediateDirectories: true)
-            let artworkPNG = stamp.imagePNG.flatMap { Self.pngDataOrTextFallback(fullName: stamp.fullName, timestamp: stamp.timestamp, provided: $0) }
-                ?? Self.textArtworkPNG(fullName: stamp.fullName, timestamp: stamp.timestamp)
+            let artworkPNG: Data = switch stamp.artwork {
+            case .picture(let png): png
+            case .nameAndTime: try VisibleSignatureRenderer.nameArtworkPNG(
+                fullName: stamp.fullName, signingTime: stamp.timestamp)
+            }
             try artworkPNG.write(to: store.fileURL(for: asset), options: [.atomic])
         } catch {
             throw SigningError.signingFailed("Grafiku podpisu sa nepodarilo pripraviť.")
@@ -911,15 +919,15 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 .render(asset: asset,
                         content: content,
                         signingTime: signingTime,
-                        rotationDegrees: placement.rotationDegrees,
+                        rotationDegrees: stamp.rotationDegrees,
+                        pageRotation: page.rotation,
                         layout: stamp.layout)
         } catch {
-            throw SigningError.signingFailed("Náhľad grafického podpisu sa nepodarilo vyrenderovať.")
+            throw SigningError.signingFailed("Vizuálny podpis sa nepodarilo vykresliť.")
         }
 
-        let field = PDFCoordinateConverter().dssField(placement,
-                                                      cropBox: cropBox,
-                                                      pageRotation: Int(page.rotation))
+        let field = PDFCoordinateConverter().dssField(fieldRect, pageIndex: pageIndex, cropBox: cropBox,
+                                                      mediaBox: page.bounds(for: .mediaBox))
         return VisibleSignatureRequest(renderedPNGURL: EnginePaths.canonical(renderedURL),
                                        page: field.page,
                                        originX: Double(field.originX),
@@ -929,42 +937,24 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                                        signingTime: signingTime)
     }
 
-    static func pngDataOrTextFallback(fullName: String, timestamp: Date, provided: Data) -> Data? {
-        guard provided.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return nil }
-        _ = fullName; _ = timestamp
-        return provided
-    }
-
-    /// Textová grafika (meno + dátum) keď používateľ nemá vložený obrázok.
-    static func textArtworkPNG(fullName: String, timestamp: Date) -> Data {
-        let size = NSSize(width: 364, height: 84)
-        let image = NSImage(size: size)
-        image.lockFocusFlipped(false)
-        NSColor.clear.setFill()
-        NSBezierPath(rect: NSRect(origin: .zero, size: size)).fill()
-
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        paragraph.lineBreakMode = .byWordWrapping
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 30, weight: .semibold),
-            .foregroundColor: NSColor(calibratedWhite: 0.12, alpha: 1),
-            .paragraphStyle: paragraph
-        ]
-        let name = NSAttributedString(string: fullName, attributes: attributes)
-        let bounds = name.boundingRect(with: NSSize(width: size.width, height: size.height - 8),
-                                       options: [.usesLineFragmentOrigin])
-        name.draw(in: NSRect(x: 0,
-                             y: (size.height - bounds.height) / 2,
-                             width: size.width,
-                             height: ceil(bounds.height)))
-        image.unlockFocus()
-        guard let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff),
-              let png = rep.representation(using: .png, properties: [:]) else {
-            return Data()
-        }
-        return png
+    /// The engine stretches the picture over the whole field, so the field takes the shape of the
+    /// card as the preview fits it into its place, together with the free angle.
+    static func fieldRect(for local: CGRect, cropBox: CGRect, pageRotation: Int, degrees: Double,
+                          layout: VisibleSignatureLayout) -> CGRect {
+        let converter = PDFCoordinateConverter()
+        let page = converter.displayedSize(of: cropBox, pageRotation: pageRotation)
+        let place = converter.displayedRect(local, cropBox: cropBox, pageRotation: pageRotation)
+        let shown = CGRect(x: place.x * page.width, y: place.y * page.height,
+                           width: place.width * page.width, height: place.height * page.height)
+        let card = VisibleSignatureRenderer.aspectFitRect(imageSize: VisibleSignatureRenderer.cardSize(for: layout), inside: shown)
+        var size = VisibleSignatureRenderer.boundingSize(of: card.size, turnedBy: degrees)
+        let scale = min(1, page.width / size.width, page.height / size.height)
+        size = CGSize(width: size.width * scale, height: size.height * scale)
+        let field = NormalizedRect(
+            x: min(max(shown.midX - size.width / 2, 0), page.width - size.width) / page.width,
+            y: min(max(shown.midY - size.height / 2, 0), page.height - size.height) / page.height,
+            width: size.width / page.width, height: size.height / page.height)
+        return converter.cropBoxLocalRect(displayed: field, cropBox: cropBox, pageRotation: pageRotation)
     }
 
     // MARK: - Kontajner (ZaKo)
@@ -1113,7 +1103,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 + "Vyberte inú autoritu časovej pečiatky (z inej krajiny) alebo to skúste neskôr."
         }
         if code("TRUSTED_LIST_UNAVAILABLE") {
-            return "EU zoznam dôveryhodných CA sa nepodarilo stiahnuť. Zapnite internet a skúste znova; vizuálna pečiatka tento zoznam potrebuje."
+            return "EU zoznam dôveryhodných CA sa nepodarilo stiahnuť. Zapnite internet a skúste znova; vizuálny podpis tento zoznam potrebuje."
         }
         if code("PDFA_INVALID") {
             return "Výsledný PDF nespĺňa PDF/A-3b, preto nebol podpísaný. Zvoľte výstup ako kontajner ASiC-E alebo dokument skúste previesť znova."

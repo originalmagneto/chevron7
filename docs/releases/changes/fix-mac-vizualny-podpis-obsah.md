@@ -1,0 +1,1 @@
+- **Vizuálny podpis nezmení obsah dokumentu.** Pri podpise do ASiC-E s vizuálnym podpisom sa z PDF mohli stratiť vyplnené polia formulára a poznámky. Teraz ostanú na strane viditeľné a aplikácia pred podpisom porovná stranu s pôvodnou. Ak by sa predsa niečo stratilo, napríklad text skrytý v poznámke alebo priložený súbor, dokument nepodpíše a poradí, ako ďalej.

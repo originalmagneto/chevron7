@@ -11,6 +11,7 @@ struct SigningFlowView: View {
     @Bindable var store: SigningSessionStore
     let openFiles: () -> Void
     var assistantTip: Binding<Bool> = .constant(false)
+    var missingDriver: MissingDriverAdvice?
     @State private var isTargeted = false
 
     var body: some View {
@@ -66,7 +67,7 @@ struct SigningFlowView: View {
                 SigningIntakeView(store: store, openFiles: openFiles, isTargeted: isTargeted,
                                   assistantTip: assistantTip)
             case .prepare:
-                SigningPrepareView(store: store)
+                SigningPrepareView(store: store, missingDriver: missingDriver)
             case .done:
                 SigningDoneView(store: store)
             }
@@ -255,15 +256,37 @@ struct SigningPINSheet: View {
     }
 }
 
+/// The settings an error message may be about.
+private struct SigningChoices: Equatable {
+    let document: Int
+    let format: SigningOutputFormat
+    let pdfa: Bool
+    let timestamp: Bool
+    let authority: String
+    let hasCard: Bool
+
+    @MainActor init(store: SigningSessionStore) {
+        document = store.documentGeneration
+        format = store.outputFormat
+        pdfa = store.convertToPDFA
+        timestamp = store.includeQualifiedTimestamp
+        authority = store.selectedTSAURL
+        hasCard = !store.identities.isEmpty
+    }
+}
+
 struct SigningPrepareView: View {
     @Bindable var store: SigningSessionStore
+    var missingDriver: MissingDriverAdvice?
     @State private var showsNearbyOptions = false
+    @State private var addsSignature = false
+    @State private var barWidth: CGFloat = 0
+    @AppStorage(VisualSignatureHint.seenKey) private var hintSeen = false
+    @Environment(\.visualMarkStorage) private var markStorage
     /// Per window. The store is shared, and a second window must not open or close this request.
     @State private var requestsClientSignature = false
     @State private var customTSADraft = ""
-    @State private var visualState: SignaturePlacementState?
     @FocusState private var signingPINFocused: Bool
-    @State private var bridgePlacement: VisibleSignaturePlacement?
     @State private var isInspectorPresented = true
     @State private var isChoosingAuthorizationClause = false
 
@@ -272,6 +295,12 @@ struct SigningPrepareView: View {
             previewColumn
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            if let readiness, !readinessFitsTheBar {
+                SigningReadinessLabel(readiness: readiness)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 8)
+            }
             StickyActionBar {
                 Button {
                     store.reset()
@@ -282,8 +311,13 @@ struct SigningPrepareView: View {
                 .controlSize(.large)
                 .disabled(store.isSigning)
 
-                Spacer()
+                Spacer(minLength: 8)
 
+                if let readiness, readinessFitsTheBar {
+                    SigningReadinessLabel(readiness: readiness)
+                        .frame(maxWidth: 380, alignment: .trailing)
+                        .layoutPriority(-1)
+                }
                 if let id = store.unconfirmedDocumentID {
                     Button("Výsledok podpisu som overil") { store.confirmSignatureReview(for: id) }
                         .controlSize(.large)
@@ -293,6 +327,10 @@ struct SigningPrepareView: View {
                     signButton
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+        }
+        .onChange(of: readiness) { _, now in
+            if case .failed(let text) = now { AccessibilityNotification.Announcement(text).post() }
         }
         .inspector(isPresented: $isInspectorPresented) {
             signingInspector
@@ -322,6 +360,15 @@ struct SigningPrepareView: View {
             SigningPINSheet(store: store)
         }
         .modifier(UnsignedCopyAction(store: store))
+        .sheet(isPresented: $addsSignature) {
+            if let mark { VisualSignatureSheet(state: mark, inserted: markInserted) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SignatureAssetStore.libraryChanged)) { _ in
+            mark?.refreshAssets()
+        }
+        .onChange(of: store.takesVisualMark, initial: true) { _, takes in
+            if takes, !hintSeen { hintSeen = true }
+        }
         .focusedSceneValue(\.requestClientSignature, store.canSignRemotely ? { requestsClientSignature = true } : nil)
         .sheet(isPresented: $showsNearbyOptions) {
             NearbySigningSheet(store: store).interactiveDismissDisabled()
@@ -344,10 +391,10 @@ struct SigningPrepareView: View {
             }
         }
         .task(id: store.documentGeneration) {
-            setupVisualComposition()
+            store.prepareVisualMark(markStorage.state)
         }
-        .task(id: "\(store.signingPIN)|\(store.includeVisibleSignature)") {
-            guard store.includeVisibleSignature,
+        .task(id: "\(store.signingPIN)|\(store.takesVisualMark)") {
+            guard store.takesVisualMark,
                   !store.signingProviderIsDemo,
                   !store.hasResolvedCertificate,
                   !store.signingPIN.isEmpty else { return }
@@ -355,139 +402,69 @@ struct SigningPrepareView: View {
             guard !Task.isCancelled else { return }
             await resolveCertificateForPreview(blursPINField: false)
         }
-        .onChange(of: bridgePlacement) { _, newValue in
-            syncPlacementToStore(newValue)
-        }
-        .onChange(of: visualState?.placement) { _, newValue in
-            if let newValue, newValue != bridgePlacement {
-                bridgePlacement = newValue
-            }
-        }
-        .onChange(of: visualState?.selectedAsset?.id) { _, selected in
-            if selected == nil {
-                bridgePlacement = nil
-                store.visualArtworkOverride = nil
+        .onChange(of: mark?.placement) { store.syncVisualMark() }
+        .onChange(of: mark?.artwork) { old, artwork in
+            if old != nil, artwork == nil, mark?.selectedAsset == nil, mark?.usesName == false {
                 store.includeVisibleSignature = false
-            } else if let placement = visualState?.placement {
-                syncPlacementToStore(placement)
             }
+            store.syncVisualMark()
         }
-        .onChange(of: visualState?.layout) { _, layout in
-            store.visualSignatureLayout = layout ?? .detailed
-        }
+        .onChange(of: mark?.layout) { store.syncVisualMark() }
         .onChange(of: store.bakedVisualStampIsBlocked, initial: true) { _, blocked in
             if blocked { store.applySourceConstraint { store.includeVisibleSignature = false } }
         }
         .onChange(of: store.includeVisibleSignature) { _, enabled in
-            guard let visualState else { return }
-            if enabled {
-                visualState.setEnabled(true)
-                if bridgePlacement == nil {
-                    bridgePlacement = visualState.placement
-                }
-            } else {
-                bridgePlacement = nil
-            }
+            if enabled, mark?.placement == nil { mark?.setEnabled(true) }
+            store.syncVisualMark()
+        }
+        .onChange(of: store.previewTimestampName) { store.refreshVisualMarkContent() }
+        .onChange(of: SigningChoices(store: store)) { old, new in
+            // The person changed what the message was about.
+            if old.document == new.document, !store.isSigning { store.lastError = nil }
         }
         .onAppear {
             focusPINFieldIfNeeded(for: store.selectedIdentityID)
         }
         .onChange(of: store.identities) { _, _ in
-            refreshVisualCardContent()
-            enableVisualCompositionIfReady()
+            store.refreshVisualMarkContent()
+            if store.includeVisibleSignature, mark?.placement == nil { mark?.setEnabled(true) }
         }
         .onChange(of: store.selectedIdentityID) { _, newID in
-            refreshVisualCardContent()
+            store.refreshVisualMarkContent()
             focusPINFieldIfNeeded(for: newID)
         }
         .onChange(of: store.certificateLoadError) { _, _ in
-            refreshVisualCardContent()
+            store.refreshVisualMarkContent()
         }
         .onChange(of: store.isResolvingCertificate) { _, _ in
-            refreshVisualCardContent()
+            store.refreshVisualMarkContent()
         }
     }
 
-    private func refreshVisualCardContent() {
-        guard let visualState else { return }
-        let identity = store.identities.first(where: { $0.id == store.selectedIdentityID })
-        guard store.hasResolvedCertificate, let identity else {
-            if let error = store.certificateLoadError {
-                visualState.setContent(signerName: "Certifikát sa nenačítal", qualification: error)
-            } else if store.isResolvingCertificate {
-                visualState.setContent(signerName: "Načítavam certifikát…", qualification: nil)
-            } else if store.isMobileSigningAvailable {
-                // Without a PIN the card is unknown; mobile signing never needs one, so show the
-                // neutral content that both paths can honour.
-                visualState.setContent(
-                    signerName: store.displayName(),
-                    qualification: SigningSessionStore.qualifiedSignatureLabel,
-                    timestampAuthorityName: store.includeQualifiedTimestamp ? store.timestampAuthority(for: store.outputFormat).name : nil)
-            } else {
-                visualState.setContent(
-                    signerName: "Podpisový certifikát",
-                    qualification: store.selectedCardAsksForBOK
-                        ? "Načítajte certifikáty pre náhľad" : "Zadajte PIN pre náhľad")
-            }
-            return
-        }
-        visualState.setContent(
-            signerName: identity.label,
-            certificateName: identity.label,
-            qualification: identity.isQualified
-                ? "Kvalifikovaný elektronický podpis"
-                : "Nekvalifikovaný certifikát",
-            timestampAuthorityName: store.addsQualifiedTimestamp(viaMobile: false) ? store.timestampAuthority(for: store.outputFormat).name : nil
-        )
+    private var mark: SignaturePlacementState? { store.currentVisualMark }
+
+    private var readiness: SigningReadiness? { SigningReadiness(store: store, missingDriver: missingDriver) }
+    private var readinessFitsTheBar: Bool { barWidth >= 760 }
+
+    private func insertMark() {
+        guard mark != nil else { return }
+        if store.insertVisualMark() { announceMark() } else { addsSignature = true }
     }
 
-    private var usesBridgeComposition: Bool {
-        store.includeVisibleSignature && visualState != nil
+    private func markInserted() {
+        store.showVisualMark()
+        announceMark()
     }
 
-    private func setupVisualComposition() {
-        guard let document = store.document else { return }
-        let state = SignaturePlacementState(document: document)
-        visualState = state
-        refreshVisualCardContent()
-        store.visualSignatureLayout = state.layout
-        if store.includeVisibleSignature {
-            state.setEnabled(true)
-            bridgePlacement = state.placement
-        }
+    private func announceMark() {
+        guard let page = mark?.placement?.pageIndex else { return }
+        let warning = mark?.mayCoverContent == true ? " Skontrolujte, či neprekrýva text." : ""
+        AccessibilityNotification.Announcement("Vizuálny podpis je vložený na strane \(page + 1).\(warning)").post()
     }
 
-    private func enableVisualCompositionIfReady() {
-        guard store.includeVisibleSignature,
-              let visualState,
-              bridgePlacement == nil else { return }
-        visualState.setEnabled(true)
-        bridgePlacement = visualState.placement
-    }
-
-    private func syncPlacementToStore(_ placement: VisibleSignaturePlacement?) {
-        guard let placement else { return }
-        visualState?.update(placement: placement)
-        store.visualPlacement = placement
-        store.visualPlacementPageCount = store.document?.pageCount
-        store.signaturePage = min(max(placement.pageIndex, 0), max(store.analysis.totalPages - 1, 0))
-        if let page = store.document?.page(at: store.signaturePage) {
-            let cropBox = page.bounds(for: .cropBox)
-            guard cropBox.width > 0, cropBox.height > 0 else { return }
-            let rect = placement.pageRect
-            store.signatureRect = NormalizedRect(
-                x: Double(rect.minX / cropBox.width),
-                y: Double(1 - (rect.maxY / cropBox.height)),
-                width: Double(rect.width / cropBox.width),
-                height: Double(rect.height / cropBox.height)
-            )
-        }
-        if let state = visualState, let asset = state.selectedAsset {
-            store.visualArtworkOverride = try? Data(contentsOf: state.artworkURL(for: asset))
-        } else {
-            store.visualArtworkOverride = nil
-        }
-        store.visualSignatureLayout = visualState?.layout ?? store.visualSignatureLayout
+    private func removeMark() {
+        store.removeVisualMark()
+        AccessibilityNotification.Announcement("Vizuálny podpis je odobratý zo strany.").post()
     }
 
     private var previewColumn: some View {
@@ -499,40 +476,31 @@ struct SigningPrepareView: View {
             }
             ZStack(alignment: .topLeading) {
                 if let document = store.document {
-                    if usesBridgeComposition {
-                        PDFPreviewView(
-                            document: document,
-                            placement: Binding(
-                                get: { store.includeVisibleSignature ? bridgePlacement : nil },
-                                set: { bridgePlacement = $0 }
-                            ),
-                            cardPreview: visualState?.cardPreview
-                        )
-                    } else {
-                        PDFKitPreview(document: document, stampState: nil)
-                    }
+                    // One view with and without the mark, so the page stays where the person left it.
+                    PDFPreviewView(
+                        document: document,
+                        placement: Binding(
+                            get: { store.includeVisibleSignature ? mark?.placement : nil },
+                            set: { if !store.isSigning { mark?.update(placement: $0); store.syncVisualMark() } }
+                        ),
+                        cardPreview: mark?.cardPreview,
+                        revealRequest: mark?.revealRequest ?? 0
+                    )
                 }
             }
             .glassCard(cornerRadius: 12, padding: 6)
 
-            HStack(spacing: 12) {
-                StatChip(title: "Strany", value: "\(store.analysis.totalPages)", symbol: "doc.on.doc", tint: .blue)
-                if store.analysis.nonEmptyPages != store.analysis.totalPages {
-                    StatChip(title: "Neprázdne", value: "\(store.analysis.nonEmptyPages)", symbol: "doc.text", tint: .teal)
+            if let status = VisualSignatureStatus(store: store, state: mark) {
+                if VisualSignatureHint.isDue(seen: hintSeen, status: status, store: store) {
+                    VisualSignatureHint { hintSeen = true }
                 }
-
-                Spacer()
-
-                if let url = store.sourceURL {
-                    Text(url.lastPathComponent)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(url.path)
+                VisualSignatureRow(status: status, insert: insertMark, remove: removeMark, show: { mark?.reveal() }) {
+                    if let mark {
+                        VisualSignatureEditor(state: mark) { addsSignature = true }
+                    }
                 }
+                .disabled(store.isSigning)
             }
-            .padding(.horizontal, 4)
         }
         .padding(14)
     }
@@ -922,42 +890,6 @@ struct SigningPrepareView: View {
             if store.sourceSignatureKind == .asicContainer {
                 authorizationCard
             }
-
-            // Section 3: Vizuálna pečiatka podpisu
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Label("Vizuálna pečiatka v PDF", systemImage: "seal")
-                        .labelStyle(ChevronSectionLabelStyle())
-                    Spacer()
-                    Toggle("Vizuálna pečiatka v PDF", isOn: $store.includeVisibleSignature)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .disabled(store.bakedVisualStampIsBlocked)
-                }
-
-                if store.bakedVisualStampIsBlocked {
-                    Text(store.sourceSignatureKind == .asicContainer
-                         ? "Do dokumentu v kontajneri ASiC-E sa pečiatka nevkladá, podpis sa pridá do kontajnera."
-                         : "Pečiatka by v kontajneri ASiC-E prepísala PDF a zrušila jeho podpisy. Pre viditeľnú pečiatku zvoľte PAdES.")
-                        .font(.caption2)
-                        .chevronDetail()
-                }
-
-                if store.includeVisibleSignature, !store.bakedVisualStampIsBlocked, let visualState {
-                    Divider().opacity(0.5)
-                    SignatureArtworkPicker(state: visualState)
-                }
-            }
-            .inspectorCard(cornerRadius: 12, padding: 12)
-
-            if let error = store.lastError {
-                Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
         }
     }
 
@@ -1077,7 +1009,7 @@ struct MobileSignButton: View {
         if nearbyAvailable, let refusal = store.nearbyRefusal { return refusal }
         if !prefersNearby, store.sourceSignatureKind == .asicContainer { return "Do kontajnera ASiC-E sa podpis mobilom pridať nedá." }
         if !prefersNearby, store.preservesSourceBytes, store.includeVisibleSignature {
-            return "Mobilom sa do podpísaného PDF pečiatka vložiť nedá. Vypnite pečiatku alebo podpíšte kartou."
+            return "Mobilom sa do podpísaného PDF vizuálny podpis vložiť nedá. Odoberte ho alebo podpíšte kartou."
         }
         return prefersNearby
             ? "Podpíšete občianskym preukazom vo svojom iPhone, bez QR kódu. Iné aplikácie nájdete pod šípkou."
@@ -1218,6 +1150,12 @@ struct SigningDoneView: View {
                             .foregroundStyle(result.isLegallyBinding ? .green : .orange)
                     }
                 }
+            }
+
+            if let mark = store.lastVisualMark {
+                Label(mark.text, systemImage: "signature")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let result = store.result, result.isLegallyBinding, let output = store.signedOutputURL,
@@ -1565,7 +1503,7 @@ struct SigningBatchView: View {
                     .disabled(!settingsEditable)
                 }
 
-                LabeledContent("Vizuálna pečiatka") {
+                LabeledContent("Vizuálny podpis") {
                     Text(visualStampSummary)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1634,10 +1572,12 @@ struct SigningBatchView: View {
     }
 
     private var visualStampSummary: String {
-        let enabled = store.batchSettingsSnapshot?.includeVisibleSignature ?? store.batchTakesVisibleSignature
+        let enabled = store.batchSettingsSnapshot?.includeVisibleSignature ?? store.takesVisualMark
         return enabled
-            ? "Zapnutá, na mieste zvolenom v náhľade dokumentu"
-            : "Vypnutá (nastavuje sa v náhľade dokumentu)"
+            ? (store.visualPlacementIsAutomatic
+                ? "V každom dokumente sa vloží na voľné miesto"
+                : "Vloží sa na miesto zvolené v náhľade dokumentu")
+            : "Nevloží sa (vkladá sa v náhľade dokumentu)"
     }
 
     /// What the batch writes with the options as they are now.
@@ -1767,13 +1707,13 @@ struct SigningBatchView: View {
             }
 
             if item.stampUnavailable, item.state == .failed, store.batchPhase == .ready {
-                Button("Podpísať bez vizuálnej pečiatky") {
+                Button("Podpísať bez vizuálneho podpisu") {
                     store.signBatchItemWithoutVisualStamp(item.id)
                 }
                 .controlSize(.small)
                 .padding(.leading, 27)
-                .accessibilityLabel("Podpísať dokument \(item.displayName) bez vizuálnej pečiatky")
-                .help("Ostatné dokumenty v dávke dostanú pečiatku na zvolenom mieste.")
+                .accessibilityLabel("Podpísať dokument \(item.displayName) bez vizuálneho podpisu")
+                .help("Ostatné dokumenty v dávke dostanú vizuálny podpis na zvolenom mieste.")
             }
         }
         .padding(.vertical, 5)

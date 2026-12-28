@@ -29,7 +29,7 @@ struct DocumentFolderSettings: View {
             DocumentFolderName()
             DocumentFolderButtons()
         } footer: {
-            Text("Najprv zapnite Dokumenty v Chevron7 na iPhone, potom tu pripojte ten istý priečinok. Na oboch zariadeniach použite rovnaký Apple účet. Odpojením sa súbory neodstránia." + (PhoneSync.isAvailable ? " Synchronizáciu grafických podpisov zapnete v časti Podpisovanie › Grafické podpisy." : ""))
+            Text("Najprv zapnite Dokumenty v Chevron7 na iPhone, potom tu pripojte ten istý priečinok. Na oboch zariadeniach použite rovnaký Apple účet. Odpojením sa súbory neodstránia." + (PhoneSync.isAvailable ? " Synchronizáciu vizuálnych podpisov zapnete v časti Podpisovanie › Vizuálny podpis." : ""))
         }
     }
 }
@@ -96,7 +96,7 @@ struct DocumentFolderButtons: View {
             Button("Zmeniť priečinok") { connect(change) }
             Button("Zrušiť", role: .cancel) {}
         } message: { _ in
-            Text("Synchronizácia grafických podpisov sa vypne. V novom priečinku ju môžete zapnúť v Nastaveniach, v časti Podpisovanie › Grafické podpisy. Doterajšie súbory zostanú na mieste.")
+            Text("Synchronizácia vizuálnych podpisov sa vypne. V novom priečinku ju môžete zapnúť v Nastaveniach, v časti Podpisovanie › Vizuálny podpis. Doterajšie súbory zostanú na mieste.")
         }
     }
 

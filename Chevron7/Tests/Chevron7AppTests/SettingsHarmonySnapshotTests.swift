@@ -99,8 +99,8 @@ final class SettingsHarmonySnapshotTests: XCTestCase {
             try captureAppScreen(SignatureNameField(asset: try library.listAssets()[1], name: "Parafa na zmluvy", store: library) { _ in }.padding(8),
                                  named: "signature-name", dark: dark, size: NSSize(width: 156, height: 44), in: output)
             let placement = SignaturePlacementState(assetStore: library, defaults: MemoryUserDefaults(), cacheRoot: libraryRoot)
-            try captureAppScreen(VStack(alignment: .leading, spacing: 12) { SignatureArtworkPicker(state: placement) }.padding(12),
-                                 named: "signature-picker", dark: dark, size: NSSize(width: 300, height: 300), in: output)
+            try captureAppScreen(VisualSignatureEditor(state: placement) {},
+                                 named: "signature-picker", dark: dark, size: NSSize(width: 380, height: 380), in: output)
             let populated = makeSettingsStore()
             let profile = AdvocateProfile(fullName: "Mgr. Ján Testovací", officeName: "Skúšobná kancelária")
             populated.settings.profiles = [profile]

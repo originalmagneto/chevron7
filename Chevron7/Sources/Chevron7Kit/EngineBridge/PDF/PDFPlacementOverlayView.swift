@@ -62,7 +62,7 @@ public final class PDFPlacementOverlayView: NSView {
         didSet {
             needsDisplay = true
             setAccessibilityRole(.group)
-            setAccessibilityLabel("Umiestnenie viditeľného podpisu")
+            setAccessibilityLabel("Miesto vizuálneho podpisu")
             if let placement {
                 setAccessibilityValue("Strana \(placement.pageIndex + 1), pozícia a veľkosť podpisu")
             } else {

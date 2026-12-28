@@ -1,0 +1,1 @@
+- **V dávke má vizuálny podpis miesto v každom dokumente.** Doteraz sa vložil všade na to isté miesto a mohol zakryť text. Teraz sa v každom PDF nájde voľné miesto, a ak ste ho vybrali sami, Chevron7 pri dokumente upozorní, kde by mohol prekryť text. Keď sa vizuálny podpis do niektorého dokumentu vložiť nedá, dozviete sa ktorý a podpíšete ho bez neho.
