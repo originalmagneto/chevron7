@@ -46,10 +46,12 @@ final class EIDKeyboardHandoffTests: XCTestCase {
     /// The signing panel leaves the front only for an eID window; before, between and after
     /// the BOK windows the browser must not cover it.
     func testTheSigningPanelStaysInFrontUnlessAnEIDWindowIsOpen() {
-        XCTAssertEqual(EIDPanelPosition.step(eidWindow: nil, isBeneath: false), .none)
-        XCTAssertEqual(EIDPanelPosition.step(eidWindow: 42, isBeneath: false), .beneath(42))
-        XCTAssertEqual(EIDPanelPosition.step(eidWindow: 42, isBeneath: true), .beneath(42))
-        XCTAssertEqual(EIDPanelPosition.step(eidWindow: nil, isBeneath: true), .raise)
+        XCTAssertEqual(EIDPanelPosition.step(eidWindow: .none, isBeneath: false), .none)
+        XCTAssertEqual(EIDPanelPosition.step(eidWindow: .number(42), isBeneath: false), .beneath(42))
+        XCTAssertEqual(EIDPanelPosition.step(eidWindow: .number(42), isBeneath: true), .beneath(42))
+        XCTAssertEqual(EIDPanelPosition.step(eidWindow: .none, isBeneath: true), .raise)
+        XCTAssertEqual(EIDPanelPosition.step(eidWindow: .unseen, isBeneath: false), .lower)
+        XCTAssertEqual(EIDPanelPosition.step(eidWindow: .unseen, isBeneath: true), .none)
     }
 
     func testThePanelReturnsToTheFrontWhenTheEIDWindowCloses() {
@@ -62,13 +64,15 @@ final class EIDKeyboardHandoffTests: XCTestCase {
         let position = EIDPanelPosition()
         var open: [Bool] = []
         position.onEIDWindowOpen = { open.append($0) }
-        position.update(panel, eidWindow: nil)
+        position.update(panel, eidWindow: .none)
         XCTAssertEqual(panel.level, .floating)
-        position.update(panel, eidWindow: panel.windowNumber)
+        position.update(panel, eidWindow: .unseen)
+        XCTAssertEqual(panel.level, .normal, "An unrecognised BOK window must not be covered.")
+        position.update(panel, eidWindow: .number(panel.windowNumber))
         XCTAssertEqual(panel.level, .normal)
-        position.update(panel, eidWindow: nil)
+        position.update(panel, eidWindow: .none)
         XCTAssertEqual(panel.level, .floating)
-        XCTAssertEqual(open, [true, false])
+        XCTAssertEqual(open, [true, true, false])
     }
 
     /// The eID client stays in the menu bar, and may stay the active app with no window left.
@@ -82,6 +86,20 @@ final class EIDKeyboardHandoffTests: XCTestCase {
         XCTAssertEqual(EIDKeyboardHandoff.eidWindowNumber(in: windows, processes: [8]), 4)
         XCTAssertNil(EIDKeyboardHandoff.eidWindowNumber(in: [windows[1]], processes: [7]))
         XCTAssertNil(EIDKeyboardHandoff.eidWindowNumber(in: windows, processes: []))
+    }
+
+    func testABOKWindowThatIsNotFoundIsNeverCovered() {
+        let window: [String: Any] = [kCGWindowOwnerPID as String: pid_t(7), kCGWindowNumber as String: 3,
+                                     kCGWindowBounds as String: ["Width": 400.0, "Height": 300.0]]
+        var shown = Set<pid_t>()
+        func state(_ windows: [[String: Any]], _ keyboards: [pid_t]) -> EIDWindow {
+            EIDKeyboardHandoff.eidWindow(in: windows, keyboards: keyboards, processes: keyboards, shown: &shown)
+        }
+        XCTAssertEqual(state([], []), .none)
+        XCTAssertEqual(state([], [7]), .unseen)
+        XCTAssertEqual(state([window], [7]), .number(3))
+        XCTAssertEqual(state([], [7]), .none, "The window closed; the process may stay.")
+        XCTAssertEqual(state([], [7, 8]), .unseen, "The next BOK process is about to open its window.")
     }
 
     func testDuringEndsTheHandoffWhenTheBodyThrows() async {

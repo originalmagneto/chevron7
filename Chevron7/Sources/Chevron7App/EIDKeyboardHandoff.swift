@@ -39,11 +39,10 @@ final class EIDKeyboardHandoff: MiddlewareInputHandoff {
     /// The main window's stores share this one; the Safari panel owns its own.
     static let shared = EIDKeyboardHandoff(reclaimsActivation: true)
 
-    /// Called on every poll with the number of the eID client's window on screen, or nil
-    /// while there is none, so a floating panel can keep itself beneath that window and in
+    /// Called on every poll with what the eID client shows, so a floating panel can keep itself beneath that window and in
     /// front of everything else otherwise (`EIDPanelPosition`). It goes by the window, not by
     /// the process: the eID client may stay the active app after its window has closed.
-    var onEIDWindow: (@MainActor (Int?) -> Void)?
+    var onEIDWindow: (@MainActor (EIDWindow) -> Void)?
 
     private let reclaimsActivation: Bool
     private var depth = 0
@@ -92,10 +91,11 @@ final class EIDKeyboardHandoff: MiddlewareInputHandoff {
         poll = Task { @MainActor [log, weak self] in
             var activated = Set<pid_t>()
             var reported = Set<pid_t>()
+            var shown = Set<pid_t>()
             while !Task.isCancelled {
                 if let onEIDWindow = self?.onEIDWindow {
                     // Before the BOK window is activated below, so nothing covers it.
-                    onEIDWindow(Self.eidWindowNumber())
+                    onEIDWindow(Self.eidWindow(shown: &shown))
                 }
                 for app in NSWorkspace.shared.runningApplications {
                     // Diagnostics: every eID client process seen while the BOK is expected.
@@ -148,15 +148,26 @@ final class EIDKeyboardHandoff: MiddlewareInputHandoff {
 
     /// The BOK window, or else a window of the eID client while that is the active app, such
     /// as its warning about the card.
-    private static func eidWindowNumber() -> Int? {
+    private static func eidWindow(shown: inout Set<pid_t>) -> EIDWindow {
         let apps = NSWorkspace.shared.runningApplications
         let keyboards = apps.filter { isEIDKeyboard(executableURL: $0.executableURL) }
         let active = NSWorkspace.shared.frontmostApplication.map { [$0] } ?? []
         let candidates = keyboards + active.filter { isEIDClient(executableURL: $0.executableURL) }
-        guard !candidates.isEmpty,
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                       kCGNullWindowID) as? [[String: Any]] else { return nil }
-        return eidWindowNumber(in: windows, processes: candidates.map(\.processIdentifier))
+        guard !candidates.isEmpty else { return .none }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                 kCGNullWindowID) as? [[String: Any]] ?? []
+        return eidWindow(in: windows, keyboards: keyboards.map(\.processIdentifier),
+                         processes: candidates.map(\.processIdentifier), shown: &shown)
+    }
+
+    /// A BOK process that has not shown a window yet counts as an unseen one: it is about to
+    /// open it, or its window is not recognised, and the panel must cover neither.
+    /// - Parameter shown: the BOK processes whose window was seen before, kept between polls.
+    nonisolated static func eidWindow(in windows: [[String: Any]], keyboards: [pid_t], processes: [pid_t],
+                                      shown: inout Set<pid_t>) -> EIDWindow {
+        shown.formUnion(keyboards.filter { eidWindowNumber(in: windows, processes: [$0]) != nil })
+        if let number = eidWindowNumber(in: windows, processes: processes) { return .number(number) }
+        return shown.isSuperset(of: keyboards) ? .none : .unseen
     }
 
     /// The first process's front window a person can see; menu bar items and one-pixel
@@ -176,6 +187,14 @@ final class EIDKeyboardHandoff: MiddlewareInputHandoff {
     }
 }
 
+/// What the eID client shows while it may ask for the BOK.
+enum EIDWindow: Equatable {
+    case none
+    case number(Int)
+    /// The BOK process runs, but its window is not on the list of windows.
+    case unseen
+}
+
 /// Where a floating signing panel stands while the eID client may ask for the BOK.
 ///
 /// It used to stay at the normal level for the whole signature, so the browser covered it as
@@ -189,6 +208,8 @@ final class EIDPanelPosition {
         case raise
         /// Just beneath the eID window, at its level.
         case beneath(Int)
+        /// At the normal level, without a window to stand beneath.
+        case lower
     }
 
     /// Whether an eID window is on screen, for what the panel says meanwhile.
@@ -197,12 +218,15 @@ final class EIDPanelPosition {
 
     /// - Returns: what to do with the panel now. Beneath a window it is ordered on every
     ///   poll, because activating the BOK window may reorder the windows.
-    nonisolated static func step(eidWindow: Int?, isBeneath: Bool) -> Step {
-        if let eidWindow { return .beneath(eidWindow) }
-        return isBeneath ? .raise : .none
+    nonisolated static func step(eidWindow: EIDWindow, isBeneath: Bool) -> Step {
+        switch eidWindow {
+        case .number(let number): .beneath(number)
+        case .unseen: isBeneath ? .none : .lower
+        case .none: isBeneath ? .raise : .none
+        }
     }
 
-    func update(_ panel: NSPanel?, eidWindow: Int?) {
+    func update(_ panel: NSPanel?, eidWindow: EIDWindow) {
         guard let panel else { return }
         let step = Self.step(eidWindow: eidWindow, isBeneath: isBeneath)
         switch step {
@@ -216,6 +240,9 @@ final class EIDPanelPosition {
             if !isBeneath { panel.level = .normal }
             isBeneath = true
             panel.order(.below, relativeTo: window)
+        case .lower:
+            isBeneath = true
+            panel.level = .normal
         }
         onEIDWindowOpen?(isBeneath)
     }
