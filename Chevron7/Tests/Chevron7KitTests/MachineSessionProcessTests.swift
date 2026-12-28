@@ -404,6 +404,15 @@ final class MachineSessionProcessTests: XCTestCase {
 
     func testFormVisualizationPayloadsDecode() throws {
         XCTAssertEqual(try FormVisualization.decode(payload: ["kind": .string("TXT"), "content": .string("t")]), .text("t"))
+        XCTAssertEqual(
+            try FormVisualization.decode(payload: [
+                "kind": .string("TXT"), "content": .string("t"), "page": .string("<p/>"),
+                "pageOmits": .array([.string("Rok: 2026")]),
+            ]),
+            .page(FormPage(html: "<p/>", signedText: "t", omitted: ["Rok: 2026"])))
+        XCTAssertEqual(FormPage(html: "", signedText: "", omitted: ["Rok: 2026"]).omissionNotice,
+                       "Na tejto stránke chýba Rok: 2026. Pozrite aj podpisovaný text.")
+        XCTAssertNil(FormPage(html: "", signedText: "", omitted: []).omissionNotice)
         XCTAssertEqual(try FormVisualization.decode(payload: ["kind": .string("NONE")]), FormVisualization.none)
         XCTAssertEqual(try FormVisualization.decode(payload: ["kind": .string("UNSUPPORTED"),
                                                               "destinationType": .string("FO")]),

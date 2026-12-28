@@ -1,0 +1,1 @@
+- **Okno Chevron7 pri podpisovaní na portáli už nezmizne za prehliadačom.** Ustúpi iba oknu na BOK a PIN, potom sa vráti dopredu a ukáže, že sa podpisuje. Na konci krátko potvrdí, že dokument je podpísaný. Rovnako sa správa aj okno pri podpise priamo z Findera.

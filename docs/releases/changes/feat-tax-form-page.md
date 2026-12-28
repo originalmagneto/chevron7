@@ -1,0 +1,1 @@
+- **Formuláre finančnej správy vidíte pred podpisom ako formulár.** Pri podpisovaní na portáli finančnej správy, napríklad pri kontrolnom výkaze DPH, Chevron7 ukáže vyplnený formulár so všetkými políčkami namiesto jednoduchého textu. Prepínačom si zobrazíte aj podpisovaný text. Ak niektorý údaj na stránke formulára chýba, Chevron7 ho vypíše.

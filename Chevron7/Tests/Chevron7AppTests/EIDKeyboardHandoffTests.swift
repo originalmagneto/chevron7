@@ -43,6 +43,47 @@ final class EIDKeyboardHandoffTests: XCTestCase {
         XCTAssertFalse(EIDKeyboardHandoff.shouldReclaimActivation(isActive: false, frontmostExecutableURL: nil))
     }
 
+    /// The signing panel leaves the front only for an eID window; before, between and after
+    /// the BOK windows the browser must not cover it.
+    func testTheSigningPanelStaysInFrontUnlessAnEIDWindowIsOpen() {
+        XCTAssertEqual(EIDPanelPosition.step(eidWindow: nil, isBeneath: false), .none)
+        XCTAssertEqual(EIDPanelPosition.step(eidWindow: 42, isBeneath: false), .beneath(42))
+        XCTAssertEqual(EIDPanelPosition.step(eidWindow: 42, isBeneath: true), .beneath(42))
+        XCTAssertEqual(EIDPanelPosition.step(eidWindow: nil, isBeneath: true), .raise)
+    }
+
+    func testThePanelReturnsToTheFrontWhenTheEIDWindowCloses() {
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled],
+                            backing: .buffered, defer: true)
+        panel.isReleasedWhenClosed = false
+        panel.alphaValue = 0
+        panel.level = .floating
+        defer { panel.close() }
+        let position = EIDPanelPosition()
+        var open: [Bool] = []
+        position.onEIDWindowOpen = { open.append($0) }
+        position.update(panel, eidWindow: nil)
+        XCTAssertEqual(panel.level, .floating)
+        position.update(panel, eidWindow: panel.windowNumber)
+        XCTAssertEqual(panel.level, .normal)
+        position.update(panel, eidWindow: nil)
+        XCTAssertEqual(panel.level, .floating)
+        XCTAssertEqual(open, [true, false])
+    }
+
+    /// The eID client stays in the menu bar, and may stay the active app with no window left.
+    func testOnlyAVisibleWindowCountsAsAnEIDWindow() {
+        func window(_ pid: pid_t, _ number: Int, _ width: Double, _ height: Double) -> [String: Any] {
+            [kCGWindowOwnerPID as String: pid, kCGWindowNumber as String: number,
+             kCGWindowBounds as String: ["Width": width, "Height": height]]
+        }
+        let windows = [window(9, 1, 800, 600), window(7, 2, 30, 24), window(7, 3, 420, 300), window(8, 4, 300, 200)]
+        XCTAssertEqual(EIDKeyboardHandoff.eidWindowNumber(in: windows, processes: [7, 8]), 3)
+        XCTAssertEqual(EIDKeyboardHandoff.eidWindowNumber(in: windows, processes: [8]), 4)
+        XCTAssertNil(EIDKeyboardHandoff.eidWindowNumber(in: [windows[1]], processes: [7]))
+        XCTAssertNil(EIDKeyboardHandoff.eidWindowNumber(in: windows, processes: []))
+    }
+
     func testDuringEndsTheHandoffWhenTheBodyThrows() async {
         let log = EventLog()
         let handoff = RecordingHandoff(log: log)

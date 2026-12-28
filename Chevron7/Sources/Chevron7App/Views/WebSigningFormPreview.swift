@@ -12,9 +12,11 @@ struct WebSigningFormPreview: View {
     let filename: String
     var onDisplayFailure: @MainActor () -> Void = {}
     @State private var enlarged = false
+    @State private var showsSignedText = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            pageControls
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.white)
@@ -43,6 +45,25 @@ struct WebSigningFormPreview: View {
         }
     }
 
+    /// The page and the text the signature names, with what the page leaves out.
+    @ViewBuilder
+    private var pageControls: some View {
+        if case .page(let page) = preview {
+            Picker("Zobrazenie formulára", selection: $showsSignedText) {
+                Text("Formulár").tag(false)
+                Text("Podpisovaný text").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            if !showsSignedText, let notice = page.omissionNotice {
+                Label(notice, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
         switch preview {
@@ -58,6 +79,12 @@ struct WebSigningFormPreview: View {
             FormHTMLView(html: html, fitsWidth: true, onFailure: onDisplayFailure)
         case .text(let text):
             FormTextView(text: text)
+        case .page(let page):
+            if showsSignedText {
+                FormTextView(text: page.signedText)
+            } else {
+                FormHTMLView(html: page.html, fitsWidth: true, onFailure: onDisplayFailure)
+            }
         case .unavailable(let message):
             VStack(spacing: 10) {
                 Image(systemName: "doc.text.magnifyingglass")
@@ -86,6 +113,12 @@ struct WebSigningFormPreview: View {
             }
             .padding(12)
             .chevronWorkspace()
+            if case .page = preview {
+                VStack(alignment: .leading, spacing: 8) { pageControls }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .bottom], 12)
+                    .chevronWorkspace()
+            }
             Divider()
             Group {
                 switch preview {
@@ -93,6 +126,12 @@ struct WebSigningFormPreview: View {
                     FormHTMLView(html: html, fitsWidth: false, onFailure: { enlarged = false; onDisplayFailure() })
                 case .text(let text):
                     FormTextView(text: text)
+                case .page(let page):
+                    if showsSignedText {
+                        FormTextView(text: page.signedText)
+                    } else {
+                        FormHTMLView(html: page.html, fitsWidth: false, onFailure: { enlarged = false; onDisplayFailure() })
+                    }
                 case .loading, .unavailable:
                     EmptyView()
                 }
