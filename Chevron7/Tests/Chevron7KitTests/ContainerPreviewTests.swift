@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import PDFKit
+import SwiftUI
 import XCTest
 @testable import Chevron7Kit
 
@@ -51,6 +52,66 @@ final class ContainerPreviewTests: XCTestCase {
         let page = try XCTUnwrap(rendered.page(at: 0)?.string)
         XCTAssertTrue(page.contains("Neoverené"), page)
         XCTAssertTrue(page.contains("Čas podpisu"), page)
+    }
+
+    /// The column beside a selected file in Finder: everything fits its width, in both
+    /// appearances, and grows downwards. CHEVRON7_PANE_SNAPSHOTS names a folder for the images.
+    @MainActor
+    func testTheRundownFitsFindersNarrowColumn() throws {
+        let preview = try XCTUnwrap(ContainerPreview(container: try engineFixture("sample_pdf_xades.asice")))
+        let summary = preview.summary(name: "Zmluva o poskytovaní právnych služieb s veľmi dlhým názvom.asice")
+        for scheme in [ColorScheme.light, .dark] {
+            for width in [220.0, 300.0] {
+                let renderer = ImageRenderer(content: ContainerRundownView(summary: summary)
+                    .frame(width: width)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(scheme == .light ? Color.white : Color(white: 0.13))
+                    .environment(\.colorScheme, scheme))
+                renderer.scale = 2
+                let image = try XCTUnwrap(renderer.nsImage)
+                XCTAssertEqual(image.size.width, width, accuracy: 1)
+                XCTAssertGreaterThan(image.size.height, 300)
+                XCTAssertLessThan(image.size.height, 1200)
+                if let folder = ProcessInfo.processInfo.environment["CHEVRON7_PANE_SNAPSHOTS"],
+                   let tiff = image.tiffRepresentation,
+                   let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    try png.write(to: URL(fileURLWithPath: folder)
+                        .appendingPathComponent("pane-\(scheme)-\(Int(width)).png"))
+                }
+            }
+        }
+    }
+
+    /// Finder's column gets the rundown, the Quick Look window the pages, also after resizing.
+    @MainActor
+    func testThePreviewFollowsItsWidth() throws {
+        let preview = try XCTUnwrap(ContainerPreview(container: try engineFixture("sample_pdf_xades.asice")))
+        let view = ContainerPreviewView(preview: preview, name: "zmluva.asice",
+                                        frame: NSRect(x: 0, y: 0, width: 280, height: 700))
+        XCTAssertEqual(view.rundown?.isHidden, false)
+        XCTAssertNil(view.pages, "The pages are not rendered for a column that cannot show them.")
+        try snapshot(view, "preview-column")
+
+        view.setFrameSize(NSSize(width: 720, height: 700))
+        XCTAssertEqual(view.rundown?.isHidden, true)
+        XCTAssertEqual(view.pages?.isHidden, false)
+        XCTAssertEqual(view.pages?.document?.pageCount, 1 + (preview.files.first?.pageCount ?? 0))
+        try snapshot(view, "preview-window")
+
+        view.setFrameSize(NSSize(width: 300, height: 700))
+        XCTAssertEqual(view.rundown?.isHidden, false)
+        XCTAssertEqual(view.pages?.isHidden, true)
+    }
+
+    @MainActor
+    private func snapshot(_ view: NSView, _ name: String) throws {
+        guard let folder = ProcessInfo.processInfo.environment["CHEVRON7_PANE_SNAPSHOTS"] else { return }
+        view.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try bitmap.representation(using: .png, properties: [:])?
+            .write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
     }
 
     func testAnUnsignedContainerSaysSoAndAPDFIsNoContainer() throws {

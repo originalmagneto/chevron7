@@ -1,0 +1,1 @@
+- **Prehľad kontajnera .asice priamo v pravom paneli Findera.** Keď vo Finderi označíte súbor .asice a máte zapnutý panel s náhľadom, uvidíte, kto a kedy ho podpísal, či má časovú pečiatku a aké súbory obsahuje. Medzerníkom otvoríte väčší náhľad aj so stranami dokumentov. Náhľad podpisy neoveruje, na to súbor otvorte v Chevron7.

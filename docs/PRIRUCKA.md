@@ -133,7 +133,7 @@ Do registra sa Chevron7 nepripája, pretože SAK nezverejnila rozhranie pre iné
 
 Chevron7 podpisuje občianskym preukazom (eID), advokátskym preukazom SAK, kartami I.CA a Disig a ďalšími kartami s ovládačom PKCS#11. Ovládač karty od jej vydavateľa (k občianskemu preukazu eID klient) treba nainštalovať samostatne. Keď je karta v čítačke, ale jej ovládač na Macu chýba, ukazovateľ karty dole v bočnom paneli napíše **Chýba ovládač karty** a odkáže na stránku, kde si ho stiahnete.
 
-Pri občianskom preukaze sa BOK zadáva v okne eID klienta; pri ostatných kartách sa PIN zadáva v Chevron7. Ak pole PIN necháte prázdne, aplikácia si ho pri **Podpísať KEP** vypýta.
+Pri občianskom preukaze sa BOK zadáva v okne eID klienta; pri ostatných kartách sa PIN zadáva v Chevron7. Certifikát občianskeho preukazu si Chevron7 po prvom načítaní zapamätá, takže meno do vizuálneho podpisu už nezisťuje cez ďalší BOK. Pamätá si len údaje z certifikátu, nikdy BOK ani PIN; každý podpis potvrdzujete v okne eID klienta. Keď vložíte iný preukaz, prvý pokus sa zastaví bez podpisu a pri ďalšom si ho Chevron7 načíta. Ak pole PIN necháte prázdne, aplikácia si ho pri **Podpísať KEP** vypýta.
 
 ### Časová pečiatka
 
@@ -181,6 +181,8 @@ Označte vo Finderi jedno alebo viac PDF, prípadne priečinok, a v kontextovej 
 
 ### Náhľad kontajnera medzerníkom
 
+Ak máte vo Finderi zapnutý panel s náhľadom (**Zobraziť ▸ Zobraziť náhľad**), stačí kontajner .asice označiť. V paneli vpravo uvidíte druh kontajnera, podpisujúcich, časy, časové pečiatky a zoznam súborov. Keď panel roztiahnete, ukáže aj strany dokumentov.
+
 Označte vo Finderi kontajner .asice a stlačte medzerník. Prvá strana náhľadu je prehľad: druh kontajnera a formát podpisu (XAdES alebo CAdES), pri každom podpise karta s menom z certifikátu, označením mandátneho certifikátu, úrovňou (napríklad XAdES BASELINE T), časom, ktorý podpis uvádza, časovou pečiatkou s jej časom a vydavateľom, vydavateľom certifikátu a súbormi, ktoré podpis pokrýva. Pod kartami je zoznam súborov s veľkosťou a počtom strán; podpisy PAdES vnútri vložených PDF sa ukážu ako samostatné karty. Za prehľadom nasledujú strany vložených PDF. Náhľad podpisy neoveruje: certifikáty, pečiatky ani zmeny nekontroluje a hovorí to sivá poznámka **Neoverené**. Overenie získate otvorením kontajnera v Chevron7. Pre samostatné PDF ukazuje Finder vlastný náhľad systému macOS. Tlačidlo vpravo hore v náhľade otvára kontajner v aplikácii, ktorú má Mac pre súbory .asice nastavenú ako predvolenú. Ak to nie je Chevron7, ponúkne vám to zmeniť [sprievodca pri prvom spustení](#prvé-spustenie). Inak sa aplikácia po inštalácii a po každej aktualizácii raz opýta, či ich má otvárať ona. Zmeniť to môžete aj v **Nastavenia ▸ Safari, Chrome a Finder**.
 
 ## Podpisovanie na štátnych weboch
@@ -191,8 +193,9 @@ Rozšírenie Chevron7 pre Safari podpisuje priamo na slovensko.sk (schránka aj 
 |---|---|
 | Spustenie | Chevron7 netreba mať otvorený. Pri požiadavke sa spustí na pozadí, bez ikony v Docku a bez hlavného okna, a ukáže iba okno podpisu nad oknom Safari. Po podpise, zrušení alebo chybe sa vrátite rovno do Safari. |
 | Potvrdenie | Stránka nepodpíše nič ticho. Každá požiadavka otvorí okno s adresou stránky, ktorá o podpis žiada: vľavo všetky strany PDF a **Otvoriť náhľad**, vpravo karta a mobil. Naraz sa spracúva jedna požiadavka. |
-| Karty | Karta I.CA: po vložení sa zameria pole PIN a Enter načíta certifikáty. Občiansky preukaz: certifikáty sa vopred nečítajú a BOK sa zadáva v okne eID klienta, okno podpisu ostane pod ním. |
+| Karty | Karta I.CA: po vložení sa zameria pole PIN a Enter načíta certifikáty. Občiansky preukaz: certifikáty sa vopred nečítajú a BOK sa zadáva v okne eID klienta, okno podpisu ostane pod ním. Keď sa okno eID klienta zavrie, okno podpisu sa vráti pred prehliadač a po podpise krátko potvrdí, že je hotovo. |
 | Mobil | **Použiť mobil** podpíše občianskym preukazom cez Autogram v mobile, aj elektronický formulár. Keď máte nastavenú eIDENTITU, ponúkne aj ju; eIDENTITA podpisuje PDF, nie formuláre. |
+| Náhľad formulára | Formuláre finančnej správy, napríklad kontrolný výkaz DPH, sa ukážu ako vyplnený formulár. Prepínač **Formulár** a **Podpisovaný text** ukáže aj text, na ktorý sa podpis odkazuje. Ak formulár niektorý údaj nezobrazuje, napríklad novší rok, okno ho vypíše. Podobu formulára Chevron7 sťahuje z verejného registra formulárov; údaje z vášho podania sa neodosielajú. |
 | Formuláre a prílohy | Chevron7 podpíše aj formulár, ktorý portál pripraví ako hotový kontajner. Keď portál pridá k jednému podpisu viac dokumentov (formulár a PDF prílohy), podpíšu sa jedným podpisom v jednom kontajneri ASiC-E a okno pri každom ukáže **Náhľad**. Viac dokumentov naraz sa podpíše, len keď je medzi nimi PDF, a len kartou. |
 | Formát | Určuje ho portál, nie nastavenia. PDF, ktoré nove.slovensko.sk pýta v obálke ASiC-E, sa podpíše ako kontajner s pôvodným PDF vnútri, kartou aj mobilom. |
 | Časová pečiatka | Portály pýtajú podpis bez pečiatky a aplikácia im pošle presne to. Na slovensko.sk sa prepínač pečiatky neponúka vôbec, lebo nove.slovensko.sk podpis s nevyžiadanou pečiatkou odmietne. Na ostatných weboch pri každej požiadavke začína vypnutý. |
