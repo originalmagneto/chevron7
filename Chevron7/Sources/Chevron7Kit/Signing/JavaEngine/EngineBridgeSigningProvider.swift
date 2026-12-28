@@ -870,8 +870,10 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             // page instead of cutting it, shrinking it only on a page smaller than the card.
             let converter = PDFCoordinateConverter()
             let shown = converter.displayedSize(of: cropBox, pageRotation: page.rotation)
-            let width = min(max(stamp.normalizedRect.width * shown.width, 120), shown.width)
-            let height = min(max(stamp.normalizedRect.height * shown.height, 60), shown.height)
+            // As small as the preview lets it be, never larger than the person saw it.
+            let least = PDFCoordinateConverter.minimumPlacementSize
+            let width = min(max(stamp.normalizedRect.width * shown.width, least.width), shown.width)
+            let height = min(max(stamp.normalizedRect.height * shown.height, least.height), shown.height)
             let middle = CGPoint(x: (stamp.normalizedRect.x + stamp.normalizedRect.width / 2) * shown.width,
                                  y: (stamp.normalizedRect.y + stamp.normalizedRect.height / 2) * shown.height)
             let kept = NormalizedRect(

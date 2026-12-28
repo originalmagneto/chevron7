@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import Chevron7Kit
+import PDFKit
 import SwiftUI
 
 /// What the row under the document says about the visual signature.
@@ -110,6 +111,8 @@ struct VisualSignatureRow<Editor: View>: View {
 struct VisualSignatureEditor: View {
     let state: SignaturePlacementState
     let addAnother: () -> Void
+    /// Points on the page for one press.
+    private let step: CGFloat = 8
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -154,7 +157,7 @@ struct VisualSignatureEditor: View {
                     Text("Podrobný").tag(VisibleSignatureLayout.detailed)
                 }
                 .pickerStyle(.segmented)
-                Text(state.layout == .compact ? "Podpis, meno a čas." : "Podpis, meno, čas, certifikát a časová pečiatka.")
+                Text(state.layout == .compact ? "Podpis a meno." : "Podpis, meno, čas, certifikát a časová pečiatka.")
                     .font(.caption).chevronDetail()
             }
             Divider()
@@ -164,7 +167,21 @@ struct VisualSignatureEditor: View {
                 OpenSettingsButton(section: .signatures) { Text("Spravovať podpisy…") }.buttonStyle(.link)
             }
             .controlSize(.small)
-            Text("Na strane ho môžete posunúť, zväčšiť aj otočiť myšou.")
+            HStack(spacing: 14) {
+                ControlGroup {
+                    Button("Posunúť doľava", systemImage: "arrow.left") { state.move(right: -step) }
+                    Button("Posunúť hore", systemImage: "arrow.up") { state.move(down: -step) }
+                    Button("Posunúť dole", systemImage: "arrow.down") { state.move(down: step) }
+                    Button("Posunúť doprava", systemImage: "arrow.right") { state.move(right: step) }
+                }
+                ControlGroup {
+                    Button("Zmenšiť", systemImage: "minus") { state.resize(by: 0.9) }
+                    Button("Zväčšiť", systemImage: "plus") { state.resize(by: 1.1) }
+                }
+            }
+            .labelStyle(.iconOnly)
+            .buttonRepeatBehavior(.enabled)
+            Text("Na strane ho môžete posunúť, zväčšiť a otočiť aj myšou.")
                 .font(.caption).chevronDetail()
         }
         .padding(16)
@@ -237,7 +254,7 @@ struct VisualSignatureHint: View {
     @MainActor
     static func isDue(seen: Bool, status: VisualSignatureStatus?, store: SigningSessionStore) -> Bool {
         !seen && status == .empty && !store.isSigning && !store.isResolvingCertificate && !store.isAskingForSigningPIN
-            && store.unconfirmedDocumentID == nil
+            && store.unconfirmedDocumentID == nil && store.sourceSignatureKind == .unsignedPDF
     }
 }
 
@@ -253,4 +270,20 @@ enum VisualMarkOutcome: Equatable {
         case .demo: "Demo vizuálny podpis do PDF nevkladá."
         }
     }
+}
+
+/// Where the saved signatures and the last choice live. Tests give their own place.
+struct VisualMarkStorage {
+    var root: URL?
+    var cacheRoot: URL?
+    var defaults = UserDefaults.standard
+
+    @MainActor func state(for document: PDFDocument) -> SignaturePlacementState {
+        SignaturePlacementState(assetStore: SignatureAssetStore(applicationSupportRoot: root), document: document,
+                                defaults: defaults, cacheRoot: cacheRoot)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var visualMarkStorage = VisualMarkStorage()
 }

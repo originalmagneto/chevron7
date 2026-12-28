@@ -129,7 +129,7 @@ public struct VisibleSignatureStamper: Sendable {
             guard box.width > 0, box.height > 0 else { throw VisualMarkError.unreadable }
             context.beginPage(mediaBox: &box)
             context.saveGState()
-            page.draw(with: .cropBox, to: context)
+            autoreleasepool { page.draw(with: .cropBox, to: context) }
             context.restoreGState()
             Self.copyWebLinks(of: page, crop: crop, size: box.size, to: context)
             if index == stamp.pageIndex {
@@ -144,7 +144,9 @@ public struct VisibleSignatureStamper: Sendable {
               written.pageCount == source.pageCount else { throw VisualMarkError.notDrawn }
         for index in 0..<source.pageCount {
             guard let before = source.page(at: index), let after = written.page(at: index),
-                  Self.looksTheSame(before, after, except: index == stamp.pageIndex ? markBounds : .null) else {
+                  autoreleasepool(invoking: {
+                      Self.looksTheSame(before, after, except: index == stamp.pageIndex ? markBounds : .null)
+                  }) else {
                 throw VisualMarkError.changedPage(index + 1)
             }
         }

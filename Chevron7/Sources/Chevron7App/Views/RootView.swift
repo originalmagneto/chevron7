@@ -648,7 +648,7 @@ struct RootView: View {
                 guard let name = signingStore.sourceURL?.lastPathComponent, signingStore.document != nil else {
                     return "nastavenie podpisu · \(mode)"
                 }
-                return "\(name) · \(Self.pageCount(signingStore.analysis.totalPages)) · \(mode)"
+                return "\(name) · \(Self.pageCount(signingStore.document?.pageCount ?? 0)) · \(mode)"
             case .done:
                 return "podpísané · \(mode)"
             }

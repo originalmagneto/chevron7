@@ -30,6 +30,8 @@ public final class SignaturePlacementState {
     public var placement: VisibleSignaturePlacement?
     /// The page had no empty place for the mark. Stays until the person moves it.
     public private(set) var mayCoverContent = false
+    /// The app chose the place. False once the person moves the mark.
+    public private(set) var isAutomatic = false
     /// Goes up when the preview should show the place, not when the person drags the mark.
     public private(set) var revealRequest = 0
     public private(set) var pageCount = 0
@@ -138,7 +140,9 @@ public final class SignaturePlacementState {
     }
 
     public func update(placement newValue: VisibleSignaturePlacement?) {
-        if newValue != placement { mayCoverContent = false }
+        guard newValue != placement else { return }
+        mayCoverContent = false
+        isAutomatic = false
         placement = newValue
         persistPreferences()
     }
@@ -160,6 +164,7 @@ public final class SignaturePlacementState {
         let found = blankPlace()
         placement = found?.placement
         mayCoverContent = found.map { !$0.isFree } ?? false
+        isAutomatic = found != nil
     }
 
     public func selectPage(_ pageIndex: Int) {
@@ -172,6 +177,7 @@ public final class SignaturePlacementState {
         current = VisibleSignaturePlacement(pageIndex: target, pageRect: found.rect, rotationDegrees: 0)
         placement = current
         mayCoverContent = !found.isFree
+        isAutomatic = true
         revealRequest += 1
         persistPreferences()
     }
@@ -201,6 +207,37 @@ public final class SignaturePlacementState {
         persistPreferences()
     }
 
+    /// Moves the mark on the page as displayed, in points. For people who do not drag.
+    public func move(right: CGFloat = 0, down: CGFloat = 0) {
+        adjust { rect, _ in rect.offsetBy(dx: right, dy: down) }
+    }
+
+    public func resize(by factor: CGFloat) {
+        adjust { rect, page in
+            let least = PDFCoordinateConverter.minimumPlacementSize
+            let scale = min(max(factor, least.width / rect.width, least.height / rect.height),
+                            page.width / rect.width, page.height / rect.height)
+            return rect.insetBy(dx: rect.width * (1 - scale) / 2, dy: rect.height * (1 - scale) / 2)
+        }
+    }
+
+    private func adjust(_ change: (CGRect, CGSize) -> CGRect) {
+        guard var next = placement, let page = document?.page(at: next.pageIndex) else { return }
+        let converter = PDFCoordinateConverter(), crop = page.bounds(for: .cropBox)
+        let size = converter.displayedSize(of: crop, pageRotation: page.rotation)
+        let shown = converter.displayedRect(next.pageRect, cropBox: crop, pageRotation: page.rotation)
+        guard size.width > 0, size.height > 0, shown.width > 0, shown.height > 0 else { return }
+        var rect = change(CGRect(x: shown.x * size.width, y: shown.y * size.height,
+                                 width: shown.width * size.width, height: shown.height * size.height), size)
+        rect.origin.x = min(max(rect.minX, 0), size.width - rect.width)
+        rect.origin.y = min(max(rect.minY, 0), size.height - rect.height)
+        next.pageRect = converter.cropBoxLocalRect(
+            displayed: NormalizedRect(x: rect.minX / size.width, y: rect.minY / size.height,
+                                      width: rect.width / size.width, height: rect.height / size.height),
+            cropBox: crop, pageRotation: page.rotation)
+        update(placement: next)
+    }
+
     /// Keep the baseline and the centre. A larger box shrinks to the card; a smaller one stays.
     private func refittedPlacement() -> VisibleSignaturePlacement? {
         guard var current = placement,
@@ -228,7 +265,7 @@ public final class SignaturePlacementState {
         return current
     }
 
-    private var aspect: CGFloat {
+    public var aspect: CGFloat {
         let size = cardPreview?.size ?? VisibleSignatureRenderer.cardSize(for: layout)
         return size.width / max(size.height, 1)
     }
@@ -236,7 +273,6 @@ public final class SignaturePlacementState {
     public func clearComposition() {
         isEnabled = false
         placement = nil
-        cardContent = nil
         cardPreview = nil
         artwork = nil
         mayCoverContent = false
@@ -255,10 +291,8 @@ public final class SignaturePlacementState {
     public func refreshPreview() -> Bool {
         artwork = nil
         cardPreview = nil
-        guard usesName || selectedAsset != nil else {
-            cardContent = nil
-            return false
-        }
+        // The signer stays known, so the first picture chosen already shows the right name.
+        guard usesName || selectedAsset != nil else { return false }
         let content = cardContent ?? VisibleSignatureCardContent(signerName: "Podpisový certifikát")
         cardContent = content
         let picture = selectedAsset.flatMap { try? Data(contentsOf: assetStore.fileURL(for: $0)) }

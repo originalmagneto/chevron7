@@ -19,7 +19,7 @@ public struct BlankSpaceFinder {
     private static let narrower: [CGFloat] = [220, 185, 150]
     private static let margin: CGFloat = 28
     private static let gap: CGFloat = 12
-    private static let cell = 4
+    fileprivate static let cell = 4
 
     public init() {}
 
@@ -53,6 +53,18 @@ public struct BlankSpaceFinder {
         let width = min(Self.width, widest)
         let height = width / aspect
         return local(CGRect(x: room.maxX - width, y: room.maxY - height, width: width, height: height), free: false)
+    }
+}
+
+extension BlankSpaceFinder {
+    /// Whether a place chosen in another document is empty here. `rect` is a fraction of the
+    /// displayed page. True when the page cannot be read: the caller then has nothing to say.
+    public func isFree(_ rect: NormalizedRect, on page: PDFPage) -> Bool {
+        let crop = page.bounds(for: .cropBox)
+        let size = PDFCoordinateConverter().displayedSize(of: crop, pageRotation: page.rotation)
+        guard let map = InkMap(page: page, crop: crop, size: size, cell: Self.cell) else { return true }
+        return map.isEmpty(CGRect(x: rect.x * size.width, y: rect.y * size.height,
+                                  width: rect.width * size.width, height: rect.height * size.height))
     }
 }
 
@@ -136,6 +148,13 @@ private struct InkMap {
         let line = columns + 1
         return sums[bottom * line + right] - sums[top * line + right]
             - sums[bottom * line + left] + sums[top * line + left] == 0
+    }
+
+    /// The squares fully inside; a line of text that only touches the edge does not count.
+    func isEmpty(_ rect: CGRect) -> Bool {
+        let left = max(Int((rect.minX / cell).rounded(.up)), 0), top = max(Int((rect.minY / cell).rounded(.up)), 0)
+        let right = min(Int(rect.maxX / cell), columns), bottom = min(Int(rect.maxY / cell), rows)
+        return left >= right || top >= bottom || isEmpty(left, top, right, bottom)
     }
 
     func freeOrigin(for size: CGSize, closestTo goal: CGPoint, in room: CGRect) -> CGPoint? {

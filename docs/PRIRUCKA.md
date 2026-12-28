@@ -61,7 +61,7 @@ Riadok **Vizuálny podpis** pod dokumentom vždy ukazuje, či na strane je. Klik
 
 Pred vložením uvidíte, ako bude podpis vyzerať. Ak sa papier odstránil zle, prepínač **Odstrániť papier z pozadia** vypnite alebo skúste novú fotku.
 
-Podpis sa umiestni na voľné miesto pod textom na poslednej strane. Ak tam miesto nie je, riadok napíše **Skontrolujte, či neprekrýva text.** Na strane ho posuniete, zväčšíte aj otočíte myšou. Iný podpis, stranu alebo vzhľad vyberiete cez **Zmeniť…**, tam je aj **Vrátiť na pôvodné miesto**. **Odobrať** ho zo strany odstráni, uložený podpis ostane.
+Podpis sa umiestni na voľné miesto pod textom na poslednej strane. Ak tam miesto nie je, riadok napíše **Skontrolujte, či neprekrýva text.** Na strane ho posuniete, zväčšíte aj otočíte myšou. Iný podpis, stranu alebo vzhľad vyberiete cez **Zmeniť…**, tam sú aj tlačidlá na posun a veľkosť bez myši a **Vrátiť na pôvodné miesto**. **Odobrať** ho zo strany odstráni, uložený podpis ostane.
 
 Čo je dobré vedieť:
 
@@ -150,7 +150,7 @@ Kvalifikovanú časovú pečiatku zapnete prepínačom pri podpise, v dávke aj 
 | Názov kontajnera | Pri spoločnom kontajneri predvyplnený ako `<prvý dokument>_podpisane`. Nepovolené znaky sa nahradia a existujúci súbor sa nikdy neprepíše (pridá sa „(2)“). |
 | Časová pečiatka | Zapína sa priamo v dávke, s výberom služby. Pri viacerých PDF sa namiesto Sectigo použije BOSA, lebo Sectigo žiada medzi pečiatkami odstup aspoň 15 sekúnd. Kontajnery ASiC-E ostávajú na Sectigo, preto je pri väčšej dávke vhodnejší jeden spoločný kontajner. Neplatná adresa služby nechá dávku pripravenú, ale nedovolí ju spustiť. |
 | PDF/A | Konverzia do PDF/A pred podpisom. Už podpísané PDF sa nekonvertujú ani nepečiatkujú. |
-| Vizuálny podpis | Preberá sa z náhľadu dokumentu (umiestnenie a vzhľad). |
+| Vizuálny podpis | Vzhľad sa preberá z náhľadu. Ak ste podpis nepresúvali, v každom dokumente sa nájde voľné miesto. Ak ste mu miesto vybrali sami, použije sa vo všetkých. Kde by mohol prekryť text, riadok dokumentu napíše **Skontrolujte, či neprekrýva text.** Už podpísané PDF v kontajneri ASiC-E ho nedostanú a riadok to povie. |
 
 Riadok **Výstup** vždy povie, čo vznikne, napríklad „3 kontajnery, každý dokument vo vlastnom …_podpisane.asice“. Po spustení sa voľby zamknú; rovnaké údaje zapíše aj **Exportovať protokol…**. Kontajnery ASiC-E sa do dávky nepridávajú, podpisujú sa samostatne.
 

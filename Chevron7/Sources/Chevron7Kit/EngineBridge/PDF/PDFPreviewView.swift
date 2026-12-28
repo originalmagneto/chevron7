@@ -101,6 +101,7 @@ public struct PDFPreviewView: NSViewRepresentable {
             coordinator.observe(nsView.pdfView)
         } else if let preloadDocument, nsView.pdfView.document !== preloadDocument {
             // Another document of the queue in the same window.
+            Self.forgetPendingPageChange(in: nsView.pdfView)
             nsView.pdfView.document = preloadDocument
             coordinator.revealed = 0
             coordinator.observe(nsView.pdfView)
@@ -121,7 +122,14 @@ public struct PDFPreviewView: NSViewRepresentable {
 
     public static func dismantleNSView(_ nsView: PDFPreviewContainerView, coordinator: Coordinator) {
         NotificationCenter.default.removeObserver(coordinator)
+        forgetPendingPageChange(in: nsView.pdfView)
         nsView.pdfView.document = nil
+    }
+
+    /// After a scroll PDFKit announces the new page to VoiceOver with a delay, by its number.
+    /// When the document is replaced in the meantime by a shorter one, that raises an exception.
+    private static func forgetPendingPageChange(in pdfView: PDFView) {
+        NSObject.cancelPreviousPerformRequests(withTarget: pdfView)
     }
 }
 

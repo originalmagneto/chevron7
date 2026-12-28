@@ -227,6 +227,9 @@ final class VisibleSignatureLayoutTests: XCTestCase {
         let state = SignaturePlacementState(assetStore: assets, document: document,
                                             defaults: defaults, cacheRoot: cache)
         state.select(asset)
+        XCTAssertEqual(state.layout, .compact)
+        state.setLayout(.detailed)
+        state.resetPlacement()
         let placed = try XCTUnwrap(state.placement)
         state.setLayout(.compact)
         let refitted = try XCTUnwrap(state.placement)

@@ -1760,8 +1760,62 @@ final class SigningBatchTests: XCTestCase {
 
         store.outputFormat = .attachedASIC
         store.refreshReadyBatchOptions()
-        XCTAssertTrue(store.batchOptionsError?.contains(VisualMarkObstacle.comments.message) == true)
-        XCTAssertFalse(store.batchCanStart)
+        XCTAssertEqual(store.batchItems.map(\.state), [.pending, .failed])
+        XCTAssertEqual(store.batchItems[1].errorMessage, VisualMarkObstacle.comments.message)
+        XCTAssertTrue(store.batchItems[1].stampUnavailable)
+
+        // The message sends the person to PAdES, so PAdES must clear it.
+        store.outputFormat = .embeddedPAdES
+        store.refreshReadyBatchOptions()
+        XCTAssertEqual(store.batchItems.map(\.state), [.pending, .pending])
+        XCTAssertNil(store.batchItems[1].errorMessage)
+        XCTAssertTrue(store.batchCanStart)
+    }
+
+    /// Nothing is signed yet when the mark fails in one document of a common container, so the
+    /// person can still decide about that one.
+    func testACommonContainerNamesTheDocumentThatCannotTakeTheMark() async throws {
+        let provider = RecordingSigningProvider()
+        let store = makeStore(provider: provider)
+        await store.addDocuments(at: [makePDF(named: "cisty.pdf"), try makeNotedPDF(named: "poznamka.pdf")], selectLast: false)
+        store.outputFormat = .attachedASIC
+        store.batchASiCPackaging = .combined
+        store.includeQualifiedTimestamp = false
+        placeMark(in: store)
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        // As if the check had not seen the note.
+        store.batchItems[1].stampObstacle = nil
+        store.refreshReadyBatchOptions()
+        XCTAssertEqual(store.batchItems.map(\.state), [.pending, .pending])
+
+        await store.startBatch()
+
+        var count = await provider.signCount()
+        XCTAssertEqual(count, 0)
+        XCTAssertEqual(store.batchPhase, .ready)
+        XCTAssertEqual(store.batchItems.map(\.state), [.pending, .failed])
+        XCTAssertTrue(store.batchItems[1].stampUnavailable)
+        XCTAssertEqual(store.lastError?.hasPrefix("poznamka.pdf: "), true)
+
+        store.signBatchItemWithoutVisualStamp(store.batchItems[1].id)
+        XCTAssertNil(store.lastError)
+        await store.startBatch()
+        count = await provider.signCount()
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(store.batchItems.map(\.state), [.signed, .signed])
+    }
+
+    /// Its bytes stay untouched, so in an ASiC-E the row says that the mark is missing.
+    func testASignedPDFInAnASiCBatchSaysThatItGetsNoMark() async throws {
+        let store = makeStore(provider: RecordingSigningProvider())
+        await store.addDocuments(at: [makePDF(named: "cisty.pdf"), makeSignedPDF(named: "podpisane.pdf")], selectLast: false)
+        store.outputFormat = .attachedASIC
+        placeMark(in: store)
+        await store.prepareBatch(ids: store.queue.map(\.id))
+        let snapshot = try XCTUnwrap(store.batchSettingsSnapshot)
+        XCTAssertNil(SigningSessionStore.batchStampPage(for: store.batchItems[1], snapshot: snapshot))
+        XCTAssertEqual(store.batchItems[1].stampNote, "Bez vizuálneho podpisu, dokument je už podpísaný.")
+        XCTAssertEqual(SigningSessionStore.batchStampPage(for: store.batchItems[0], snapshot: snapshot), 0)
     }
 
     /// A note with hidden text would be lost in an ASiC-E, so nothing reaches the card.
