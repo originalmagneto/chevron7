@@ -30,6 +30,8 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     /// Driver the cached certificates were read from, so signing can reuse them
     /// instead of asking the eID client for the BOK a second time.
     private let cachedCertificatesDriverID = OSAllocatedUnfairLock<String?>(initialState: nil)
+    /// Keeps an eID's certificates across launches and card changes (`RememberedSignerStoring`).
+    private let rememberedSigner: any RememberedSignerStoring
     private let identityCache = OSAllocatedUnfairLock<(fingerprint: String, identities: [SigningIdentityInfo], fetchedAt: Date)?>(
         initialState: nil)
     private let identityCacheTTL: TimeInterval = 6
@@ -52,11 +54,13 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
     init(engine: any SigningEngine = AutogramCLIEngine(),
          renderer: VisibleSignatureRenderer = VisibleSignatureRenderer(),
          validationTimeout: Duration = .seconds(90),
+         rememberedSigner: any RememberedSignerStoring = NoRememberedSigner(),
          readerSnapshot: @escaping @Sendable () async -> CardReaderSnapshot? = CardReaderSnapshot.current,
          now: @escaping @Sendable () -> Date = { Date() }) {
         self.engine = engine
         self.renderer = renderer
         self.validationTimeout = validationTimeout
+        self.rememberedSigner = rememberedSigner
         self.readerSnapshot = readerSnapshot
         self.now = now
     }
@@ -107,8 +111,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 lastResolveErrorLock.withLock { $0 = "Na karte neboli nájdené podpisové certifikáty." }
                 return []
             }
-            cachedCertificates.withLock { $0 = discovery.certificates }
-            cachedCertificatesDriverID.withLock { $0 = driverID }
+            keepCertificates(discovery.certificates, driverID: driverID)
             invalidateIdentityCache()
             lastResolveErrorLock.withLock { $0 = nil }
             return discovery.certificates.map { Self.identityInfo(from: $0, driverID: driverID) }
@@ -149,6 +152,35 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
         driverProbeCache.withLock { $0 = (nil, $0.generation &+ 1) }
         cachedCertificates.withLock { $0 = [] }
         cachedCertificatesDriverID.withLock { $0 = nil }
+        invalidateIdentityCache()
+    }
+
+    /// Certificates just read from a card. An eID's are kept for the next launch too; other
+    /// cards take the PIN from the app, so reading them again costs the person nothing.
+    private func keepCertificates(_ certificates: [SigningCertificate], driverID: String) {
+        cachedCertificates.withLock { $0 = certificates }
+        cachedCertificatesDriverID.withLock { $0 = driverID }
+        if !Self.requiresPIN(driverID: driverID) { rememberedSigner.save(certificates) }
+    }
+
+    /// The certificates known for this driver without asking the card: those read from the card
+    /// still in the reader, or, for an eID, those of the last eID while they are valid.
+    private func knownCertificates(driverID: String) -> [SigningCertificate] {
+        if cachedCertificatesDriverID.withLock({ $0 }) == driverID {
+            let cached = cachedCertificates.withLock { $0 }
+            if !cached.isEmpty { return cached }
+        }
+        guard !Self.requiresPIN(driverID: driverID) else { return [] }
+        let date = now()
+        return rememberedSigner.load().filter { $0.validFrom <= date && date < $0.validUntil }
+    }
+
+    /// The engine found no such certificate: another eID is in the reader, or a renewed one.
+    /// The next attempt reads the card.
+    private func forgetCertificates() {
+        cachedCertificates.withLock { $0 = [] }
+        cachedCertificatesDriverID.withLock { $0 = nil }
+        rememberedSigner.forget()
         invalidateIdentityCache()
     }
 
@@ -447,10 +479,9 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
 
     private func computeIdentities(fingerprint: String, driverNames: [String]) async -> [SigningIdentityInfo] {
         guard let primaryDriverID = Self.primaryDriverID(fingerprint: fingerprint) else { return [] }
-        let cached = cachedCertificates.withLock { $0 }
-        let cachedDriverID = cachedCertificatesDriverID.withLock { $0 }
-        if !cached.isEmpty, cachedDriverID == primaryDriverID {
-            return cached.map { Self.identityInfo(from: $0, driverID: primaryDriverID) }
+        let known = knownCertificates(driverID: primaryDriverID)
+        if !known.isEmpty {
+            return known.map { Self.identityInfo(from: $0, driverID: primaryDriverID) }
         }
         return [Self.syntheticIdentity(driverNames: driverNames, driverID: primaryDriverID)]
     }
@@ -608,14 +639,13 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
             timeline.mark("certificates (skipped)")
         } else {
             // eID PKCS#11: every C_Login opens the eID client's BOK window. When the
-            // certificates were already read from this eID, reuse them so signing asks
-            // for the BOK once more (the signature itself), not twice. Other cards take
-            // the PIN programmatically, so re-reading them costs nothing and re-checks the PIN.
+            // certificates of this eID are known, reuse them so only the signature itself
+            // asks for the BOK. The engine signs with that serial or not at all. Other cards
+            // take the PIN programmatically, so re-reading them costs nothing and re-checks the PIN.
             let reusable: [SigningCertificate] = {
-                guard !Self.requiresPIN(driverID: driverID), let preferredSerial,
-                      cachedCertificatesDriverID.withLock({ $0 }) == driverID else { return [] }
-                let cached = cachedCertificates.withLock { $0 }
-                return cached.contains(where: { $0.serialNumber == preferredSerial }) ? cached : []
+                guard !Self.requiresPIN(driverID: driverID), let preferredSerial else { return [] }
+                let known = knownCertificates(driverID: driverID)
+                return known.contains(where: { $0.serialNumber == preferredSerial }) ? known : []
             }()
             let certificates: [SigningCertificate]
             if !reusable.isEmpty {
@@ -638,8 +668,7 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                     invalidateIdentityCache()
                     throw SigningError.identityUnavailable
                 }
-                cachedCertificates.withLock { $0 = discovery.certificates }
-                cachedCertificatesDriverID.withLock { $0 = driverID }
+                keepCertificates(discovery.certificates, driverID: driverID)
                 certificates = discovery.certificates
             }
             timeline.mark(reusable.isEmpty ? "certificates" : "certificates (cached)")
@@ -794,6 +823,11 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
                 }
             }
         } catch {
+            if !Self.requiresPIN(driverID: driverID), signingSerial != Self.signingKeyOnToken,
+               Self.reportsMissingCertificate(error) {
+                forgetCertificates()
+                throw SigningError.signingFailed(Self.otherEIDMessage)
+            }
             throw Self.mapAny(error)
         }
 
@@ -1006,6 +1040,13 @@ public final class EngineBridgeSigningProvider: QualifiedSigningProviding, @unch
 
     static let pinLoadCertificatesHint = "Zadajte PIN pre načítanie certifikátov"
     static let eidLoadCertificatesHint = "BOK zadáte v okne eID klienta"
+
+    static let otherEIDMessage = "V čítačke je iný občiansky preukaz alebo má nový certifikát. "
+        + "Dokument sa nepodpísal. Skúste to znova, Chevron7 si preukaz načíta."
+
+    static func reportsMissingCertificate(_ error: Error) -> Bool {
+        "\(error) \(error.localizedDescription)".contains("CERTIFICATE_NOT_FOUND")
+    }
 
     static func syntheticIdentity(driverNames: [String] = [], driverID connectedDriverID: String? = nil) -> SigningIdentityInfo {
         let label: String

@@ -1509,8 +1509,8 @@ final class SigningBatchTests: XCTestCase {
     }
  
  
-    /// An eID takes its BOK in the eID client's window: the batch reads its certificates
-    /// (the visible stamp's signer name) and signs without a PIN typed here, and never
+    /// An eID takes its BOK in the eID client's window: the batch takes the certificate
+    /// already known (the visible stamp's signer name) and signs without a PIN typed here, and never
     /// sends one to the engine.
     func testEIDBatchNeedsNoPIN() async {
         let eid = SigningIdentityInfo(
@@ -1538,13 +1538,13 @@ final class SigningBatchTests: XCTestCase {
         XCTAssertEqual(store.batchSettingsSnapshot?.includeVisibleSignature, true)
         XCTAssertFalse(store.batchNeedsPIN)
         let resolveCount = await provider.resolveCount()
-        XCTAssertEqual(resolveCount, 1)
+        XCTAssertEqual(resolveCount, 0, "A known eID is not read again: every read is one BOK entry.")
         await store.startBatch()
         XCTAssertEqual(store.batchItems.first?.state, .signed)
         let requestPINs = await provider.requestPINs()
         XCTAssertEqual(requestPINs, [nil])
         // The certificate read and the signature each hand the keyboard to the BOK window.
-        XCTAssertEqual(handoff.begins, 2)
+        XCTAssertEqual(handoff.begins, 1)
     }
 
     func testSyntheticIdentityIsReplacedByResolvedCertificate() async {

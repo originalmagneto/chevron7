@@ -59,7 +59,7 @@ final class AppSettingsStore {
         self.recordFirstPendingStore = RecordFirstPendingStore(
             directory: RecordFirstPendingStore.directory(inStorageRoot: storageRoot), evidenceStore: evidenceStore)
         self.exampleBank = ExampleBank(directory: Self.exampleBankDirectory(in: storageRoot))
-        self.signingProvider = signingProvider ?? SigningProviderFactory.makeDefault()
+        self.signingProvider = signingProvider ?? SigningProviderFactory.makeDefault(defaults: defaults)
         self.ezzkAccountController.configure(
             person: { [weak self] in
                 guard let self else { return EZZKPerson(corporateBodyFullName: "", ico: "") }

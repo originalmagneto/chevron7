@@ -1,0 +1,1 @@
+- **Chevron7 si pamätá certifikát vášho občianskeho preukazu.** Po prvom načítaní už nepýta BOK len preto, aby zistil vaše meno pre vizuálny podpis, ani po vybratí karty či novom spustení. Samotný BOK ani PIN sa neukladajú a pri každom podpise ich naďalej zadávate v okne eID klienta. Ak je v čítačke iný preukaz, dokument sa nepodpíše a Chevron7 vás na to upozorní.
