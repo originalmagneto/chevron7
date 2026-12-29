@@ -48,7 +48,8 @@ Cost is fixed per page (about 16 s on the M1 Max Mac Studio); the iteration
 budget (50) changes nothing measurable.
 
 `DetectorTrainer` exports a fresh dataset, stages the `train` split
-(`VisionTrainSplit`), trains with transfer learning (`objectPrint`), and
+(`VisionTrainSplit`) with the pages that have boxes first, because Create ML
+traps when the first page is empty, and trains with transfer learning (`objectPrint`), and
 writes `models/candidate-<UUID>/Detector.mlmodel` plus its compiled form.
 `DetectorPromotion` scores the candidate and the active model on the
 `validation` and `test` partitions (`LearnedModelScorer`, `DetectionEvaluator`

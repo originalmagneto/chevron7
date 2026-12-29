@@ -67,7 +67,9 @@ let trainImages = VisionTrainSplit.images(in: "train", splits: splits)
 let validationImages = VisionTrainSplit.images(in: "validation", splits: splits)
 let testImages = VisionTrainSplit.images(in: "test", splits: splits)
 if trainImages.isEmpty { fail("train partition is empty, nothing to train on") }
-let trainAnnotations = VisionTrainSplit.annotations(for: trainImages, from: allAnnotations)
+guard let trainAnnotations = VisionTrainSplit.trainingAnnotations(for: trainImages, from: allAnnotations) else {
+    fail("train partition has no boxes, nothing to train on")
+}
 let trainEmpty = trainAnnotations.filter { $0.annotations.isEmpty }.count
 print("dataset: \(folder.path)")
 print("train: \(trainImages.count) pages (\(trainEmpty) empty)  validation: \(validationImages.count)  test: \(testImages.count)")
