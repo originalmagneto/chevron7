@@ -72,3 +72,17 @@ the boxes. Readiness, estimate and offer state live in
 ## Moving a model to another Mac
 
 Export zips only `active/Detector.mlmodel` with `metadata.json` (via `/usr/bin/ditto`). Scans and bank entries never enter the bundle. Import unzips the bundle, refuses anything without both files or with a model SHA-256 different from `metadata.id`, and stages the model as one more candidate (`models/candidate-<UUID>/`, compiled for scoring). The same promotion gate (`DetectorPromotion`) decides on local held-out documents; direct activation of an imported model does not exist. A foreign model can harm local documents, so the app warns before importing.
+
+## Where elements are lost
+
+`vision-eval <dataset> --no-fm --bank <dir> --trace` writes one JSON line per region and stage (`DetectionTraceEvent`) to standard error, so a miss can be traced to the stage that lost it. Baseline of 2026-12-29 without the Apple model, 63 reviewed pages of 18 documents with 114 elements, each document held out of the example bank, IoU 0.4: 50 found, 42 false (11 on 33 empty pages), 64 missed:
+
+| Stage that lost the element | Count | Of them signatures |
+| --- | --- | --- |
+| No source proposed the region | 29 | 17 |
+| Classifier discarded it | 13 | 6 |
+| Text gate or text and table filter | 11 | 9 |
+| Wrong kind, or its box went to another element | 6 | 2 |
+| Dropped as nested, or lost in the merge | 5 | 3 |
+
+Four of the documents are of one type and hold 40 of the 114 elements, so also hold out whole document types: the same detection then finds 45 with 55 false.

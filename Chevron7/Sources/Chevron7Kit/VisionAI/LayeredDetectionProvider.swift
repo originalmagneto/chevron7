@@ -144,6 +144,10 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
     /// pages finished and the total number of non-empty pages.
     public var progress: (@Sendable (_ processed: Int, _ total: Int) -> Void)?
 
+    /// Receives every stage of every region. For the evaluation tool only: with a
+    /// listener each region costs one more example vote.
+    public var trace: (@Sendable (DetectionTraceEvent) -> Void)?
+
     public init(builtIn: BuiltInCandidateSource = BuiltInCandidateSource(),
                 extraSources: [any CandidateSourcing] = [ContourCandidateSource(), SaliencyCandidateSource(),
                                                           InkCandidateSource()],
@@ -282,6 +286,16 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
         let allMerged = CandidateMerger.merge(candidates, exclusions: page.exclusions)
         let kept = allMerged.compactMap { CandidateQualityFilter.filter($0, page: page) }
         let filteredCandidates = allMerged.count - kept.count
+        if let trace {
+            for candidate in candidates {
+                trace(Self.event(.proposed, candidate))
+                if !CandidateMerger.passesGates(candidate, exclusions: page.exclusions) { trace(Self.event(.gated, candidate)) }
+            }
+            for candidate in allMerged {
+                trace(Self.event(.merged, candidate))
+                if CandidateQualityFilter.filter(candidate, page: page) == nil { trace(Self.event(.filtered, candidate)) }
+            }
+        }
         let merged = Self.prioritized(kept)
 
         // Candidates without a secondary classifier cannot reach the Foundation Model.
@@ -295,10 +309,21 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
             let effective = rank < foundationModelBudgetPerPage ? runClassifier : withoutFoundationModel
             let coverage = CandidateQualityFilter.textCoverage(of: candidate.box,
                                                                textBoxes: page.exclusions.textBoxes)
-            guard let judgement = await effective.classify(crop: crop, hint: candidate.kindHint,
-                                                           hintConfidence: candidate.hintConfidence,
-                                                           textCoverage: coverage),
-                  let kind = judgement.kind else { continue }
+            let judgement = await effective.classify(crop: crop, hint: candidate.kindHint,
+                                                     hintConfidence: candidate.hintConfidence,
+                                                     textCoverage: coverage)
+            if let trace {
+                let vote = try? await runClassifier.primary.classify(crop: crop, hint: candidate.kindHint)
+                var event = Self.event(judgement?.kind == nil ? .discarded : .accepted, candidate)
+                event.kind = judgement?.kind ?? candidate.kindHint
+                event.decidedBy = judgement.map { String(describing: $0.decidedBy) }
+                event.voteKind = vote?.kind
+                event.voteSupport = vote?.supportCount
+                event.voteMargin = vote?.margin
+                event.voteDistance = vote?.nearestDistance
+                trace(event)
+            }
+            guard let judgement, let kind = judgement.kind else { continue }
             // For a hint-only decision `descriptionSK` is empty on purpose: no
             // judgement produced a verbal description, and inventing one would
             // put unreviewed text in front of the notary.
@@ -308,8 +333,20 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
                 detectedByAI: true, reviewState: .pending,
                 detectionSource: Self.sourceString(candidate: candidate, judgement: judgement)))
         }
-        return PageResult(elements: Self.suppressingNested(result), sourceFailures: sourceFailures,
+        let reported = Self.suppressingNested(result)
+        if let trace {
+            for element in reported {
+                trace(DetectionTraceEvent(stage: .reported, pageIndex: page.pageIndex, box: element.boundingBox,
+                                          sources: element.detectionSource ?? "", kind: element.kind))
+            }
+        }
+        return PageResult(elements: reported, sourceFailures: sourceFailures,
                           filteredCandidates: filteredCandidates)
+    }
+
+    private static func event(_ stage: DetectionTraceEvent.Stage, _ candidate: DetectionCandidate) -> DetectionTraceEvent {
+        DetectionTraceEvent(stage: stage, pageIndex: candidate.pageIndex, box: candidate.box,
+                            sources: candidate.sourceLabel, kind: candidate.kindHint)
     }
 
     /// Share of a finding's box inside another at which it counts as lying in it.
