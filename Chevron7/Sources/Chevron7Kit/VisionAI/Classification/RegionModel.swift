@@ -9,8 +9,8 @@ import Foundation
 /// hundred kilobytes in all, learned on this Mac from pages the person reviewed in full.
 /// Unlike the example vote it also learns from what the person left unmarked.
 public struct RegionModel: Codable, Sendable, Equatable {
-    /// Share of certainty from which a region is suggested. Fixed before measuring, not
-    /// tuned per bank.
+    /// Share of certainty from which a region is suggested. Chosen on the
+    /// reviewed pages of 2026-12-29 and the same for every bank.
     public static let suggestionThreshold = 0.4
 
     /// Nil is the background.

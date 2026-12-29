@@ -151,7 +151,7 @@ struct DetectionSection: View {
             }
             Toggle(isOn: $settingsStore.settings.useFoundationModelClassifier) {
                 Text("Neisté nálezy posúdiť cez Apple Intelligence")
-                Text(modelAvailable ? "Priamo na tomto Macu"
+                Text(modelAvailable ? "Priamo na tomto Macu. Po naučení z celých strán už netreba."
                      : "Nie je dostupné. Zapnite Apple Intelligence v Systémových nastaveniach.")
             }
             .disabled(!modelAvailable)

@@ -82,9 +82,10 @@ Export zips only `active/Detector.mlmodel` with `metadata.json` (via `/usr/bin/d
 - A model is stored only when it finds at least half of the elements with a precision of at least 0.6 on documents left out of its training (five groups). Otherwise detection works as before. The result is in `<bank>/regions/state.json`; deleting the bank deletes it, the weights and the cached feature prints.
 - Learning runs in the background after an analysis or a finished conversion when a review was added, about two seconds per new page and a few seconds for the weights. It never runs with learning switched off.
 - An exact earlier decision about the same crop still comes first (`kNN(exact)`). Similar rejections do not hide a region.
+- The model learns from the built-in sources only. Boxes of an active Create ML detector are judged too, but were never seen as background.
 - The source string ends in `regions`, and `LayeredDetectionProvider.identifier` carries `regions(<key>)`.
 
-A bank without enough reviewed pages gains nothing from this. In a learning curve over random document types, held-out recall was 0.13 with one type, 0.28 with two, 0.51 with four and 0.67 with six. With an empty bank the same 63 pages gave 15 found and 35 false without the Apple model, 42 found and 80 false with it, so the Apple model stays on until a learned model takes over.
+A bank without enough reviewed pages gains nothing from this. In a learning curve of the prototype over random document types, held-out recall was 0.13 with one type, 0.28 with two, 0.51 with four and 0.67 with six. With an empty bank the same 63 pages gave 15 found and 35 false without the Apple model, 42 found and 80 false with it, so the Apple model stays on until a learned model takes over.
 
 ## Where elements are lost
 

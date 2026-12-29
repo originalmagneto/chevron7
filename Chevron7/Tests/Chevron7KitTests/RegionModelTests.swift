@@ -184,6 +184,23 @@ final class RegionModelTests: XCTestCase {
         XCTAssertTrue(renamed.allSatisfy { $0.kind == .waxSeal })
     }
 
+    /// The app's provider reads the bank itself, so a stored rejection must reach this path.
+    func testARejectionStoredInTheBankHoldsInTheAppsProvider() throws {
+        let document = try XCTUnwrap(PDFDocument(data: TestPDFBuilder.typicalContractPDF()))
+        let analyses = Array(PDFAnalysisEngine().analyze(document: document).pageAnalyses.prefix(1))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let bank = ExampleBank(directory: directory), prints = ConstantPrints(values: Self.vector(.officialStamp, 3))
+        let provider = LayeredDetectionProvider(classifier: TwoStageClassifier(primary: FeaturePrintClassifier(bank: bank, featurePrints: prints), secondary: nil), renderTargetWidth: 380)
+            .withRegionModel(RegionModel.train(on: Self.samples, trainedOn: ""))
+        let doc = TestUncheckedSendable(document)
+        XCTAssertFalse(awaitAsync { await provider.detect(in: doc.value, pageAnalyses: analyses) }.isEmpty)
+        let rejected = BankEntry(label: .negative, documentSHA256: "d", pageIndex: 0, box: .init(x: 0, y: 0, width: 0.1, height: 0.1),
+                                 featureVector: .init(values: prints.values), detectorVersion: "test")
+        try awaitAsyncThrowing { try await bank.add(rejected) }
+        XCTAssertTrue(awaitAsync { await provider.detect(in: doc.value, pageAnalyses: analyses) }.isEmpty)
+    }
+
     func testSimilarRejectionsDoNotHideAnElement() throws {
         let near = (0..<9).map { (FeatureVector(values: [Float($0) * 0.01, 0.7, 0.3]), BankLabel.negative) }
         XCTAssertFalse(try detect(printing: .officialStamp, examples: near).isEmpty)
