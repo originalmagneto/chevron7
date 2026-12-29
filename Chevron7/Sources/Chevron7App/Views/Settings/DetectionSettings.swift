@@ -303,6 +303,7 @@ struct DetectorLearningSheet: View {
     @State private var counts: [BankLabel: Int] = [:]
     @State private var message: String?
     @State private var showDeleteConfirmation = false
+    @State private var regionText: String?
     @State private var readinessText: String?
     @State private var activeModelText: String?
     @State private var hasPreviousModel = false
@@ -318,6 +319,9 @@ struct DetectorLearningSheet: View {
                       symbol: "graduationcap.fill", steps: [], onClose: onClose) {
             Section {
                 LearningBankCountsGrid(counts: counts)
+                if let regionText {
+                    Text(regionText).foregroundStyle(.secondary)
+                }
                 HStack {
                     Button("Exportovať pre Create ML…") { exportDataset() }
                     Spacer()
@@ -374,6 +378,7 @@ struct DetectorLearningSheet: View {
         let bankDir = await bank.directory
         let root = ModelRegistry.modelsDirectory(in: bankDir)
         let pages = (try? await bank.reviewedPages()) ?? []
+        regionText = Self.regionText(await RegionModelStore(bank: bank).state(), pages: pages)
         let state = (try? TrainingState.load(from: root)) ?? TrainingState()
         let settings = settingsStore.settings
         let report = DetectorTrainingReadiness.report(
@@ -398,6 +403,19 @@ struct DetectorLearningSheet: View {
             hasActiveModel = false
         }
         hasPreviousModel = FileManager.default.fileExists(atPath: registry.previousModelURL().path)
+    }
+
+    static func regionText(_ state: RegionModelStore.State?, pages: [ReviewedBankPage]) -> String {
+        guard RegionModelStore.canLearn(from: pages) else {
+            return "Keď skontrolujete \(RegionModelStore.minimumPagesWithElements) strán s prvkami aspoň zo \(RegionModelStore.minimumDocuments) dokumentov, detekcia sa začne učiť z celých strán: čo označiť aj čo nechať tak."
+        }
+        guard let state, let recall = state.recall, let precision = state.precision else {
+            return "Učenie z celých strán prebehne po najbližšom otvorení dokumentu na konverziu."
+        }
+        let found = Int((recall * 100).rounded()), right = Int((precision * 100).rounded())
+        return state.isActive
+            ? "Detekcia sa učí z vašich strán (\(state.pages)). V skúške na dokumentoch, z ktorých sa neučila, našla \(found) % prvkov a \(right) % jej návrhov bolo správnych."
+            : "Učenie z vašich strán (\(state.pages)) zatiaľ nie je dosť spoľahlivé: v skúške našlo \(found) % prvkov a \(right) % návrhov bolo správnych. Detekcia preto používa vstavané pravidlá."
     }
 
     private func deleteDataset() {

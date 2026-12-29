@@ -299,6 +299,8 @@ Vstavaná detekcia beží na Macu a skladá sa z troch vrstiev. Listina ani jej 
 
 Každý nález, ktorý potvrdíte alebo odmietnete, sa uloží ako **príklad**: výrez zo skenu, jeho číselný odtlačok vzhľadu a vaše rozhodnutie. Pri ďalšom dokumente sa každý návrh porovná s piatimi najpodobnejšími príkladmi. Ak sa aspoň tri jasne zhodujú, aplikácia rozhodne sama: podobný potvrdenému rovno pomenuje, podobný odmietnutému zahodí ešte predtým, než ho uvidíte. Takmer rovnaký výrez rozhodne jediný príklad, takže jedno odmietnutie platí aj pri ďalšom spustení. Pri zapnutom učení sa dokument, ktorého strany ste už skontrolovali, pri ďalšom otvorení vráti s vašimi nálezmi namiesto novej detekcie (**Znova analyzovať AI** detekuje odznova).
 
+**Učenie z celých strán.** Keď dokončíte kontrolu aspoň 10 strán s prvkami zo 4 dokumentov, Chevron7 sa na pozadí začne učiť aj z celých strán: čo ste na nich označili a čo ste nechali tak. Potom navrhuje aj čierne podpisy a bledé pečiatky, ktoré vstavané pravidlá vynechávajú, a prázdne strany necháva častejšie na pokoji. Pred použitím sa každé učenie vyskúša na dokumentoch, z ktorých sa neučilo. Ak neobstojí, detekcia pracuje ako doteraz. Výsledok skúšky nájdete v **Nastavenia ▸ Zaručená konverzia ▸ Učenie a vlastný detektor…**. Na druhu listiny, aký ste ešte nekontrolovali, rátajte s viacerými vynechanými prvkami.
+
 **Prečo nechať odmietnuté návrhy odmietnuté.** Odmietnutý návrh učí, čo bezpečnostný prvok **nie je** (tlačený text, logo, tabuľka, šum skenu). Preto je odmietnutý nález bledý, zamknutý a nereaguje na klik, v zozname je v zbalenej skupine **Odmietnuté (N)** s jedinou akciou **Vrátiť na kontrolu**, a kláves Delete návrh detektora odmietne, nie zmaže.
 
 | Situácia | Správny postup |

@@ -11,7 +11,10 @@ import Chevron7Kit
 final class ZakoSessionStore {
     enum Step: Int, CaseIterable { case intake = 0, analysis = 1, attestation = 2, authorize = 3, done = 4, verification = 5 }
 
-    var step: Step = .intake
+    var step: Step = .intake {
+        // The finished conversion's reviews already help with the next document.
+        didSet { if step == .done, oldValue != .done { learnFromReviewedPages() } }
+    }
     /// Paper to electronic (scan, analysis) or electronic to electronic (verification of the
     /// client's signatures); chosen at intake and kept for the app run.
     var direction: ConversionDirection = .paperToElectronic
@@ -36,6 +39,9 @@ final class ZakoSessionStore {
     }
     @ObservationIgnored private var cachedTrainingDigest: String?
     let exampleBank: ExampleBank
+    /// What the detection learned from the pages reviewed in full.
+    let regionModels: RegionModelStore
+    @ObservationIgnored private(set) var regionLearning: Task<Void, Never>?
     var bankRecorderFactory: (ExampleBank, String) -> ExampleBankRecorder = { bank, version in
         ExampleBankRecorder(bank: bank, detectorVersion: version)
     }
@@ -474,7 +480,9 @@ final class ZakoSessionStore {
         self.embeddedFileService = EmbeddedFileService()
         self.formPackRepository = formPackRepository
         // A bank of its own on the settings store root, as before; the app passes the shared one.
-        self.exampleBank = exampleBank ?? ExampleBank(directory: settingsStore.exampleBankDirectory)
+        let bank = exampleBank ?? ExampleBank(directory: settingsStore.exampleBankDirectory)
+        self.exampleBank = bank
+        self.regionModels = RegionModelStore(bank: bank)
         self.selectedFormPack = formPackRepository.packs.first {
             $0.direction == .paperToElectronic && $0.isActive(at: Date())
         } ?? FormPackRepository.currentLegacyUnverified
@@ -550,6 +558,18 @@ final class ZakoSessionStore {
                                             predict: LearnedCandidateSource.coreMLPredictor(model: model))
         learnedSourceCache = (id, source)
         return source
+    }
+
+    /// Learns from the reviewed pages in the background once their recording is done, so
+    /// the next document profits. Does nothing when no review was added since.
+    func learnFromReviewedPages() {
+        guard settings.learnFromReviews, regionLearning == nil,
+              !DetectorTrainer.refuseStart(thermalState: ProcessInfo.processInfo.thermalState) else { return }
+        regionLearning = Task { [weak self, regionModels] in
+            await self?.waitForBankWrites()
+            await Task.detached(priority: .utility) { _ = try? await regionModels.refresh() }.value
+            self?.regionLearning = nil
+        }
     }
 
     /// Drops the cached source so the next analysis picks up a newly
@@ -690,6 +710,7 @@ final class ZakoSessionStore {
         var pipeline = detectionPipelineFactory(selectedSettings, exampleBank)
         if var layered = pipeline.builtin as? LayeredDetectionProvider {
             layered = layered.withLearnedSource(await loadActiveLearnedSource())
+                .withRegionModel(await regionModels.active())
             detectorIdentifier = layered.identifier
             // `buildPipeline` is static and cannot capture the store, so the
             // per-page progress hook is attached here on a copy.
@@ -777,6 +798,7 @@ final class ZakoSessionStore {
         }
         isAnalyzing = false
         analysisProgressText = ""
+        learnFromReviewedPages()
     }
 
     /// The local detector visits only nonempty pages. Skip it only when recall
