@@ -21,9 +21,9 @@ struct DeviceConnectionSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Prepojiť iPhone alebo iPad").font(.title2.bold())
-            part("doc.viewfinder", "Skenovanie", "iPhone alebo iPad sa v ponuke ukáže sám. Netreba nič párovať.") {
+            part("doc.viewfinder", "Skenovanie", "Skenuje sa cez funkciu Applu, prepojenie na podpisovanie na to netreba. Názov iPhonu alebo iPadu sa ukáže v ponuke tlačidla na skenovanie.") {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Skontrolujte:")
+                    Text("Ak tam zariadenie nie je, skontrolujte:")
                     need("person.crop.circle", "rovnaký Apple účet na oboch zariadeniach")
                     need("wifi", "zapnuté Wi-Fi aj Bluetooth")
                     need("arrow.left.and.right", "zariadenie blízko Macu")
@@ -48,6 +48,8 @@ struct DeviceConnectionSheet: View {
                 }
             }.controlSize(.large)
         }
+        // A sheet inherits the centred text of the screen that opened it.
+        .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
         .padding(26).frame(width: 460)
         .interactiveDismissDisabled(comparing)
@@ -58,14 +60,14 @@ struct DeviceConnectionSheet: View {
     @ViewBuilder private var pairing: some View {
         switch session.phase {
         case .saved:
-            Label("iPhone je prepojený", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            Label("iPhone je prepojený na podpisovanie", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             // A phone with an older version ends the same pairing with a notice about a lost connection.
             if (session.peerFlags ?? 0) & 2 == 0 {
                 Text("Ak iPhone hlási, že sa spojenie skončilo, zavrite to. Prepojenie platí.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         case .idle where session.paired:
-            Label("iPhone je prepojený", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            Label("iPhone je prepojený na podpisovanie", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             OpenSettingsButton(section: .nearbyPhone) { Text("Otvoriť Nastavenia…") }
         case .idle:
             Button("Prepojiť iPhone") { session.pair() }
