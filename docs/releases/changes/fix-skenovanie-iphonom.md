@@ -1,0 +1,1 @@
+- **Naskenovať iPhonom… znova ponúkne váš iPhone a iPad.** Ponuka pod tlačidlom ostávala sivá, aj keď Mac zariadenie videl. Teraz v nej nájdete svoje zariadenia so skenovaním dokumentov. Okno Prepojiť iPhone alebo iPad zároveň jasne hovorí, že prepojenie iPhonu platí pre podpisovanie a na skenovanie ho netreba.
