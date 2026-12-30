@@ -133,9 +133,9 @@ final class WebSigningCoordinator {
 
     private let log = Logger(subsystem: ProductIdentity.bundleIdentifier, category: "web-signing")
 
-    /// Portals ask for Baseline B, which carries no timestamp, and the phone
+    /// Portals ask for Baseline B, which carries no timestamp, and Autogram v mobile
     /// then offers only the handwritten-equivalent signature. Turning this on
-    /// upgrades to Baseline T and adds a qualified timestamp.
+    /// upgrades to Baseline T and adds a qualified timestamp, by card or by phone.
     ///
     /// Off for every new request and never remembered: nove.slovensko.sk
     /// rejects a signature with a timestamp it did not ask for (detach 500,
@@ -157,9 +157,24 @@ final class WebSigningCoordinator {
         addsQualifiedTimestamp && (pending?.request.signatureLevel.hasSuffix("_B") ?? false)
     }
 
-    /// False on slovensko.sk, which accepts only the level it asked for.
+    /// False on slovensko.sk, which accepts only the level it asked for, and when the page
+    /// asks for a timestamp itself, because then the switch would change nothing.
     var timestampSwitchAvailable: Bool {
-        !isIntegrationRequest && (pending?.request.allowsAddedTimestamp ?? true)
+        guard !isIntegrationRequest, let request = pending?.request else { return false }
+        return request.allowsAddedTimestamp && request.signatureLevel.hasSuffix("_B")
+    }
+
+    /// One line on what happens with the timestamp, before signing.
+    var timestampNote: String {
+        if isIntegrationRequest { return "Podpíše sa podľa požiadavky aplikácie (\(effectiveLevelDescription))." }
+        guard let request = pending?.request else { return "" }
+        guard request.signatureLevel.hasSuffix("_B") else {
+            return "Stránka žiada podpis s časovou pečiatkou, Chevron7 ju pridá."
+        }
+        if addsUnrequestedTimestamp { return "Pridá sa časová pečiatka, ktorú stránka nežiada." }
+        return request.allowsAddedTimestamp
+            ? "Časovú pečiatku netreba, stránka ju nežiada."
+            : "Časovú pečiatku netreba, slovensko.sk prijíma iba podpis bez nej."
     }
 
     /// Shown in the sheet so the consequence of the toggle is visible before signing.
@@ -180,8 +195,10 @@ final class WebSigningCoordinator {
          signedDocumentStore: SignedDocumentStore,
          prompt: (any WebSigningPromptPresenting)? = nil,
          signatureCheck: WebSigningSignatureCheck? = nil,
-         mobileSigning: MobileSigningCoordinator? = nil) {
+         mobileSigning: MobileSigningCoordinator? = nil,
+         agpKeyStore: any AGPKeyStoring = AGPKeyStore()) {
         self.settingsStore = settingsStore
+        self.agpKeyStore = agpKeyStore
         self.signedDocumentStore = signedDocumentStore
         self.prompt = prompt ?? WebSigningPrompt()
         self.signatureCheck = signatureCheck ?? WebSigningSignatureCheck()
@@ -245,7 +262,7 @@ final class WebSigningCoordinator {
         return Self.eidentitaRefusal(for: pending.request) == nil
     }
 
-    private let agpKeyStore: any AGPKeyStoring = AGPKeyStore()
+    private let agpKeyStore: any AGPKeyStoring
 
     private func readEidentitaConfiguration() -> Bool {
         let organization = settingsStore.settings.agpUserID.trimmingCharacters(in: .whitespacesAndNewlines)
