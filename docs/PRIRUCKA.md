@@ -223,6 +223,12 @@ Rozšírenie je pribalené aj v aplikácii, ak ho chcete pridať ručne cez **Pr
 | Dve kópie | Rozšírenie z obchodu aj ručne pridané majú rovnaké označenie a prehliadač drží len jedno. Ak ste Chevron7 pridali ručne, pred pridaním z obchodu ho na stránke rozšírení odstráňte. |
 | Aktualizácie | Rozšírenie z obchodu aktualizuje prehliadač sám. Ručne pridané rozšírenie je súčasťou aplikácie, nová verzia teda príde s aktualizáciou Chevron7. Aby ju prehliadač použil, kliknite po aktualizácii na stránke rozšírení pri Chevron7 na ikonu obnovenia (šípka v kruhu). Ak Chevron7 presuniete, kliknite na **Obnoviť prepojenie** a rozšírenie pridajte znova. |
 
+### Žiadosť z Autogram Portalu
+
+Keď vám niekto pošle dokument na podpis cez Autogram Portal a portál ponúkne aplikáciu **Chevron7 (macOS)**, vyberte ju a kliknite na **Otvoriť v Chevron7**. Rozšírenie prehliadača na to netreba. Otvorí sa rovnaké okno podpisu ako pri iných portáloch, dokument v ňom skontrolujete a podpíšete kartou alebo mobilom cez Autogram v mobile. Podpísaný dokument sa odošle späť na portál, z ktorého žiadosť prišla. Zatiaľ to funguje pre jedno PDF.
+
+Odkaz platí 30 minút. Ak sa odoslanie nepodarí, Chevron7 podpísaný dokument uloží do výstupného priečinka a ukáže, kde je.
+
 ### Keď podpisovanie zo Safari nejde
 
 1. Skontrolujte, že rozšírenie **Chevron7** je zapnuté v **Safari ▸ Nastavenia ▸ Rozšírenia**.

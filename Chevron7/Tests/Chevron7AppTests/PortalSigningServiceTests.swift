@@ -250,6 +250,18 @@ final class PortalSigningServiceTests: XCTestCase {
         XCTAssertTrue(recorder.uploads.isEmpty)
     }
 
+    /// The copy of a refused upload never overwrites an earlier signed file.
+    func testKeptCopiesAreNumberedInsteadOfOverwritten() throws {
+        let folder = makeTemporaryDirectory("portal-copies").appendingPathComponent("vystup")
+
+        let first = try PortalSigningService.keepCopy(Data("1".utf8), named: "zmluva.asice", in: folder)
+        let second = try PortalSigningService.keepCopy(Data("2".utf8), named: "zmluva.asice", in: folder)
+
+        XCTAssertEqual(first.lastPathComponent, "zmluva_podpisane.asice")
+        XCTAssertEqual(second.lastPathComponent, "zmluva_podpisane-2.asice")
+        XCTAssertEqual(try Data(contentsOf: first), Data("1".utf8))
+    }
+
     /// A new request drops the old failed upload, so a later retry never sends an older
     /// document to an older destination.
     func testNewRequestDropsTheEarlierFailedUpload() async {
