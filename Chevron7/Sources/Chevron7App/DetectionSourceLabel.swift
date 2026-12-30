@@ -13,6 +13,8 @@ enum DetectionSourceLabel {
         ("builtIn", "heuristika"),
         ("contour", "kontúry"),
         ("saliency", "saliency"),
+        ("stroke", "výrazné ťahy"),
+        ("regions", "naučené z vašich kontrol"),
         ("fm", "on-device model")
     ]
 

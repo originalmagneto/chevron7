@@ -119,9 +119,28 @@ final class ZakoReviewRecallTests: XCTestCase {
         await store.runAnalysis(recallingReviewedPages: true)
         let detected = await probe.pages()
         XCTAssertEqual(detected, [0, 2])
-        XCTAssertEqual(store.securityElements.filter { $0.detectionSource == ReviewedPageRecall.detectionSource }
-            .map(\.pageIndex), [0])
+        // The recalled box is the stamp the person drew, so it is not suggested a second time.
+        XCTAssertEqual(store.securityElements.filter { $0.pageIndex == 0 }.map(\.id), [id])
         XCTAssertTrue(store.securityElements.contains { $0.id == id && !$0.detectedByAI })
+    }
+
+    func testNewAnalysisKeepsDecisionsAndReplacesOpenSuggestions() {
+        func element(_ x: Double, _ kind: SecurityElement.Kind, _ state: SecurityElementReviewState, page: Int = 0) -> SecurityElement {
+            SecurityElement(kind: kind, pageIndex: page, boundingBox: .init(x: x, y: 0.1, width: 0.2, height: 0.1),
+                            confidence: 0.8, reviewState: state)
+        }
+        let confirmed = element(0.1, .handwrittenSignature, .confirmed)
+        let rejected = element(0.4, .handwrittenSignature, .rejected)
+        let open = element(0.7, .officialStamp, .pending)
+        let sameAsConfirmed = element(0.12, .handwrittenSignature, .pending)
+        let sameAsRejected = element(0.41, .handwrittenSignature, .pending)
+        let across = element(0.17, .officialStamp, .pending)
+        let otherPage = element(0.1, .handwrittenSignature, .pending, page: 1)
+        let result = ZakoSessionStore.keepingDecisions(of: [confirmed, rejected, open],
+                                                       in: [sameAsConfirmed, sameAsRejected, across, otherPage])
+        XCTAssertEqual(Set(result.map(\.id)), [confirmed.id, rejected.id, across.id, otherPage.id])
+        XCTAssertEqual(result.first { $0.id == confirmed.id }?.reviewState, .confirmed)
+        XCTAssertEqual(result.first { $0.id == rejected.id }?.reviewState, .rejected)
     }
 
     func testDifferentBytesLearningOffAndExtraProviderKeepDetection() async throws {

@@ -18,10 +18,14 @@ public enum DetectorStagingError: Error, Equatable {
 public enum DetectorTrainer {
     /// Copies the train partition into a fresh folder CreateML accepts
     /// (images plus `annotations.json`). A missing image throws instead of
-    /// silently shrinking the training set.
+    /// silently shrinking the training set, and so does a partition without
+    /// any box, which Create ML cannot read.
     public static func stageTrainDirectory(dataset: URL, trainImages: [String],
                                            trainAnnotations: [CreateMLImageAnnotation],
                                            to staged: URL) throws {
+        guard let ordered = VisionTrainSplit.trainingAnnotations(for: trainImages, from: trainAnnotations) else {
+            throw DetectorTrainingError.emptyTrainPartition
+        }
         try FileManager.default.createDirectory(at: staged, withIntermediateDirectories: true)
         for name in trainImages {
             let source = dataset.appendingPathComponent(name)
@@ -32,7 +36,7 @@ public enum DetectorTrainer {
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(VisionTrainSplit.annotations(for: trainImages, from: trainAnnotations))
+        try encoder.encode(ordered)
             .write(to: staged.appendingPathComponent("annotations.json"), options: .atomic)
     }
 }

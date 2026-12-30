@@ -32,6 +32,10 @@ final class DetectionSourceLabelTests: XCTestCase {
                        "váš detektor+kontúry; porovnanie s 7 príkladmi")
     }
 
+    func testLearningFromWholePagesIsNamed() {
+        XCTAssertEqual(DetectionSourceLabel.slovak("stroke; regions"), "výrazné ťahy; naučené z vašich kontrol")
+    }
+
     func testExactMatchWithAnEarlierDecisionIsNamed() {
         XCTAssertEqual(DetectionSourceLabel.slovak("contour; kNN(exact)"),
                        "kontúry; rovnaké ako vaše skoršie rozhodnutie")

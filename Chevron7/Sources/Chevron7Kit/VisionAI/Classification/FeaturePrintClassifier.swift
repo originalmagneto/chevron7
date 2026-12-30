@@ -53,6 +53,11 @@ public struct FeaturePrintClassifier: ElementClassifying {
                          k: k)
     }
 
+    /// The vote of a snapshot for a feature print that is already known.
+    func vote(for query: FeatureVector) -> ElementJudgement {
+        Self.vote(query: query, examples: (examples ?? []).filter { $0.0.values.count == query.values.count }, k: k)
+    }
+
     /// Feature print distance at or below which a bank example counts as the very
     /// same crop. The detector and the recorder render a page identically, so a
     /// candidate the reviewer already decided lands at 0; distinct crops of one

@@ -1,0 +1,1 @@
+- **Nová analýza v zaručenej konverzii už nezahodí vaše rozhodnutia.** Po kliknutí na Znova analyzovať AI ostanú potvrdené a odmietnuté nálezy aj prvky, ktoré ste pridali ručne. Nahradia sa len návrhy, o ktorých ste ešte nerozhodli, a to isté miesto sa vám nenavrhne druhýkrát. Strany potom znova označte ako skontrolované.

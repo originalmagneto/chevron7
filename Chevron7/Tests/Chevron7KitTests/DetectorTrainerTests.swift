@@ -100,4 +100,31 @@ final class DetectorTrainerTests: XCTestCase {
         XCTAssertFalse(DetectorTrainer.cancelRun(thermalState: .serious))
         XCTAssertTrue(DetectorTrainer.cancelRun(thermalState: .critical))
     }
+
+    /// Create ML reads the box type from the first page and traps, taking the
+    /// whole app down, when that page has no boxes.
+    func testStagingPutsPagesWithBoxesFirst() throws {
+        let names = ["a-p0.png", "a-p1.png", "b-p0.png", "b-p1.png"]
+        let source = try dataset(names: names)
+        let staged = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try DetectorTrainer.stageTrainDirectory(
+            dataset: source, trainImages: names,
+            trainAnnotations: [CreateMLImageAnnotation(image: "a-p0.png", annotations: []), annotation(image: "a-p1.png"),
+                               CreateMLImageAnnotation(image: "b-p0.png", annotations: []), annotation(image: "b-p1.png")],
+            to: staged)
+        let written = try JSONDecoder().decode([CreateMLImageAnnotation].self,
+                                               from: Data(contentsOf: staged.appendingPathComponent("annotations.json")))
+        XCTAssertEqual(written.map(\.image), ["a-p1.png", "b-p1.png", "a-p0.png", "b-p0.png"])
+    }
+
+    /// Without a single box there is nothing to learn and no safe first page.
+    func testStagingRefusesPagesWithoutAnyBox() throws {
+        let source = try dataset(names: ["a-p0.png"])
+        let staged = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        XCTAssertThrowsError(try DetectorTrainer.stageTrainDirectory(
+            dataset: source, trainImages: ["a-p0.png"],
+            trainAnnotations: [CreateMLImageAnnotation(image: "a-p0.png", annotations: [])], to: staged)) {
+            XCTAssertEqual($0 as? DetectorTrainingError, .emptyTrainPartition)
+        }
+    }
 }

@@ -11,7 +11,10 @@ import Chevron7Kit
 final class ZakoSessionStore {
     enum Step: Int, CaseIterable { case intake = 0, analysis = 1, attestation = 2, authorize = 3, done = 4, verification = 5 }
 
-    var step: Step = .intake
+    var step: Step = .intake {
+        // The finished conversion's reviews already help with the next document.
+        didSet { if step == .done, oldValue != .done { learnFromReviewedPages() } }
+    }
     /// Paper to electronic (scan, analysis) or electronic to electronic (verification of the
     /// client's signatures); chosen at intake and kept for the app run.
     var direction: ConversionDirection = .paperToElectronic
@@ -36,6 +39,16 @@ final class ZakoSessionStore {
     }
     @ObservationIgnored private var cachedTrainingDigest: String?
     let exampleBank: ExampleBank
+    /// What the detection learned from the pages reviewed in full.
+    let regionModels: RegionModelStore
+    @ObservationIgnored private(set) var regionLearning: Task<Void, Never>?
+    /// Reviewed pages read so far while the learning runs.
+    private(set) var regionLearningProgress: (done: Int, total: Int)?
+    /// Whether the suggestions shown come from the learned detection; nil without an analysis.
+    private(set) var analysisUsedLearning: Bool?
+    private(set) var learnedDetectionIsReady = false
+    /// The learning finished after this document was analysed.
+    var offersAnalysisWithLearning: Bool { analysisUsedLearning == false && learnedDetectionIsReady && !isAnalyzing }
     var bankRecorderFactory: (ExampleBank, String) -> ExampleBankRecorder = { bank, version in
         ExampleBankRecorder(bank: bank, detectorVersion: version)
     }
@@ -474,7 +487,9 @@ final class ZakoSessionStore {
         self.embeddedFileService = EmbeddedFileService()
         self.formPackRepository = formPackRepository
         // A bank of its own on the settings store root, as before; the app passes the shared one.
-        self.exampleBank = exampleBank ?? ExampleBank(directory: settingsStore.exampleBankDirectory)
+        let bank = exampleBank ?? ExampleBank(directory: settingsStore.exampleBankDirectory)
+        self.exampleBank = bank
+        self.regionModels = RegionModelStore(bank: bank)
         self.selectedFormPack = formPackRepository.packs.first {
             $0.direction == .paperToElectronic && $0.isActive(at: Date())
         } ?? FormPackRepository.currentLegacyUnverified
@@ -550,6 +565,28 @@ final class ZakoSessionStore {
                                             predict: LearnedCandidateSource.coreMLPredictor(model: model))
         learnedSourceCache = (id, source)
         return source
+    }
+
+    /// Learns from the reviewed pages in the background once their recording is done, so
+    /// the next document profits. Does nothing when no review was added since.
+    func learnFromReviewedPages() {
+        guard settings.learnFromReviews, regionLearning == nil,
+              !DetectorTrainer.refuseStart(thermalState: ProcessInfo.processInfo.thermalState) else { return }
+        regionLearning = Task { [weak self, regionModels] in
+            await self?.waitForBankWrites()
+            await Task.detached(priority: .utility) {
+                _ = try? await regionModels.refresh { done, total in
+                    Task { @MainActor in
+                        guard let self, self.regionLearning != nil else { return }
+                        self.regionLearningProgress = (done, total)
+                    }
+                }
+            }.value
+            let ready = await regionModels.active() != nil
+            self?.learnedDetectionIsReady = ready
+            self?.regionLearning = nil
+            self?.regionLearningProgress = nil
+        }
     }
 
     /// Drops the cached source so the next analysis picks up a newly
@@ -665,6 +702,7 @@ final class ZakoSessionStore {
         let sendsPagesAway = remoteHost != nil && cloudConsent?.allowed == true
         attestation.noSecurityElementsConfirmed = false
         isAnalyzing = true
+        analysisUsedLearning = nil
         analysisProgressText = "Analyzujem stránky…"
         let doc = UncheckedSendable(document)
         let baseAnalysis = await Task.detached(priority: .userInitiated) {
@@ -688,8 +726,12 @@ final class ZakoSessionStore {
             return nil
         }()
         var pipeline = detectionPipelineFactory(selectedSettings, exampleBank)
+        var usesLearning: Bool?
         if var layered = pipeline.builtin as? LayeredDetectionProvider {
+            let learned = await regionModels.active()
+            usesLearning = learned != nil
             layered = layered.withLearnedSource(await loadActiveLearnedSource())
+                .withRegionModel(learned)
             detectorIdentifier = layered.identifier
             // `buildPipeline` is static and cannot capture the store, so the
             // per-page progress hook is attached here on a copy.
@@ -718,6 +760,7 @@ final class ZakoSessionStore {
                 await pipeline.detectWithStatus(in: doc.value, pageAnalyses: baseAnalysis.pageAnalyses)
             }.value
             guard analysisRecordID == currentRecordID, !Task.isCancelled else { return }
+            analysisUsedLearning = usesLearning
             if let failureMessage = outcome.failureMessage {
                 analysisWarning = "\(failureMessage) Vstavaná detekcia zostáva aktívna."
             }
@@ -733,11 +776,7 @@ final class ZakoSessionStore {
         }
         guard analysisRecordID == currentRecordID, !Task.isCancelled else { return }
 
-        let manualElements = securityElements.filter { !$0.detectedByAI }
-        var merged = enrich(detected)
-        for manual in manualElements where !merged.contains(where: { $0.id == manual.id }) {
-            merged.append(manual)
-        }
+        let merged = Self.keepingDecisions(of: securityElements, in: enrich(detected))
 
         blankPagesWithConfirmedElements = []
         analysis = DocumentAnalysis(
@@ -777,6 +816,7 @@ final class ZakoSessionStore {
         }
         isAnalyzing = false
         analysisProgressText = ""
+        learnFromReviewedPages()
     }
 
     /// The local detector visits only nonempty pages. Skip it only when recall
@@ -801,6 +841,21 @@ final class ZakoSessionStore {
         }
         guard needed.isEmpty else { return nil }
         return ReviewedPageRecall.apply(to: [], documentSHA256: digest, reviewedPages: matching)
+    }
+
+    /// A new analysis replaces only the suggestions nobody decided about. What the person
+    /// added, confirmed or rejected stays, and the same place is not suggested again.
+    static func keepingDecisions(of current: [SecurityElement], in detected: [SecurityElement]) -> [SecurityElement] {
+        let decided = current.filter { !$0.detectedByAI || $0.reviewState != .pending }
+        let open = detected.filter { new in
+            !decided.contains { old in
+                guard old.id != new.id else { return true }
+                guard old.observation != .physicalOriginal, old.pageIndex == new.pageIndex else { return false }
+                let overlap = SecurityElementMerger.iou(old.boundingBox, new.boundingBox)
+                return overlap > 0.6 || (old.kind == new.kind && overlap > 0.4)
+            }
+        }
+        return open + decided
     }
 
     private func enrich(_ elements: [SecurityElement]) -> [SecurityElement] {
@@ -2399,6 +2454,7 @@ func resetSession(keepingProfile: Bool) {
         sourceURL = nil
         document = nil
         documentData = nil
+        analysisUsedLearning = nil
         analysis = .empty()
         cloudConsentRequest = nil
         blankPagesWithConfirmedElements = []
