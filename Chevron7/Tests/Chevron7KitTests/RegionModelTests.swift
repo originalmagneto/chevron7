@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Marián Čuprík
 // SPDX-License-Identifier: EUPL-1.2
 
+import ImageIO
+import os
 import XCTest
 import PDFKit
 @testable import Chevron7Kit
@@ -103,6 +105,48 @@ final class RegionModelTests: XCTestCase {
             try awaitAsyncThrowing { try await bank.saveReviewedPage(page) }
         }
         return bank
+    }
+
+    /// The system service behind Vision stopped answering on 2026-12-30: the learning must
+    /// end, keep what it read and finish the next time.
+    func testAPageThatNeverAnswersEndsTheLearningAndTheNextOneFinishesIt() async throws {
+        let bank = try bank(pages: 12, documents: 5)
+        let folder = await bank.directory.appendingPathComponent("regions")
+        let cached = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let missing = try XCTUnwrap(cached.sorted { $0.path < $1.path }.last)
+        let saved = try PropertyListDecoder().decode(RegionModelStore.PageRegions.self, from: Data(contentsOf: missing))
+        try FileManager.default.removeItem(at: missing)
+        for page in try await bank.reviewedPages() {
+            let url = await bank.pagesDirectory.appendingPathComponent(page.pageImageFileName)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Self.blankImage(at: url)
+        }
+        let answers = OSAllocatedUnfairLock(initialState: false)
+        let store = RegionModelStore(bank: bank, pageTimeout: .milliseconds(500)) { _, _, _ in
+            if !answers.withLock({ $0 }) { try? await Task.sleep(for: .seconds(30)) }
+            return saved
+        }
+        do {
+            try await store.refresh()
+            XCTFail("a stalled page must end the learning")
+        } catch is RegionModelStore.Stalled {}
+        let none = await store.state()
+        XCTAssertNil(none)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).count, 11)
+
+        answers.withLock { $0 = true }
+        let steps = OSAllocatedUnfairLock(initialState: [Int]())
+        let state = try await store.refresh { done, _ in steps.withLock { $0.append(done) } }
+        XCTAssertEqual(state?.isActive, true)
+        XCTAssertEqual(steps.withLock { $0 }, Array(0...12))
+    }
+
+    private static func blankImage(at url: URL) throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let target = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(target, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(target))
     }
 
     func testLearnsProvesItselfAndForgetsWithTheBank() throws {

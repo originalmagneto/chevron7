@@ -35,10 +35,28 @@ public actor RegionModelStore {
         public var isActive: Bool
     }
 
-    private let bank: ExampleBank
-    private var refreshing = false
+    typealias PageReader = @Sendable (CGImage, [ReviewedPageBox], String) async throws -> PageRegions?
 
-    public init(bank: ExampleBank) { self.bank = bank }
+    /// macOS did not finish reading a page. What was read before stays cached.
+    struct Stalled: Error {}
+
+    private let bank: ExampleBank
+    private let pageTimeout: Duration
+    private let read: PageReader
+    private var refreshing = false
+    private var stalls = 0
+    /// A stalled call cannot be cancelled and keeps its thread, so it is not repeated for ever.
+    static let maximumStalls = 2
+
+    public init(bank: ExampleBank) {
+        self.init(bank: bank, pageTimeout: .seconds(180)) { try await Self.regions(on: $0, reviewed: $1, document: $2) }
+    }
+
+    init(bank: ExampleBank, pageTimeout: Duration, read: @escaping PageReader) {
+        self.bank = bank
+        self.pageTimeout = pageTimeout
+        self.read = read
+    }
 
     private func directory() async -> URL { await bank.directory.appendingPathComponent("regions", isDirectory: true) }
 
@@ -52,9 +70,10 @@ public actor RegionModelStore {
     }
 
     /// Learns again when the reviewed pages changed since the last time.
+    /// `progress` gets the pages read so far and all of them.
     @discardableResult
-    public func refresh() async throws -> State? {
-        guard !refreshing else { return nil }
+    public func refresh(progress: (@Sendable (Int, Int) -> Void)? = nil) async throws -> State? {
+        guard !refreshing, stalls < Self.maximumStalls else { return nil }
         refreshing = true
         defer { refreshing = false }
         let pages = try await bank.reviewedPages().sorted { ($0.documentSHA256, $0.pageIndex) < ($1.documentSHA256, $1.pageIndex) }
@@ -64,10 +83,12 @@ public actor RegionModelStore {
         var model: RegionModel?
         if Self.canLearn(from: pages) {
             var learned: [PageRegions] = []
-            for page in pages {
+            for (index, page) in pages.enumerated() {
                 try Task.checkCancellation()
+                progress?(index, pages.count)
                 if let regions = try await regions(of: page, in: folder) { learned.append(regions) }
             }
+            progress?(pages.count, pages.count)
             let result = Self.scoreOnLeftOutDocuments(learned)
             state.recall = result.recall
             state.precision = result.precision
@@ -151,7 +172,7 @@ public actor RegionModelStore {
         let url = await bank.pagesDirectory.appendingPathComponent(page.pageImageFileName)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              let regions = try await Self.regions(on: image, reviewed: page.boxes, document: page.documentSHA256) else { return nil }
+              let regions = try await readInTime(image, page) else { return nil }
         // Deleted while it was being read: leave nothing of it behind.
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -159,6 +180,22 @@ public actor RegionModelStore {
         encoder.outputFormat = .binary
         try encoder.encode(regions).write(to: cache, options: .atomic)
         return regions
+    }
+
+    /// Vision waits for a system service without a limit of its own: on 2026-12-30 the
+    /// Neural Engine compiler stopped answering and the learning stood still for good.
+    private func readInTime(_ image: CGImage, _ page: ReviewedBankPage) async throws -> PageRegions? {
+        let answer = OneShot<Result<PageRegions?, any Error>>()
+        let read = read
+        Task.detached(priority: .utility) {
+            do { answer.resume(with: .success(.success(try await read(image, page.boxes, page.documentSHA256)))) }
+            catch { answer.resume(with: .success(.failure(error))) }
+        }
+        guard let result = try? await answer.value(within: pageTimeout) else {
+            stalls += 1
+            throw Stalled()
+        }
+        return try result.get()
     }
 
     static func regions(on image: CGImage, reviewed: [ReviewedPageBox], document: String) async throws -> PageRegions? {
