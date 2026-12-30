@@ -21,6 +21,8 @@ STATUS=0
 
 # A fourth field `inline:<marker>` keeps only the page's inline script that
 # contains the marker (scripts/portal-inline-script.py).
+# `bundle:<marker>` follows the page's module script and keeps the one function
+# that contains the marker (scripts/portal-bundle-function.mjs).
 keep_inline_script() {
     local file="$1" extract="$2" tmp
     case "$extract" in
@@ -32,6 +34,19 @@ keep_inline_script() {
                 return 1
             fi
             mv "$tmp" "$file"
+            ;;
+        bundle:*)
+            local origin src
+            origin=$(printf '%s' "$url" | sed -E 's#^(https://[^/]+).*#\1#')
+            src=$(sed -nE 's#.*<script type="module"[^>]* src="(/[^"]+)".*#\1#p' "$file" | head -1)
+            tmp=$(mktemp)
+            if [ -z "$src" ] || ! curl --fail --silent --show-error -o "$tmp" "$origin$src" \
+                || ! node scripts/portal-bundle-function.mjs "$tmp" "${extract#bundle:}" > "$file"; then
+                rm -f "$tmp"
+                echo "ERROR: no signer hook in the bundle of $url" >&2
+                return 1
+            fi
+            rm -f "$tmp"
             ;;
     esac
 }

@@ -12,17 +12,31 @@ final class WebSignJobStoreTests: XCTestCase {
         let store = WebSignJobStore()
         let id = store.begin()
 
-        XCTAssertEqual(store.take(id), .pending)
-        XCTAssertEqual(store.take(id), .pending, "Reading a pending job must not consume it.")
+        XCTAssertEqual(store.state(of: id), .pending)
+        XCTAssertEqual(store.state(of: id), .pending, "Reading a pending job must not consume it.")
     }
 
-    func testFinishedJobIsDeliveredOnce() {
+    /// Safari can lose the reply that carries the signature. The page then asks
+    /// again, and the finished signature must still be there.
+    func testFinishedJobCanBeReadAgainAfterALostReply() {
         let store = WebSignJobStore()
         let id = store.begin()
         store.finish(id, response: Data("ok".utf8), error: nil)
 
-        XCTAssertEqual(store.take(id), .finished(response: Data("ok".utf8), error: nil))
-        XCTAssertEqual(store.take(id), .unknown)
+        XCTAssertEqual(store.state(of: id), .finished(response: Data("ok".utf8), error: nil))
+        XCTAssertEqual(store.state(of: id), .finished(response: Data("ok".utf8), error: nil))
+    }
+
+    func testReadJobExpiresWithoutAnotherRequest() {
+        let clock = TestClock()
+        let store = WebSignJobStore(lifetime: 60, clock: { clock.now })
+        let id = store.begin()
+        store.finish(id, response: Data(), error: nil)
+        _ = store.state(of: id)
+
+        clock.now = clock.now.addingTimeInterval(61)
+
+        XCTAssertEqual(store.state(of: id), .unknown)
     }
 
     func testFailedJobCarriesTheError() {
@@ -30,11 +44,11 @@ final class WebSignJobStoreTests: XCTestCase {
         let id = store.begin()
         store.finish(id, response: nil, error: "Podpisovanie ste zrušili.")
 
-        XCTAssertEqual(store.take(id), .finished(response: nil, error: "Podpisovanie ste zrušili."))
+        XCTAssertEqual(store.state(of: id), .finished(response: nil, error: "Podpisovanie ste zrušili."))
     }
 
     func testUnknownJobIsReported() {
-        XCTAssertEqual(WebSignJobStore().take("missing"), .unknown)
+        XCTAssertEqual(WebSignJobStore().state(of: "missing"), .unknown)
     }
 
     func testFinishedJobsNobodyCollectedExpire() {
@@ -46,7 +60,7 @@ final class WebSignJobStoreTests: XCTestCase {
         clock.now = clock.now.addingTimeInterval(61)
         _ = store.begin()
 
-        XCTAssertEqual(store.take(abandoned), .unknown)
+        XCTAssertEqual(store.state(of: abandoned), .unknown)
     }
 }
 
