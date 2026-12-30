@@ -12,6 +12,7 @@ import Chevron7WebBridge
 struct WebSigningSheet: View {
     @Bindable var coordinator: WebSigningCoordinator
     @FocusState private var pinFocused: Bool
+    @State private var showsTimestampOption = false
 
     private var compact: Bool { coordinator.isIntegrationRequest }
 
@@ -78,27 +79,13 @@ struct WebSigningSheet: View {
                 documentCard(pending)
             }
 
-            if coordinator.timestampSwitchAvailable {
-                timestampToggle
-            } else if coordinator.isIntegrationRequest {
-                Label("Podpíše sa podľa požiadavky aplikácie (\(coordinator.effectiveLevelDescription)).",
-                      systemImage: "signature")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Label("slovensko.sk prijíma iba podpis bez časovej pečiatky, podpíše sa presne tak, ako pýta stránka (\(coordinator.effectiveLevelDescription)).",
-                      systemImage: "clock.badge.xmark")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
             if coordinator.mobileSigningAvailable {
                 mobileOption
             }
 
             cardOption
+
+            timestampNote
 
             if let error = coordinator.errorText {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -235,37 +222,49 @@ struct WebSigningSheet: View {
         }
     }
 
-    /// State portals ask for Baseline B, so without this the phone offers only
-    /// the handwritten-equivalent signature and the qualified one stays greyed out.
-    private var timestampToggle: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: "clock.badge.checkmark")
-                .font(.title3)
-                .chevronSymbol()
-                .frame(width: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Pridať kvalifikovanú časovú pečiatku")
-                    .font(.callout.weight(.medium))
+    /// Says what happens with the timestamp, so nobody has to decide about it. The switch for
+    /// a recipient who wants one anyway stays folded, but never hides that it is on.
+    @ViewBuilder
+    private var timestampNote: some View {
+        if coordinator.timestampSwitchAvailable {
+            DisclosureGroup(isExpanded: $showsTimestampOption) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Pridať kvalifikovanú časovú pečiatku")
+                            .font(.callout.weight(.medium))
+                        Text("Zapnite ju, len ak ju príjemca výslovne žiada. Stránka môže taký podpis odmietnuť.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 12)
+                    Toggle("Pridať kvalifikovanú časovú pečiatku", isOn: $coordinator.addsQualifiedTimestamp)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .disabled(coordinator.isWorking)
+                }
+                .padding(.top, 8)
+            } label: {
                 if coordinator.addsUnrequestedTimestamp {
-                    Label("Podpíše sa ako osvedčený podpis (\(coordinator.effectiveLevelDescription)), o aký stránka nežiadala. nove.slovensko.sk takýto podpis odmietne.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
+                    noteLabel(coordinator.timestampNote, symbol: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("Podpíše sa presne tak, ako pýta stránka (\(coordinator.effectiveLevelDescription)). Autogram v mobile to ponúkne ako vlastnoručný podpis.")
-                        .font(.caption)
+                    noteLabel(coordinator.timestampNote, symbol: "clock")
                         .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 12)
-            Toggle("Pridať kvalifikovanú časovú pečiatku", isOn: $coordinator.addsQualifiedTimestamp)
-                .labelsHidden()
-                .toggleStyle(.switch)
+            .padding(.horizontal, 12)
+        } else {
+            noteLabel(coordinator.timestampNote, symbol: coordinator.isIntegrationRequest ? "signature" : "clock")
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
         }
-        .inspectorCard(padding: 12)
+    }
+
+    private func noteLabel(_ text: String, symbol: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Signing with the phone needs no reader and no PIN here, so it is offered
@@ -279,24 +278,23 @@ struct WebSigningSheet: View {
                 .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Podpísať mobilom")
+                Text("Občianskym preukazom cez mobil")
                     .font(.callout.weight(.medium))
-                Text(coordinator.eidentitaAvailable
-                     ? "Občiansky preukaz cez NFC, bez čítačky: Autogram v mobile alebo eIDENTITA."
-                     : "Občiansky preukaz cez NFC, bez čítačky.")
+                Text("Preukaz (eID) priložíte k telefónu, čítačku netreba. Podpisové karty ako I.CA takto nefungujú, vložte ich do čítačky.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             if coordinator.eidentitaAvailable {
-                Menu("Použiť mobil") {
+                Menu("Vybrať aplikáciu") {
                     Button("Autogram v mobile") { confirmViaMobile(.autogramMobile) }
                     Button("eIDENTITA (štátna aplikácia)") { confirmViaMobile(.eidentita) }
                 }
                 .fixedSize()
                 .disabled(coordinator.isWorking)
             } else {
-                Button("Použiť mobil") { confirmViaMobile(.autogramMobile) }
+                Button("Autogram v mobile") { confirmViaMobile(.autogramMobile) }
                     .disabled(coordinator.isWorking)
             }
         }
@@ -332,7 +330,7 @@ struct WebSigningSheet: View {
                     .frame(width: 28)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(coordinator.mobileSigningAvailable ? "Alebo podpisovou kartou" : "Podpisovou kartou")
+                    Text(coordinator.mobileSigningAvailable ? "Alebo kartou v čítačke" : "Kartou v čítačke")
                         .font(.callout.weight(.medium))
                     cardStatus
                 }
