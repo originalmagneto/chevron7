@@ -296,7 +296,7 @@ final class ZakoSessionStore {
     }
 
     /// Why the phone cannot authorize: the one PDF is signed with a card only, and the order of
-    /// 1. 1. 2027 signs the record first, which the phone cannot. Nil when it may. The view
+    /// 1. 1. 2029 signs the record first, which the phone cannot. Nil when it may. The view
     /// disables the phone button with this text; `authorizeAndSign` refuses on its own too.
     var mobileRefusalForClientOutput: String? {
         if settings.zakoClientOutput == .singlePDF { return ZakoSinglePDFDelivery.mobileRefusal }
@@ -331,7 +331,7 @@ final class ZakoSessionStore {
     }
 
     /// The notice says the phone works in Demo only, so it shows only where Demo would offer
-    /// the phone at all: never for E→E (no phone button in any mode), the order of 1. 1. 2027
+    /// the phone at all: never for E→E (no phone button in any mode), the order of 1. 1. 2029
     /// or the one PDF (both refuse the phone in every mode).
     nonisolated static func showsMobileOutsideDemoNotice(mobileEnabled: Bool, ezzkDemo: Bool,
                                                          direction: ConversionDirection,
@@ -1726,7 +1726,7 @@ final class ZakoSessionStore {
 
         lastError = nil
         validationErrors = []
-        // A conversion under the order of 1. 1. 2027 whose record is already signed goes on
+        // A conversion under the order of 1. 1. 2029 whose record is already signed goes on
         // from where it stopped: no new number, time or record, and none of the checks of a
         // new authorization that read the form or the document.
         if recordFirstPending != nil {
@@ -1826,7 +1826,7 @@ final class ZakoSessionStore {
                 throw EZZKError.evidenceNumberExpired
             }
             // The conversion time decides the order (§ 36 ods. 3 zákona č. 305/2013 Z. z. until
-            // and from 1. 1. 2027) and the form pack.
+            // and from 1. 1. 2029) and the form pack.
             let regime = ZakoRegime.resolve(conversionTime: conversionTime, mode: ezzkMode,
                                             preview: settings.zakoRecordFirstPreview)
             if let refusal = regime.refusal {
@@ -1927,7 +1927,7 @@ final class ZakoSessionStore {
             } else {
                 appendedClause = nil
             }
-            // Under the order of 1. 1. 2027 the PDF/A-3b check of the appended clause runs before
+            // Under the order of 1. 1. 2029 the PDF/A-3b check of the appended clause runs before
             // the record is signed.
             if regime.regime == .recordFirst, let appendedClause {
                 try await checkAppendedClauseBeforeRecord(source: finalPDF, clause: appendedClause)

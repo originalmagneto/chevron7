@@ -4,7 +4,7 @@
 import Foundation
 import Chevron7Kit
 
-/// Where a record-first conversion stands (the order of 1. 1. 2027): the record signed, sent to
+/// Where a record-first conversion stands (the order of 1. 1. 2029): the record signed, sent to
 /// EZZK, processed there, the clause signed, done. Built from the stored conversion and its
 /// register row, so the waiting and done steps say what happened, when, and what comes next.
 /// Pure value: the view only draws it.

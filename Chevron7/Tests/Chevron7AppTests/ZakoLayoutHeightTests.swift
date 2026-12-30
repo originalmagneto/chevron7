@@ -34,7 +34,7 @@ final class ZakoLayoutHeightTests: XCTestCase {
         settingsStore.settings.mobileSigningEnabled = true
         let store = ZakoSessionStore(settingsStore: settingsStore)
         store.step = .authorize
-        // The notice shows until 1. 1. 2027 (the record-first order then refuses the phone and
+        // The notice shows until 1. 1. 2029 (the record-first order then refuses the phone and
         // hides it); the step must fit either way.
         XCTAssertEqual(store.showsMobileOutsideDemoNotice, store.mobileRefusalForClientOutput == nil)
 

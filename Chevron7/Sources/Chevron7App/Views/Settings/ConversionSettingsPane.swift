@@ -233,12 +233,12 @@ struct ConversionSettingsPane: View {
         }
     }
 
-    /// The 1. 1. 2027 order before that date, for trying it on test EZZK (`ZakoRegime.resolve`).
+    /// The 1. 1. 2029 order before that date, for trying it on test EZZK (`ZakoRegime.resolve`).
     private var recordFirstPreviewSection: some View {
         SettingsGroup(section: .recordFirst) {
             Toggle("Skúsiť nový postup už teraz", isOn: $settingsStore.settings.zakoRecordFirstPreview)
         } footer: {
-            Text("Od 1. 1. 2027 Chevron7 najprv podpíše a odošle záznam o konverzii (formulár 1.2), počká, kým ho EZZK spracuje, a až potom podpíše doložku s dokumentom. Tento prepínač tento postup zapne už teraz, iba v skúšobnom režime a v testovacej evidencii; v ostrej evidencii sa neuplatní.")
+            Text("Od 1. 1. 2029 Chevron7 najprv podpíše a odošle záznam o konverzii (formulár 1.2), počká, kým ho EZZK spracuje, a až potom podpíše doložku s dokumentom. Tento prepínač tento postup zapne už teraz, iba v skúšobnom režime a v testovacej evidencii; v ostrej evidencii sa neuplatní.")
         }
     }
 

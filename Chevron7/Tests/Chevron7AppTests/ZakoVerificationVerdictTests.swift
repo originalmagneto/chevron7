@@ -115,6 +115,6 @@ final class ZakoVerificationVerdictTests: XCTestCase {
 
     func testRecordFirstRefusalLeads() throws {
         XCTAssertEqual(verdict([try authorization()], recordFirstRefused: true),
-                       .init(sentence: "Konverziu nemožno vykonať postupom od 1. 1. 2027.", tone: .failure))
+                       .init(sentence: "Konverziu nemožno vykonať postupom od 1. 1. 2029.", tone: .failure))
     }
 }

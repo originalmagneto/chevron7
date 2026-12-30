@@ -6,7 +6,7 @@ import XCTest
 import Chevron7TestSupport
 @testable import Chevron7Kit
 
-/// The E→E record 1.2 (the order of 1. 1. 2027), spec 2026-11-18 section 7.2. Every record built
+/// The E→E record 1.2 (the order of 1. 1. 2029), spec 2026-11-18 section 7.2. Every record built
 /// here is validated against the official schema; enum values are checked against the schema's
 /// own enumerations, never against retyped literals alone.
 final class ConversionRecordE2E12RendererTests: XCTestCase {
@@ -666,7 +666,7 @@ final class ConversionRecordE2E12RendererTests: XCTestCase {
             XCTAssertEqual(error as? E2EDeliveryBuilder.Failure, .pdfContentTimestamp)
         }
         XCTAssertEqual(E2EDeliveryBuilder.Failure.pdfContentTimestamp.errorDescription,
-                       "Podpis dokumentu obsahuje časovú pečiatku údajov. Podľa postupu od 1. 1. 2027 ju zatiaľ nevieme zapísať do záznamu. Evidenčné číslo sa nepoužilo.")
+                       "Podpis dokumentu obsahuje časovú pečiatku údajov. Podľa postupu od 1. 1. 2029 ju zatiaľ nevieme zapísať do záznamu. Evidenčné číslo sa nepoužilo.")
         // Record 1.0 and the clause are byte for byte those of the same PDF without it.
         let plain = try pdfOriginal(signatures)
         XCTAssertEqual(try E2EDeliveryBuilder().record(try model(stamped)).recordXML,
@@ -698,7 +698,7 @@ final class ConversionRecordE2E12RendererTests: XCTestCase {
             XCTAssertEqual(error as? E2EDeliveryBuilder.Failure, failure)
         }
         XCTAssertEqual(failure.errorDescription,
-                       "Súbor a.pdf obsahuje časovú pečiatku údajov vo vnútri podpisu. Podľa postupu od 1. 1. 2027 ju zatiaľ nevieme zapísať do záznamu.")
+                       "Súbor a.pdf obsahuje časovú pečiatku údajov vo vnútri podpisu. Podľa postupu od 1. 1. 2029 ju zatiaľ nevieme zapísať do záznamu.")
         let plain = try original(nested: [])
         XCTAssertNoThrow(try record12(try model(plain)))
         XCTAssertEqual(try E2EDeliveryBuilder().record(try model(stamped)).recordXML,
