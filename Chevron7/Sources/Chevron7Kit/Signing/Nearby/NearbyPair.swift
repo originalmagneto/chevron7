@@ -95,6 +95,8 @@ enum NearbyPair {
     /// The phone's name also says what it can do. UUID version 8 leaves its bytes to the application,
     /// so older desks read the name as before. Older phones advertise version 4.
     /// Bit 0 says that it also takes .asice and .sce. Bit 1 says that it understands a pairing without a document.
+    /// Bit 2, value 4, says that it signs a PDF for a state portal, see NearbyPortal.
+    static let portals: UInt8 = 4
     static func flagged(_ flags: UInt8) -> UUID {
         var id = UUID().uuid
         id.6 = 0x80 | (id.6 & 0x0f)
@@ -110,13 +112,13 @@ enum NearbyPair {
 
     enum Choice: Equatable { case wait, outdated, crowded, connect(String) }
 
-    /// Which of the valid names to call. A container goes only to a phone that says it takes one,
-    /// so an older phone never sees it.
-    static func choice(_ names: [String], tried: Set<String>, paired: Bool, container: Bool) -> Choice {
+    /// Which of the valid names to call. A container or a portal request goes only to a phone that says
+    /// it takes one, so an older phone never sees it.
+    static func choice(_ names: [String], tried: Set<String>, paired: Bool, needs: UInt8) -> Choice {
         // Only the paired iPhone can derive a matching name. Before pairing, two services
         // may belong to two people.
         guard paired || names.count < 2 else { return .crowded }
-        func takes(_ name: String) -> Bool { !container || (flags(name) ?? 0) & 1 == 1 }
+        func takes(_ name: String) -> Bool { (flags(name) ?? 0) & needs == needs }
         let able = names.filter(takes)
         if let name = able.first(where: { !tried.contains($0) }) ?? able.first { return .connect(name) }
         return names.isEmpty || tried.contains(where: takes) ? .wait : .outdated
@@ -149,6 +151,19 @@ enum NearbyPair {
     }
 }
 
+/// A page on the desk that asked for a signature. The desk takes both hosts from its browser, never from the page,
+/// and the phone shows them before the card.
+public struct NearbyPortal: Equatable, Sendable {
+    public let host: String
+    /// The page in the address bar, only when a frame of another host asked.
+    public let topHost: String?
+
+    public init(host: String, topHost: String? = nil) {
+        self.host = host
+        self.topHost = topHost == host ? nil : topHost
+    }
+}
+
 /// Each connection carries just one unsigned file, its signed return and a receipt.
 /// Keep the document name off Bonjour and ignore any path offered by the peer.
 enum NearbyPayload {
@@ -175,5 +190,42 @@ enum NearbyPayload {
         let original = Data(payload.dropFirst(Int(first) + 1))
         guard try document(name: name, bytes: original, extensions: extensions) == payload else { throw NearbyProblem.invalid }
         return (name, original)
+    }
+
+    /// The only kind of signature a portal request can ask for: XAdES Baseline B in a new ASiC-E, without a time stamp.
+    static let portalProfile: UInt8 = 1
+    /// The profile and two hosts with their lengths come before the document.
+    static let maxPortalHeader = 3 + 2 * 253
+
+    static func portal(_ portal: NearbyPortal, name: String, bytes: Data) throws -> Data {
+        guard isHost(portal.host), portal.topHost.map({ isHost($0) && $0 != portal.host }) ?? true else { throw NearbyProblem.invalid }
+        var header = Data([portalProfile])
+        for host in [portal.host, portal.topHost ?? ""] {
+            header.append(UInt8(host.utf8.count))
+            header.append(Data(host.utf8))
+        }
+        return header + (try document(name: name, bytes: bytes))
+    }
+
+    static func unpackPortal(_ payload: Data) throws -> (NearbyPortal, String, Data) {
+        var rest = payload[...]
+        guard rest.popFirst() == portalProfile else { throw NearbyProblem.invalid }
+        func host() throws -> String {
+            guard let count = rest.popFirst(), rest.count >= Int(count),
+                  let text = String(data: Data(rest.prefix(Int(count))), encoding: .utf8) else { throw NearbyProblem.invalid }
+            rest = rest.dropFirst(Int(count))
+            return text
+        }
+        let (page, top) = (try host(), try host())
+        guard isHost(page), top.isEmpty || isHost(top) && top != page else { throw NearbyProblem.invalid }
+        let (name, bytes) = try unpack(Data(rest))
+        return (NearbyPortal(host: page, topHost: top.isEmpty ? nil : top), name, bytes)
+    }
+
+    /// As a browser writes it: lower case, an international name in its ASCII form.
+    private static func isHost(_ text: String) -> Bool {
+        (1...253).contains(text.utf8.count) && text.utf8.allSatisfy {
+            (0x61...0x7a).contains($0) || (0x30...0x39).contains($0) || $0 == 0x2d || $0 == 0x2e
+        }
     }
 }

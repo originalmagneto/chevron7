@@ -100,7 +100,7 @@ final class NearbyPairTests: XCTestCase {
         let old = NearbyPair.name(key: nil), other = NearbyPair.name(key: nil)
         let first = NearbyPair.name(key: nil, id: NearbyPair.flagged(0)), new = NearbyPair.name(key: nil, id: NearbyPair.flagged(1))
         func choice(_ names: [String], tried: Set<String> = [], paired: Bool = true, container: Bool = true) -> NearbyPair.Choice {
-            NearbyPair.choice(names, tried: tried, paired: paired, container: container)
+            NearbyPair.choice(names, tried: tried, paired: paired, needs: container ? 1 : 0)
         }
         for name in [old, first, new] {
             XCTAssertEqual(choice([name], container: false), .connect(name))
@@ -119,5 +119,58 @@ final class NearbyPairTests: XCTestCase {
         XCTAssertEqual(choice([old, first], tried: [old], container: false), .connect(first))
         XCTAssertEqual(choice([new], tried: [new]), .connect(new))
         XCTAssertEqual(choice([old], tried: [new]), .wait, "this phone was already seen with the new version")
+    }
+
+    func testAPortalRequestCarriesTheHostsBeforeThePDF() throws {
+        let bytes = Data("%PDF-synthetic".utf8)
+        for page in [NearbyPortal(host: "nove.slovensko.sk"), NearbyPortal(host: "message-constructor-web.slovensko.sk", topHost: "nove.slovensko.sk")] {
+            let frame = try NearbyPayload.portal(page, name: "Žiadosť.pdf", bytes: bytes)
+            XCTAssertEqual(frame.first, 1)
+            let (read, name, value) = try NearbyPayload.unpackPortal(frame)
+            XCTAssertEqual(read, page)
+            XCTAssertEqual(name, "Žiadosť.pdf")
+            XCTAssertEqual(value, bytes)
+            // Neither frame passes for the other, and a profile the phone does not know is refused.
+            XCTAssertThrowsError(try NearbyPayload.unpackPortal(NearbyPayload.document(name: "a.pdf", bytes: bytes)))
+            XCTAssertThrowsError(try NearbyPayload.unpackPortal(Data([2]) + frame.dropFirst()))
+            // Any cut before the first byte of the PDF. The stream's own length protects the PDF itself.
+            for length in 0...(frame.count - bytes.count) { XCTAssertThrowsError(try NearbyPayload.unpackPortal(frame.prefix(length)), "\(length)") }
+        }
+        XCTAssertNil(NearbyPortal(host: "a.sk", topHost: "a.sk").topHost)
+        let longest = String(repeating: "a", count: 253)
+        let frame = try NearbyPayload.portal(.init(host: longest, topHost: "b" + longest.dropFirst()), name: "a.pdf", bytes: bytes)
+        XCTAssertEqual(frame.count, NearbyPayload.maxPortalHeader + 6 + bytes.count)
+        for host in ["", "A.sk", "a.sk/x", "a.sk:443", "á.sk", "a b", "a\n", longest + "a"] {
+            XCTAssertThrowsError(try NearbyPayload.portal(.init(host: host), name: "a.pdf", bytes: bytes), host)
+        }
+        XCTAssertThrowsError(try NearbyPayload.portal(.init(host: "a.sk"), name: "a.asice", bytes: bytes))
+        XCTAssertThrowsError(try NearbyPayload.unpackPortal(Data([1, 1, 0x2f, 0]) + NearbyPayload.document(name: "a.pdf", bytes: bytes)))
+        XCTAssertThrowsError(try NearbyPayload.unpackPortal(Data([1, 1, 0x61, 1, 0x61]) + NearbyPayload.document(name: "a.pdf", bytes: bytes)))
+    }
+
+    func testAPortalRequestWaitsForAPhoneThatSignsForPortals() {
+        let names = [nil, 0, 1, 2, 3].map { (flags: UInt8?) in NearbyPair.name(key: nil, id: flags.map(NearbyPair.flagged) ?? UUID()) }
+        let new = NearbyPair.name(key: nil, id: NearbyPair.flagged(3 | NearbyPair.portals))
+        for name in names {
+            XCTAssertEqual(NearbyPair.choice([name], tried: [], paired: true, needs: NearbyPair.portals), .outdated)
+        }
+        XCTAssertEqual(NearbyPair.choice(names + [new], tried: [], paired: true, needs: NearbyPair.portals), .connect(new))
+        // The new phone still takes everything an older desk sends.
+        XCTAssertEqual(NearbyPair.choice([new], tried: [], paired: true, needs: 1), .connect(new))
+        XCTAssertEqual(NearbyPair.choice([new], tried: [], paired: true, needs: 0), .connect(new))
+    }
+
+    @MainActor
+    func testAPortalRequestNeedsAPairedPhone() {
+        final class Empty: NearbyPairStore {
+            func load() throws -> Data? { nil }
+            func remember(_ key: Data) throws {}
+            func forget() throws {}
+        }
+        let session = NearbySession(vault: Empty())
+        session.offer(portal: .init(host: "nove.slovensko.sk"), name: "a.pdf", pdf: Data([1]))
+        guard case .failed(let reason) = session.phase else { return XCTFail("searched without a pairing") }
+        XCTAssertTrue(reason.contains("nebol odoslaný"))
+        XCTAssertFalse(session.releasedDocument)
     }
 }

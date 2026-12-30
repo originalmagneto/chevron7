@@ -64,6 +64,11 @@ struct WebSigningSheet: View {
                 }
             }
         }
+        .sheet(isPresented: Binding(get: { coordinator.phoneFlow != nil }, set: { if !$0 { coordinator.phoneFlow?.cancel() } })) {
+            if let flow = coordinator.phoneFlow {
+                PortalPhoneSheet(flow: flow, filename: coordinator.pending?.request.filename ?? "") { flow.cancel() }
+            }
+        }
         .sheet(isPresented: Bindable(coordinator.mobileSigning).isEidentitaPresented) {
             if let session = coordinator.mobileSigning.eidentitaSession {
                 EidentitaSigningSheet(session: session) {
@@ -286,13 +291,27 @@ struct WebSigningSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Mobilom cez eID")
                     .font(.callout.weight(.medium))
-                Text("Občiansky preukaz priložíte k telefónu. Karty ako I.CA patria do čítačky.")
+                Text(coordinator.iPhoneAvailable
+                    ? "Dokument pôjde priamo do vášho iPhonu, preukaz priložíte k nemu. Karty ako I.CA patria do čítačky."
+                    : "Občiansky preukaz priložíte k telefónu. Karty ako I.CA patria do čítačky.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            if coordinator.eidentitaAvailable {
+            if coordinator.iPhoneAvailable {
+                // The click signs with the person's own iPhone, the arrow holds the other apps.
+                Menu("Podpísať na iPhone") {
+                    Button("Autogram v mobile") { confirmViaMobile(.autogramMobile) }
+                    if coordinator.eidentitaAvailable {
+                        Button("eIDENTITA (štátna aplikácia)") { confirmViaMobile(.eidentita) }
+                    }
+                } primaryAction: {
+                    confirmViaMobile(.chevron7)
+                }
+                .fixedSize()
+                .disabled(coordinator.isWorking)
+            } else if coordinator.eidentitaAvailable {
                 Menu("Vybrať aplikáciu") {
                     Button("Autogram v mobile") { confirmViaMobile(.autogramMobile) }
                     Button("eIDENTITA (štátna aplikácia)") { confirmViaMobile(.eidentita) }
