@@ -69,7 +69,8 @@ final class ZakoContinuityCameraTests: XCTestCase {
         XCTAssertEqual(received, pdf)
     }
 
-    /// macOS dims its own item when it finds no device. The person must still have a way on.
+    /// macOS adds the devices itself, and only when the menu does not carry its item already.
+    /// Without a device the person must still have a way on.
     func testTheMenuAlwaysOffersToConnectADevice() throws {
         let button = ContinuityCameraNSButton(title: "Naskenovať iPhonom…", target: nil, action: nil)
         var asked = 0
@@ -77,7 +78,7 @@ final class ZakoContinuityCameraTests: XCTestCase {
         let menu = button.deviceMenu()
         menu.update()
 
-        XCTAssertEqual(menu.items.first?.identifier, NSMenuItem.importFromDeviceIdentifier)
+        XCTAssertFalse(menu.items.contains { $0.identifier == NSMenuItem.importFromDeviceIdentifier })
         let connect = try XCTUnwrap(menu.items.last)
         XCTAssertEqual(connect.title, "Prepojiť iPhone alebo iPad…")
         XCTAssertTrue(connect.isEnabled)

@@ -72,20 +72,23 @@ final class ContinuityCameraNSButton: NSButton, @preconcurrency NSServicesMenuRe
 
     override var acceptsFirstResponder: Bool { true }
 
-    /// AppKit fills the item carrying `importFromDeviceIdentifier` with the nearby devices
-    /// and their actions; it asks the first responder, so the button becomes it first.
+    /// AppKit adds the nearby devices and their actions only to a contextual menu, so this must not be
+    /// `NSMenu.popUp(positioning:at:in:)`. It asks the first responder, so the button becomes it first.
     @objc func showDevices(_ sender: Any?) {
-        window?.makeFirstResponder(self)
-        deviceMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
+        guard let window else { return }
+        window.makeFirstResponder(self)
+        let below = convert(NSPoint(x: 0, y: isFlipped ? bounds.height + 4 : -4), to: nil)
+        guard let event = NSEvent.mouseEvent(
+            with: .rightMouseDown, location: below, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+        NSMenu.popUpContextMenu(deviceMenu(), with: event, for: self)
     }
 
-    /// Without a device nearby AppKit leaves its own item dimmed, so the last item must always work.
+    /// Holds only our own item, which must always work, also without a device nearby. An item carrying
+    /// `importFromDeviceIdentifier` here would stay dimmed and stop AppKit from adding the devices.
     func deviceMenu() -> NSMenu {
         let menu = NSMenu()
-        let item = NSMenuItem(title: "Importovať z iPhonu alebo iPadu", action: nil, keyEquivalent: "")
-        item.identifier = NSMenuItem.importFromDeviceIdentifier
-        menu.addItem(item)
-        menu.addItem(.separator())
         let connect = NSMenuItem(title: "Prepojiť iPhone alebo iPad…", action: #selector(connectDevice(_:)), keyEquivalent: "")
         connect.target = self
         menu.addItem(connect)
