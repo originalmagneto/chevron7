@@ -230,37 +230,67 @@ struct ContainerSignature: Sendable {
         let time: Date
     }
 
+    /// The same for a portal's PDF, which gets a new container and no time stamp.
+    struct PortalReturned {
+        let plan: ContainerSignature
+        let leaf, issuer: Data
+        let time: Date
+    }
+
     /// Reads only what nobody else can know and builds the whole file again from the original.
     /// Equal bytes prove one more signature over every file, and nothing else added, changed or left out.
     static func returned(_ stamped: Data, for original: Data) throws -> Returned {
-        let stamped = Data(stamped)
-        guard let last = try ZipArchive(stamped).entries.last else { throw SignedContainer.Failure.invalid }
-        let xml = try SignedXML(last.data)
-        func node(_ from: SignedXML.Node?, _ path: String...) throws -> SignedXML.Node {
-            var found = from
-            for name in path { found = found.flatMap { SignedXML.child($0, name, ds) ?? SignedXML.child($0, name, xades) } }
-            guard let found else { throw SignedContainer.Failure.invalid }
-            return found
-        }
-        func bytes(_ node: SignedXML.Node) throws -> Data {
-            guard let data = Data(base64Encoded: SignedXML.text(node)) else { throw SignedContainer.Failure.invalid }
-            return data
-        }
-        let added = try node(xml.root, "Signature"), claims = try node(added, "Object", "QualifyingProperties")
-        let certificates = SignedXML.children(try node(added, "KeyInfo", "X509Data"), "X509Certificate", ds)
-        guard certificates.count == 2,
-              let time = try ISO8601DateFormatter().date(from: SignedXML.text(node(claims, "SignedProperties", "SignedSignatureProperties", "SigningTime")))
-        else { throw SignedContainer.Failure.invalid }
-        let (leaf, issuer, signature) = try (bytes(certificates[0]), bytes(certificates[1]), bytes(node(added, "SignatureValue")))
-        let token = try bytes(node(claims, "UnsignedProperties", "UnsignedSignatureProperties", "SignatureTimeStamp", "EncapsulatedTimeStamp"))
-        let record = try Trailer(stamped).offset - 46 - last.name.utf8.count
+        let stamped = Data(stamped), claim = try Claim(stamped)
+        guard let token = claim.token else { throw SignedContainer.Failure.invalid }
+        let record = try Trailer(stamped).offset - 46 - claim.entry.utf8.count
         guard record >= 0 else { throw SignedContainer.Failure.invalid }
 
-        let plan = try ContainerSignature(original, leaf: leaf, issuer: issuer, time: time, written: Trailer.number(stamped, record + 12, 4))
-        let signed = try plan.signed(signature)
-        guard try Self.stamped(signed, leaf: leaf, signature: signature, token: token) == stamped else { throw SignedContainer.Failure.invalid }
-        return Returned(plan: plan, leaf: leaf, issuer: issuer, signature: signature, token: token,
-                        imprint: try imprint(signed, leaf: leaf, signature: signature), time: time)
+        let plan = try ContainerSignature(original, leaf: claim.leaf, issuer: claim.issuer, time: claim.time, written: Trailer.number(stamped, record + 12, 4))
+        let signed = try plan.signed(claim.signature)
+        guard try Self.stamped(signed, leaf: claim.leaf, signature: claim.signature, token: token) == stamped else { throw SignedContainer.Failure.invalid }
+        return Returned(plan: plan, leaf: claim.leaf, issuer: claim.issuer, signature: claim.signature, token: token,
+                        imprint: try imprint(signed, leaf: claim.leaf, signature: claim.signature), time: claim.time)
+    }
+
+    /// Equal bytes prove one signature over this PDF under this name, no time stamp and nothing else in the container.
+    static func returned(_ signed: Data, forPortal document: Data, named name: String) throws -> PortalReturned {
+        let signed = Data(signed), claim = try Claim(signed)
+        guard claim.token == nil else { throw SignedContainer.Failure.invalid }
+        let plan = try ContainerSignature(document: document, named: name, leaf: claim.leaf, issuer: claim.issuer, time: claim.time)
+        guard try plan.signed(claim.signature) == signed else { throw SignedContainer.Failure.invalid }
+        return PortalReturned(plan: plan, leaf: claim.leaf, issuer: claim.issuer, time: claim.time)
+    }
+
+    /// The untrusted values of the signature in the last entry.
+    private struct Claim {
+        let entry: String
+        let leaf, issuer, signature: Data
+        let token: Data?
+        let time: Date
+
+        init(_ source: Data) throws {
+            guard let last = try ZipArchive(source).entries.last else { throw SignedContainer.Failure.invalid }
+            let xml = try SignedXML(last.data)
+            func node(_ from: SignedXML.Node?, _ path: String...) throws -> SignedXML.Node {
+                var found = from
+                for name in path { found = found.flatMap { SignedXML.child($0, name, ds) ?? SignedXML.child($0, name, xades) } }
+                guard let found else { throw SignedContainer.Failure.invalid }
+                return found
+            }
+            func bytes(_ node: SignedXML.Node) throws -> Data {
+                guard let data = Data(base64Encoded: SignedXML.text(node)) else { throw SignedContainer.Failure.invalid }
+                return data
+            }
+            let added = try node(xml.root, "Signature"), claims = try node(added, "Object", "QualifyingProperties")
+            let certificates = SignedXML.children(try node(added, "KeyInfo", "X509Data"), "X509Certificate", ds)
+            guard certificates.count == 2,
+                  let time = try ISO8601DateFormatter().date(from: SignedXML.text(node(claims, "SignedProperties", "SignedSignatureProperties", "SigningTime")))
+            else { throw SignedContainer.Failure.invalid }
+            (entry, self.time) = (last.name, time)
+            (leaf, issuer, signature) = try (bytes(certificates[0]), bytes(certificates[1]), bytes(node(added, "SignatureValue")))
+            token = SignedXML.child(claims, "UnsignedProperties", xades) == nil ? nil
+                : try bytes(node(claims, "UnsignedProperties", "UnsignedSignatureProperties", "SignatureTimeStamp", "EncapsulatedTimeStamp"))
+        }
     }
 
     // MARK: Archive

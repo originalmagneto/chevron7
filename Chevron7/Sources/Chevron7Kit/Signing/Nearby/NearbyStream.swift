@@ -16,7 +16,7 @@ final class NearbyStream {
 
     var onReady: (() -> Void)?
     var onPacket: ((Kind, Data) -> Void)?
-    enum Kind: UInt8 { case commit = 1, phone, reveal, accept, ready, document, signed, saved }
+    enum Kind: UInt8 { case commit = 1, phone, reveal, accept, ready, document, signed, saved, portal, declined }
     var receiveLimit = 33
     var onFailure: ((String) -> Void)?
     private(set) var channel = Data()
