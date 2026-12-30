@@ -4,7 +4,7 @@
 import Foundation
 
 /// Renders the E→E record 1.2 (`50349287.ConversionRecordOfElectronicDocumentToElectronicDocument_2021.sk`),
-/// the record form of the order from 1. 1. 2027, in the element order of its official schema
+/// the record form of the order from 1. 1. 2029, in the element order of its official schema
 /// (spec 2026-11-18 section 7.2). It carries the values record 1.0 carries where the forms agree;
 /// where 1.2 differs it uses its enums (authorization type, state in the masculine, timestamp
 /// type, certificate type), `https://` codelist codes (CL009008, CL009009, CL009005), hex

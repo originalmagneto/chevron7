@@ -30,7 +30,7 @@ public struct E2EDeliveryBuilder: Sendable {
     }
 
     /// The record in `form`: `.recordE2E_1_0` as before, `.recordE2E_1_2` for the order from
-    /// 1. 1. 2027, which refuses an authorization or a new document format it cannot name.
+    /// 1. 1. 2029, which refuses an authorization or a new document format it cannot name.
     public func record(_ model: E2EFormModel, form: OfficialForm) throws -> ZakoRecordDelivery {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-"))
         guard !model.evidenceNumber.isEmpty,
@@ -104,21 +104,21 @@ public struct E2EDeliveryBuilder: Sendable {
         public var errorDescription: String? {
             switch self {
             case .unmappableAuthorization(let signer):
-                return "Kvalifikáciu podpisu \(signer) sa nepodarilo určiť. Záznam podľa postupu od 1. 1. 2027 musí uviesť druh autorizácie, preto tento podpis doň nemožno zapísať a dokument nemožno týmto postupom konvertovať."
+                return "Kvalifikáciu podpisu \(signer) sa nepodarilo určiť. Záznam podľa postupu od 1. 1. 2029 musí uviesť druh autorizácie, preto tento podpis doň nemožno zapísať a dokument nemožno týmto postupom konvertovať."
             case .unmappableOriginalDocumentFormat(let name):
-                return "Formát dokumentu \(name) nemožno zapísať do záznamu podľa postupu od 1. 1. 2027."
+                return "Formát dokumentu \(name) nemožno zapísať do záznamu podľa postupu od 1. 1. 2029."
             case .unmappableNewDocumentFormat:
-                return "Formát nového dokumentu nemožno zapísať do záznamu podľa postupu od 1. 1. 2027."
+                return "Formát nového dokumentu nemožno zapísať do záznamu podľa postupu od 1. 1. 2029."
             case .missingSignatureValue(let signer):
-                return "Hodnotu podpisu \(signer) sa nepodarilo prečítať. Podľa postupu od 1. 1. 2027 ju záznam musí obsahovať. Skúste overenie znova."
+                return "Hodnotu podpisu \(signer) sa nepodarilo prečítať. Podľa postupu od 1. 1. 2029 ju záznam musí obsahovať. Skúste overenie znova."
             case .unresolvedContentTimestamp:
-                return "Časovú pečiatku údajov v kontajneri sa nepodarilo priradiť k jeho súborom. Podľa postupu od 1. 1. 2027 ju nemožno zapísať do záznamu. Skúste overenie znova."
+                return "Časovú pečiatku údajov v kontajneri sa nepodarilo priradiť k jeho súborom. Podľa postupu od 1. 1. 2029 ju nemožno zapísať do záznamu. Skúste overenie znova."
             case .pdfContentTimestamp:
-                return "Podpis dokumentu obsahuje časovú pečiatku údajov. Podľa postupu od 1. 1. 2027 ju zatiaľ nevieme zapísať do záznamu. Evidenčné číslo sa nepoužilo."
+                return "Podpis dokumentu obsahuje časovú pečiatku údajov. Podľa postupu od 1. 1. 2029 ju zatiaľ nevieme zapísať do záznamu. Evidenčné číslo sa nepoužilo."
             case .nestedContentTimestamp(let name):
-                return "Súbor \(name) obsahuje časovú pečiatku údajov vo vnútri podpisu. Podľa postupu od 1. 1. 2027 ju zatiaľ nevieme zapísať do záznamu."
+                return "Súbor \(name) obsahuje časovú pečiatku údajov vo vnútri podpisu. Podľa postupu od 1. 1. 2029 ju zatiaľ nevieme zapísať do záznamu."
             case .unnamedTimestamp:
-                return "Časovú pečiatku pôvodného dokumentu nemožno pomenovať v zázname podľa postupu od 1. 1. 2027. Pošlite nám prosím túto chybu."
+                return "Časovú pečiatku pôvodného dokumentu nemožno pomenovať v zázname podľa postupu od 1. 1. 2029. Pošlite nám prosím túto chybu."
             case .notAnE2ERecordForm:
                 return "Tento formulár nie je záznamom o zaručenej konverzii elektronického dokumentu."
             }

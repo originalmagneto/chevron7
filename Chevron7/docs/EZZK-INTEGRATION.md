@@ -22,7 +22,7 @@ everyone), which waits for the owner's live production conversion:
 - Production always allows sign in, server time and public record lookup. Allocation and submission there are open for everyone since v0.12.0 (`EZZKProductionPolicy.enabledForEveryone`); ZaKo allocates and signs only with a card carrying a mandate certificate.
 - `ezzk-probe` exercises the same service from the command line, including reading a record back and submitting one; it never allocates, consumes or sends on production, whichever environment its credentials belong to.
 
-Record form version 1.2, effective 2027-01-01, is not built yet.
+Record form version 1.2 takes effect on 2029-01-01 (postponed from 2027-01-01) and is built for both directions; see "From 1. 1. 2029: record first".
 
 ## Why SOAP and not the portal API
 
@@ -163,15 +163,18 @@ Verified live on test EZZK, 2026-09-23 (`P2E-EZZK-FINDINGS.md`, "Part B2"):
 - **Evidence number and row lifetime in ZaKo:** the number leaves `EvidenceNumberPool` as soon as the signed client container passes `ASiCEContainerVerifier` (the client documents carry it, whatever happens to the record). The `.signed` row is written before the record is signed, and `EZZKStatusChecker.hold` keeps every path off it until that signature succeeds or fails; after a crash during the record signature the next check marks the orphan `.recordUnsigned` like any row without a signed record. Deleting a row in the Register (`EZZKStatusChecker.delete(id:) -> Bool`) also drops its number from the pool, but refuses (returns `false`, with `EZZKStatusChecker.busyDeleteMessage`) while the row is still held or in flight, so a signature or a send in progress cannot write a deleted row back into existence.
 - `EZZKStatusChecker` runs this every five minutes, but only in a regular launch of Chevron7 (`shouldRun`, never in the `--web-signing` accessory mode), one row at a time (`inFlight`), capped at three automatic sends per row per Bratislava day, and sends only rows whose stored `ezzkMode` matches the mode currently selected. Accepted and unknown rows are looked up in the EZZK of their own stored mode whatever mode is selected, by the periodic check and by "Overiť v EZZK" alike: a lookup only reads, so a record accepted in Production still turns processed while the advocate works in Demo. A row without a stored mode was written before part B2 (no signed record) and no path ever sends or looks it up.
 
-## From 1. 1. 2027: record first
+## From 1. 1. 2029: record first
 
-Zákon č. 305/2013 Z. z. § 36 ods. 3 from 1. 1. 2027 puts the record before the clause: the
+Zákon č. 343/2026 Z. z. Čl. VIII moved this change from 1. 1. 2027 to 1. 1. 2029. Until then record
+1.0 and the clause-first order stay in force.
+
+Zákon č. 305/2013 Z. z. § 36 ods. 3 and ods. 4 from 1. 1. 2029 puts the record before the clause: the
 record is created and sent to EZZK, and the clause is built from what EZZK returns. Findings:
 `docs/ZAKO-2027-FINDINGS-2026-10-16.md`; design:
 `docs/superpowers/specs/2026-10-16-zako-2027-record-first-design.md`.
 
 - The order is chosen per conversion by `ZakoRegime.resolve` from EZZK's server time
-  (`ZakoRegime.recordFirstFrom`, 1. 1. 2027 00:00 Bratislava). Rows signed before it keep record
+  (`ZakoRegime.recordFirstFrom`, 1. 1. 2029 00:00 Bratislava). Rows signed before it keep record
   1.0 and the order above.
 - Record-first conversions send record 1.2 through the same `ReceiveConversionRecord` (the
   operation is form-agnostic) and the same `EZZKSubmissionCoordinator` rules, but inside the ZaKo
@@ -194,7 +197,7 @@ Differences from P→E that matter for EZZK:
 
 - The record's `ValidityVerificationResult` (one per authorization of the original) carries the verification evidence base64: Chevron7's per-signature ETSI report in Demo and Testovacia evidencia, a qualified validation service's sealed report in Ostrá evidencia (vyhláška č. 70/2021 Z. z. § 3 ods. 4). EZZK publishes no size limit; the live check measures the record size.
 - Ostrá evidencia is locked for E→E (`E2EProductionPolicy.enabled`) until a conversion has been processed in Testovacia evidencia, and then still needs the qualified report before a number is allocated.
-- The E→E record-first order of 1. 1. 2027 (record form `_2021.sk` 1.2) is not implemented; such a conversion is refused before a number is allocated.
+- The E→E record-first order of 1. 1. 2029 (record form `_2021.sk` 1.2) is implemented and can be previewed in Demo and Testovacia evidencia. An original whose signature qualification is undetermined is refused before a number is allocated. Design: `docs/superpowers/specs/2026-11-18-zako-e2e-record-first-design.md`.
 
 Spec: `docs/superpowers/specs/2026-10-16-zako-e2e-design.md`.
 

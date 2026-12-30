@@ -9,7 +9,7 @@ import XCTest
 @testable import Chevron7App
 @testable import Chevron7Kit
 
-/// E→E under the order of 1. 1. 2027 (spec 2026-11-18-zako-e2e-record-first, 7.3 to 7.5): the
+/// E→E under the order of 1. 1. 2029 (spec 2026-11-18-zako-e2e-record-first, 7.3 to 7.5): the
 /// record E→E 1.2 is signed and sent first, the client output (ASiC-E or one PDF) is signed only
 /// once EZZK processed it. Demo with the test preview stands in for the date.
 @MainActor
@@ -420,7 +420,7 @@ final class ZakoE2ERecordFirstTests: XCTestCase {
 
         XCTAssertEqual(store.lastError, ZakoSessionStore.e2eUndeterminedQualificationMessage(try XCTUnwrap(store.electronicOriginal?.authorizations.first), now: Self.beforeSwitch))
         XCTAssertEqual(store.lastError,
-                       "Kvalifikáciu podpisu Ján Klient sa nepodarilo určiť. Záznam podľa postupu od 1. 1. 2027 musí uviesť druh autorizácie, preto tento podpis doň nemožno zapísať a dokument nemožno týmto postupom konvertovať. Do 31. 12. 2026 ho môžete konvertovať doterajším postupom: vypnite „Postup od 1. 1. 2027 vopred“ v Nastaveniach, časť Zaručená konverzia, Podrobnosti.")
+                       "Kvalifikáciu podpisu Ján Klient sa nepodarilo určiť. Záznam podľa postupu od 1. 1. 2029 musí uviesť druh autorizácie, preto tento podpis doň nemožno zapísať a dokument nemožno týmto postupom konvertovať. Do 31. 12. 2028 ho môžete konvertovať doterajším postupom: vypnite „Postup od 1. 1. 2029 vopred“ v Nastaveniach, časť Zaručená konverzia, Podrobnosti.")
         XCTAssertNil(store.attestation.evidenceNumber, "no number is spent on a refusal")
         XCTAssertEqual(calls.value, 0, "nothing is converted")
         XCTAssertTrue(provider.requests.isEmpty)

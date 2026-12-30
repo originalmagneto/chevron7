@@ -45,8 +45,8 @@ struct ZakoConversionHeader: View {
             if showsSettings {
                 if model.isRecordFirst {
                     ZakoHeaderChip(text: ZakoConversionHeaderModel.recordFirstChip,
-                                   help: "Záznam o konverzii sa podpisuje a posiela do EZZK pred doložkou (postup od 1. 1. 2027).",
-                                   accessibility: "Postup od 1. 1. 2027: najprv záznam do EZZK, potom doložka")
+                                   help: "Záznam o konverzii sa podpisuje a posiela do EZZK pred doložkou (postup od 1. 1. 2029).",
+                                   accessibility: "Postup od 1. 1. 2029: najprv záznam do EZZK, potom doložka")
                 }
                 if let output = model.outputChip {
                     ZakoHeaderChip(text: output, help: "Výstup pre klienta",

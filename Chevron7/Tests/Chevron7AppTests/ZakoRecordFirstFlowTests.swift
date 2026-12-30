@@ -10,7 +10,7 @@ import XCTest
 @testable import Chevron7App
 @testable import Chevron7Kit
 
-/// ZaKo under the order of 1. 1. 2027 (`ZakoRegime.recordFirst`): the record 1.2 is signed and
+/// ZaKo under the order of 1. 1. 2029 (`ZakoRegime.recordFirst`): the record 1.2 is signed and
 /// sent first, the clause and the PDF/A are signed only after EZZK has processed the record.
 /// Demo with the test preview stands in for the date; nothing leaves the machine.
 @MainActor

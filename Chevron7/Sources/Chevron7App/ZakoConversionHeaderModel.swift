@@ -5,7 +5,7 @@ import Chevron7Kit
 import Foundation
 
 /// The steps of a ZaKo conversion as the header shows them: both directions, today's order
-/// and the record-first order of 1. 1. 2027. Pure values, tested without SwiftUI.
+/// and the record-first order of 1. 1. 2029. Pure values, tested without SwiftUI.
 struct ZakoStepProgress: Equatable {
     enum Stage: Equatable {
         case analysis
@@ -114,7 +114,7 @@ struct ZakoStepProgress: Equatable {
 /// What the ZaKo conversion header shows above every step after intake: the document, the
 /// step indicator and the conversion's own settings (order, client output, EZZK environment).
 struct ZakoConversionHeaderModel: Equatable {
-    static let recordFirstChip = "Postup od 2027"
+    static let recordFirstChip = "Postup od 2029"
 
     let documentName: String
     let progress: ZakoStepProgress
@@ -187,7 +187,7 @@ struct ZakoConversionHeaderModel: Equatable {
 }
 
 extension ZakoSessionStore {
-    /// The conversion runs in the order of 1. 1. 2027: a stored record-first conversion, or
+    /// The conversion runs in the order of 1. 1. 2029: a stored record-first conversion, or
     /// the order the Mac's clock gives for the current EZZK mode and the preview setting.
     var isRecordFirstOrder: Bool {
         recordFirstPending != nil || expectedRegimeNow == .recordFirst

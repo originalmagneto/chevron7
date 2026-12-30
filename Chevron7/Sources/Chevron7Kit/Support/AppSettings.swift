@@ -209,7 +209,7 @@ public struct AppSettings: Codable, Sendable {
     public var batchASiCPackaging: BatchASiCPackaging
     /// The signing window's last choices, which every unsigned PDF it opens starts from.
     public var signingPreferences: SigningPreferences = SigningPreferences()
-    /// Runs ZaKo in the order and with the record form of 1. 1. 2027 before that date, in Demo
+    /// Runs ZaKo in the order and with the record form of 1. 1. 2029 before that date, in Demo
     /// and Testovacia evidencia only (`ZakoRegime.resolve`); production ignores it.
     public var zakoRecordFirstPreview: Bool
     /// The form of the client's output after a guaranteed conversion (container by default).

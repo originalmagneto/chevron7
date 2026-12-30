@@ -4,7 +4,7 @@
 import Foundation
 
 /// Renders the conversion record 1.2 (`50349287.ConversionRecordOfPaperToElectronicDocument_2021.sk`),
-/// the record form from 1. 1. 2027, in the element order of its official schema. It carries the
+/// the record form from 1. 1. 2029, in the element order of its official schema. It carries the
 /// same values as record 1.0 where the forms agree; where 1.2 differs it uses its enums (paper
 /// size, security element description and location), `https://` codelist codes, a hex
 /// fingerprint, the evidence number as a URI and no `Position`.
