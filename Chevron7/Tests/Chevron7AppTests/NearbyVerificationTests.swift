@@ -194,6 +194,27 @@ final class NearbyVerificationTests: XCTestCase {
         XCTAssertEqual(large, .other)
     }
 
+    func testAPortalReturnIsCheckedWithItsNameAndNoRevocationList() async throws {
+        let url = try helper("""
+            bytes=$(/usr/bin/od -An -v -tx1 | /usr/bin/tr -d '[:space:]')
+            [ "$#" = 1 ] || exit 1
+            case "$1:$bytes" in
+                --portal-check:00abff|--portal:00000005612e7064660000000300abff00abffad) exit 0 ;;
+                *) exit 1 ;;
+            esac
+            """)
+        try await NearbyVerification.checkPortal(source, executable: url)
+        try await NearbyVerification.checkPortalReturn(source, named: "a.pdf", signed: result, executable: url)
+        do {
+            try await NearbyVerification.checkPortalReturn(source, named: "b.pdf", signed: result, executable: url)
+            XCTFail("Accepted a refused return")
+        } catch { XCTAssertEqual(error as? NearbyVerification.Failure, .portalReturn) }
+        do {
+            try await NearbyVerification.checkPortal(result, executable: url)
+            XCTFail("Accepted a refused document")
+        } catch { XCTAssertEqual(error as? NearbyVerification.Failure, .unsupported) }
+    }
+
     /// The iPhone stamps a container only with Sectigo, so a Mac that cannot check that stamp keeps the document.
     func testAContainerLeavesOnlyWithTheListOfItsStampAuthority() async throws {
         for (exit, answer, message) in [

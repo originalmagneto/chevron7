@@ -45,17 +45,115 @@ final class WebSigningSheetTests: XCTestCase {
         }
     }
 
+    func testTheIPhoneIsHiddenUntilItIsPaired() async throws {
+        try await withPanel(host: "nove.slovensko.sk", level: "XAdES_BASELINE_B") { coordinator in
+            XCTAssertFalse(coordinator.iPhoneAvailable)
+            await coordinator.confirmViaMobile(method: .chevron7)
+            XCTAssertNotNil(coordinator.errorText)
+        }
+        try await withPanel(host: "nove.slovensko.sk", level: "XAdES_BASELINE_B", offersIPhone: true, paired: false) {
+            XCTAssertFalse($0.iPhoneAvailable)
+        }
+    }
+
+    func testTheIPhoneIsOfferedOnlyForWhatItCanSign() async throws {
+        try await withPanel(host: "obcan.justice.sk", level: "XAdES_BASELINE_B", offersIPhone: true) { coordinator in
+            XCTAssertTrue(coordinator.iPhoneAvailable)
+            coordinator.addsQualifiedTimestamp = true
+            XCTAssertFalse(coordinator.iPhoneAvailable)
+        }
+        try await withPanel(host: "obcan.justice.sk", level: "XAdES_BASELINE_T", offersIPhone: true) {
+            XCTAssertFalse($0.iPhoneAvailable)
+        }
+    }
+
+    func testACheckedSignatureFromTheIPhoneReachesThePage() async throws {
+        let link = FakePhone { $0.release(); $0.onResult?(FakePhone.container) }
+        let result = try await withPanel(host: "nove.slovensko.sk", level: "XAdES_BASELINE_B", offersIPhone: true,
+                                         phone: link, helper: try helper("cat >/dev/null")) {
+            await $0.confirmViaMobile(method: .chevron7)
+        }
+        let response = try result.get()
+        XCTAssertEqual(response.content, FakePhone.container.base64EncodedString())
+        XCTAssertEqual(link.sent, ["nove.slovensko.sk Vzorový dokument.pdf"])
+        XCTAssertTrue(link.acknowledged)
+    }
+
+    func testAReturnThatFailsTheCheckNeverReachesThePage() async throws {
+        let link = FakePhone { $0.release(); $0.onResult?(FakePhone.container) }
+        let result = try await withPanel(host: "nove.slovensko.sk", level: "XAdES_BASELINE_B", offersIPhone: true, phone: link,
+                                         helper: try helper("cat >/dev/null; [ \"$1\" = --portal-check ]")) { coordinator in
+            await coordinator.confirmViaMobile(method: .chevron7)
+            XCTAssertEqual(coordinator.errorText, NearbyVerification.Failure.portalReturn.errorDescription)
+        }
+        XCTAssertThrowsError(try result.get())
+        XCTAssertFalse(link.acknowledged)
+        XCTAssertEqual(link.sent.count, 1)
+    }
+
+    func testOnlyAReleasedDocumentThatWasNotDeclinedIsUncertain() async throws {
+        let cases: [(uncertain: Bool, FakePhone)] = [
+            (false, FakePhone { $0.onFailure?("Nenašiel sa.") }),
+            (false, FakePhone { $0.release(); $0.decline() }),
+            (true, FakePhone { $0.release(); $0.onFailure?("Spojenie sa prerušilo.") })
+        ]
+        for (uncertain, link) in cases {
+            try await withPanel(host: "nove.slovensko.sk", level: "XAdES_BASELINE_B", offersIPhone: true, phone: link,
+                                helper: try helper("cat >/dev/null")) { coordinator in
+                await coordinator.confirmViaMobile(method: .chevron7)
+                XCTAssertEqual(coordinator.errorText?.contains(PortalPhoneCoordinator.uncertain), uncertain)
+                XCTAssertEqual(coordinator.errorText?.contains(PortalPhoneCoordinator.otherWay), !link.releasedDocument)
+                XCTAssertNil(coordinator.phoneFlow)
+                XCTAssertFalse(coordinator.isWorking)
+            }
+            XCTAssertEqual(link.sent.count, 1)
+        }
+    }
+
+    func testCancellingAfterTheDocumentLeftWarnsThatItMayBeSigned() async throws {
+        for released in [false, true] {
+            let link = FakePhone { if released { $0.release() } }
+            try await withPanel(host: "nove.slovensko.sk", level: "XAdES_BASELINE_B", offersIPhone: true, phone: link,
+                                helper: try helper("cat >/dev/null")) { coordinator in
+                let signing = Task { await coordinator.confirmViaMobile(method: .chevron7) }
+                for _ in 0..<500 where link.sent.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+                coordinator.phoneFlow?.cancel()
+                await signing.value
+                XCTAssertEqual(coordinator.errorText,
+                               released ? PortalPhoneCoordinator.uncertain : "Podpisovanie mobilom ste zrušili.")
+            }
+            XCTAssertTrue(link.cancelled)
+        }
+    }
+
+    func testOnlyWhatTheIPhoneCanSignPassesItsCheck() {
+        func refusal(_ name: String = "Zmluva č. 1.pdf", type: String = "application/pdf;base64", level: String = "XAdES_BASELINE_B",
+                     container: String? = "ASiC_E", attachments: [WebSignAttachment]? = nil) -> String? {
+            WebSigningCoordinator.chevron7Refusal(for: WebSignRequest(
+                requestID: "1", filename: name, content: "JVBERi0=", payloadMimeType: type, signatureLevel: level,
+                container: container, pageHost: "nove.slovensko.sk", attachments: attachments))
+        }
+        XCTAssertNil(refusal())
+        XCTAssertNil(refusal("slozka/Zmluva.PDF"))
+        XCTAssertNotNil(refusal(type: "application/vnd.gov.sk.xmldatacontainer+xml;base64"))
+        XCTAssertNotNil(refusal(type: "text/plain;base64"))
+        XCTAssertNotNil(refusal(level: "XAdES_BASELINE_T"))
+        XCTAssertNotNil(refusal(level: "PAdES_BASELINE_B", container: nil))
+        for name in ["Zmluva.txt", "100%.pdf", "a\\b.pdf", "a\u{202e}b.pdf", "a\nb.pdf"] { XCTAssertNotNil(refusal(name), name) }
+    }
+
     func testRenderPortalWindow() async throws {
         guard let path = ProcessInfo.processInfo.environment["CHEVRON7_SNAPSHOT_DIR"] else {
             throw XCTSkip("Set CHEVRON7_SNAPSHOT_DIR to render the screens.")
         }
         let output = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        for (name, host, eidentita, timestamp) in [
-            ("both-apps", "obcan.justice.sk", true, false), ("autogram-only", "obcan.justice.sk", false, false),
-            ("timestamp-on", "obcan.justice.sk", true, true), ("slovensko-sk", "nove.slovensko.sk", true, false)
+        for (name, host, eidentita, timestamp, iPhone) in [
+            ("both-apps", "obcan.justice.sk", true, false, false), ("autogram-only", "obcan.justice.sk", false, false, false),
+            ("timestamp-on", "obcan.justice.sk", true, true, false), ("slovensko-sk", "nove.slovensko.sk", true, false, false),
+            ("iphone", "nove.slovensko.sk", true, false, true)
         ] {
-            try await withPanel(host: host, level: "XAdES_BASELINE_B", eidentita: eidentita) { coordinator in
+            try await withPanel(host: host, level: "XAdES_BASELINE_B", eidentita: eidentita, offersIPhone: iPhone) { coordinator in
                 await coordinator.refreshIdentities()
                 coordinator.addsQualifiedTimestamp = timestamp
                 for width in [CGFloat(860), 920] {
@@ -69,9 +167,40 @@ final class WebSigningSheetTests: XCTestCase {
         }
     }
 
+    func testRenderPhoneProgress() throws {
+        guard let path = ProcessInfo.processInfo.environment["CHEVRON7_SNAPSHOT_DIR"] else {
+            throw XCTSkip("Set CHEVRON7_SNAPSHOT_DIR to render the screens.")
+        }
+        let output = URL(fileURLWithPath: path)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        for (name, phase) in [("searching", NearbySession.Phase.searching), ("reviewing", .reviewing)] {
+            let link = FakePhone { _ in }
+            link.phase = phase
+            for dark in [false, true] {
+                try captureAppScreen(PortalPhoneSheet(flow: PortalPhoneCoordinator(session: link),
+                                                      filename: "Vzorový dokument.pdf") {},
+                                     named: "portal-phone-\(name)", dark: dark, size: NSSize(width: 440, height: 300), in: output)
+            }
+        }
+    }
+
+    /// A stand-in for the verifier: `script` decides what it accepts.
+    private func helper(_ script: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("verifier")
+        try Data("#!/bin/sh\n\(script)\n".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+        return url
+    }
+
     /// Opens a request as the extension does, runs `body` on the open window and cancels it.
+    @discardableResult
     private func withPanel(host: String, level: String, eidentita: Bool = false,
-                           _ body: (WebSigningCoordinator) async throws -> Void) async throws {
+                           offersIPhone: Bool = false, paired: Bool = true,
+                           phone: FakePhone? = nil, helper: URL = URL(fileURLWithPath: "/nonexistent"),
+                           _ body: (WebSigningCoordinator) async throws -> Void) async throws -> Result<WebSignResponse, Error> {
         let settings = makeSettingsStore()
         settings.settings.mobileSigningEnabled = true
         settings.settings.agpUserID = eidentita ? "org-1" : ""
@@ -79,7 +208,9 @@ final class WebSigningSheetTests: XCTestCase {
         let coordinator = WebSigningCoordinator(
             settingsStore: settings,
             signedDocumentStore: SignedDocumentStore(defaults: MemoryUserDefaults(), trash: { _ in }),
-            prompt: HiddenPrompt(), agpKeyStore: FixedKeyStore())
+            prompt: HiddenPrompt(), agpKeyStore: FixedKeyStore(), offersIPhone: offersIPhone, isIPhoneReady: { paired },
+            makePhoneFlow: { PortalPhoneCoordinator(session: phone ?? FakePhone { _ in }, executable: helper) })
+        settings.settings.webSigningSavesLocally = false
         let pdf = TestPDFBuilderApp.build(pages: [(CGSize(width: 595, height: 842), { context, size in
             TestPDFBuilderApp.text("Vzorový dokument", at: CGPoint(x: 60, y: size.height - 90), size: 20)(context, size)
         })])
@@ -95,8 +226,37 @@ final class WebSigningSheetTests: XCTestCase {
             throw error
         }
         coordinator.cancel()
-        _ = await handling.result
+        return await handling.result
     }
+}
+
+/// The iPhone's side of one request. `answer` runs when the document is offered.
+@MainActor
+private final class FakePhone: PortalPhoneLink {
+    static let container = Data(repeating: 0x50, count: 200_000)
+    var phase = NearbySession.Phase.idle
+    private(set) var releasedDocument = false
+    private(set) var declined = false
+    var onResult: ((Data) -> Void)?
+    var onFailure: ((String) -> Void)?
+    private(set) var sent: [String] = []
+    private(set) var acknowledged = false
+    private(set) var cancelled = false
+    private let answer: @MainActor (FakePhone) -> Void
+
+    init(answer: @escaping @MainActor (FakePhone) -> Void) { self.answer = answer }
+
+    func offer(portal page: NearbyPortal, name: String, pdf: Data) {
+        sent.append("\(page.host) \(name)")
+        answer(self)
+    }
+    func release() { releasedDocument = true }
+    func decline() {
+        declined = true
+        onFailure?("Podpis ste na iPhone zrušili. Dokument nie je podpísaný.")
+    }
+    func acknowledgeSave() { acknowledged = true }
+    func cancel() { cancelled = true }
 }
 
 private struct FixedKeyStore: AGPKeyStoring {

@@ -82,6 +82,25 @@ enum NearbyVerification {
         return (returned.leaf, stamped)
     }
 
+    // MARK: Portal
+
+    /// The iPhone's own check of a page's PDF. It goes into a new container, so its own signatures do not matter.
+    static func portalPreflight(_ document: Data) throws { try LocalPDF.checkInspectionSafety(document) }
+
+    /// Accepts only a new container with this PDF under this name and one signature of an eID card without a time
+    /// stamp. Nothing but the claimed time says when it was signed, so it must be close to `now`.
+    @discardableResult
+    static func verify(portal document: Data, named name: String, signed: Data, now: Date = Date()) throws -> Data {
+        guard (1...maxOriginal).contains(document.count),
+              signed.count > document.count, signed.count <= maxSigned else { throw Failure.input }
+        try portalPreflight(document)
+        let returned = try ContainerSignature.returned(signed, forPortal: document, named: name), plan = returned.plan
+        try ContainerGate.check(plan.signingInput, properties: plan.properties, files: plan.files, leaf: returned.leaf, now: returned.time)
+        _ = try PeerQualifiedCertificate.check(leaf: returned.leaf, issuer: returned.issuer)
+        guard abs(returned.time.timeIntervalSince(now)) <= 1_800 else { throw Failure.envelope }
+        return returned.leaf
+    }
+
     /// Extract only the untrusted inputs needed to reconstruct the *entire*
     /// envelope. Any unexpected identifier, attribute or padding then fails.
     private struct Fields {

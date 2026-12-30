@@ -9,13 +9,14 @@ import Security
 /// One private, short-lived verifier process per check. Only stdin carries document bytes.
 enum NearbyVerification {
     enum Failure: LocalizedError {
-        case unavailable, unsupported, rejected, otherPerson, evidence, timeout
+        case unavailable, unsupported, rejected, portalReturn, otherPerson, evidence, timeout
 
         var errorDescription: String? {
             switch self {
             case .unavailable: "Overenie dokumentu pre podpis cez iPhone nie je v tejto verzii dostupné."
             case .unsupported: "Toto PDF sa nedá bezpečne pripraviť na podpis cez iPhone. Použite kartu alebo inú mobilnú aplikáciu."
             case .rejected: "Nepodarilo sa overiť zhodu dokumentu, podpis alebo časovú pečiatku. Podpis neopakujte."
+            case .portalReturn: "Podpis z iPhonu sa nepodarilo overiť, stránka ho nedostala. Podpis neopakujte."
             case .otherPerson: "PDF podpísal niekto iný než držiteľ overeného preukazu. Súbor sme neuložili."
             case .evidence: "Časovú pečiatku sa nepodarilo skontrolovať, súbor sme neuložili. Podpísaný súbor je v iPhone, uložte ho tam. Podpis neopakujte."
             case .timeout: "Overenie dokumentu nebolo dokončené včas. Ak už bol dokument podpísaný, podpis neopakujte."
@@ -95,6 +96,21 @@ enum NearbyVerification {
                   CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
               }) else { throw Failure.rejected }
         return text
+    }
+
+    /// Whether the iPhone would show a page's PDF. Asked before the document leaves.
+    static func checkPortal(_ document: Data, executable: URL, timeout: Duration = .seconds(30)) async throws {
+        try checkSizes(document, nil)
+        try await run(["--portal-check"], [document], failure: .unsupported, executable: executable, timeout: timeout)
+    }
+
+    /// A page's PDF comes back in a new container with one eID signature and no time stamp, as the page asked.
+    /// `name` is the name the iPhone got.
+    static func checkPortalReturn(_ document: Data, named name: String, signed: Data, executable: URL,
+                                  timeout: Duration = .seconds(30)) async throws {
+        try checkSizes(document, signed)
+        try await run(["--portal"], [framed(Data(name.utf8)), framed(document), signed],
+                      failure: .portalReturn, executable: executable, timeout: timeout)
     }
 
     typealias EvidenceSource = @Sendable () async throws -> Data

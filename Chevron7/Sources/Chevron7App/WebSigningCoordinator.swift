@@ -191,14 +191,39 @@ final class WebSigningCoordinator {
     private let prompt: any WebSigningPromptPresenting
     let mobileSigning: MobileSigningCoordinator
 
+    /// The switch for the whole option. With it off the window neither mentions the iPhone nor
+    /// reads its pairing.
+    nonisolated static let offersIPhoneByDefault = true
+    private let offersIPhone: Bool
+    private let isIPhoneReady: @MainActor () -> Bool
+    private let makePhoneFlow: @MainActor () -> PortalPhoneCoordinator
+    /// Read once per request, like `eidentitaConfigured`, because it asks the Keychain.
+    private(set) var iPhoneReady = false
+    /// The transfer to the iPhone while it runs.
+    private(set) var phoneFlow: PortalPhoneCoordinator?
+
+    /// Chevron7 on the paired iPhone can sign this request, so it is the first phone choice.
+    var iPhoneAvailable: Bool {
+        guard iPhoneReady, !isIntegrationRequest, !addsUnrequestedTimestamp, mobileSigningAvailable,
+              let pending else { return false }
+        return Self.chevron7Refusal(for: pending.request) == nil && pending.request.pageHost != nil
+            && pending.pdfDocument?.isLocked == false
+    }
+
     init(settingsStore: AppSettingsStore,
          signedDocumentStore: SignedDocumentStore,
          prompt: (any WebSigningPromptPresenting)? = nil,
          signatureCheck: WebSigningSignatureCheck? = nil,
          mobileSigning: MobileSigningCoordinator? = nil,
-         agpKeyStore: any AGPKeyStoring = AGPKeyStore()) {
+         agpKeyStore: any AGPKeyStoring = AGPKeyStore(),
+         offersIPhone: Bool = WebSigningCoordinator.offersIPhoneByDefault,
+         isIPhoneReady: @escaping @MainActor () -> Bool = { PortalPhoneCoordinator.isReady() },
+         makePhoneFlow: @escaping @MainActor () -> PortalPhoneCoordinator = { PortalPhoneCoordinator() }) {
         self.settingsStore = settingsStore
         self.agpKeyStore = agpKeyStore
+        self.offersIPhone = offersIPhone
+        self.isIPhoneReady = isIPhoneReady
+        self.makePhoneFlow = makePhoneFlow
         self.signedDocumentStore = signedDocumentStore
         self.prompt = prompt ?? WebSigningPrompt()
         self.signatureCheck = signatureCheck ?? WebSigningSignatureCheck()
@@ -279,6 +304,44 @@ final class WebSigningCoordinator {
             return "Elektronický formulár aplikácia eIDENTITA zatiaľ nepodpisuje. Použite Autogram v mobile alebo kartu."
         }
         return nil
+    }
+
+    /// Why Chevron7 on the iPhone cannot sign this request, nil when it can. The same rules as
+    /// `PortalDocument` on the iPhone, asked here first so that nothing is sent only to be refused.
+    nonisolated static func chevron7Refusal(for request: WebSignRequest) -> String? {
+        if request.eform != nil || request.payloadMimeType.lowercased().contains("xml") {
+            return "Formuláre zatiaľ na iPhone nepodpíšete. Použite kartu alebo Autogram v mobile."
+        }
+        if request.attachments?.isEmpty == false {
+            return "Viac dokumentov naraz zatiaľ na iPhone nepodpíšete. Použite podpis kartou."
+        }
+        guard request.payloadMimeType.replacingOccurrences(of: " ", with: "").lowercased() == "application/pdf;base64" else {
+            return "Na iPhone zatiaľ podpíšete iba PDF."
+        }
+        guard request.signatureLevel == "XAdES_BASELINE_B", request.wantsASiCContainer else {
+            return "Stránka žiada druh podpisu, ktorý iPhone zatiaľ nevie."
+        }
+        guard chevron7FileName(for: request) != nil else {
+            return "Názov dokumentu obsahuje znak, s ktorým ho iPhone nepodpíše."
+        }
+        return nil
+    }
+
+    /// The name the iPhone puts into the container. Nil when it would refuse it.
+    nonisolated static func chevron7FileName(for request: WebSignRequest) -> String? {
+        guard let last = request.filename.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false).last else { return nil }
+        let name = String(last)
+        if name.lowercased() == ".pdf" { return "document.pdf" }
+        guard name.utf8.count <= 255, (name as NSString).pathExtension.lowercased() == "pdf",
+              Set(name.utf8).isDisjoint(with: "\\%".utf8),
+              !name.unicodeScalars.contains(where: {
+                  CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
+                      || $0 == "\u{fffe}" || $0 == "\u{ffff}"
+              }),
+              // The container would leave such a character unescaped in its XML.
+              !name.contains(where: { $0.unicodeScalars.count > 1 && !Set($0.unicodeScalars).isDisjoint(with: "<&\"".unicodeScalars) })
+        else { return nil }
+        return name
     }
 
     /// Why the phone cannot sign this request, nil when it can. The relay has only
@@ -362,6 +425,7 @@ final class WebSigningCoordinator {
         errorText = nil
         addsQualifiedTimestamp = false
         eidentitaConfigured = readEidentitaConfiguration()
+        iPhoneReady = offersIPhone && isIPhoneReady()
         prompt.show(coordinator: self)
         startCardWatch()
         // Synchronous, so `finish` always finds what it has to stop.
@@ -471,6 +535,7 @@ final class WebSigningCoordinator {
         // busy until the relay times out.
         mobileSigning.cancel()
         mobileSigning.cancelEidentita()
+        phoneFlow?.cancel()
         // A card signature waits on the card inside the engine: an eID whose BOK
         // window never appeared held it for minutes, and every request in the
         // meantime was refused as busy. Stopping the engine ends that `sign`, and a
@@ -488,7 +553,7 @@ final class WebSigningCoordinator {
     /// the local engine, so a state-portal form works there; eIDENTITA signs PDFs.
     func confirmViaMobile(method: MobileSigningMethod = .autogramMobile) async {
         guard let pending else { return }
-        guard !method.usesChevron7 else {
+        guard method != .chevron7Client, method != .chevron7 || iPhoneAvailable else {
             errorText = "Chevron7 na iPhone zatiaľ podporuje iba PDF otvorené priamo v aplikácii."
             return
         }
@@ -522,7 +587,19 @@ final class WebSigningCoordinator {
             var signedBy: String
             let issuedBy: String
             switch method {
-            case .chevron7, .chevron7Client: throw SigningError.signingFailed("Priamy podpis požiadaviek z webu nie je dostupný.")
+            case .chevron7Client: throw SigningError.signingFailed("Priamy podpis požiadaviek z webu nie je dostupný.")
+            case .chevron7:
+                guard let host = pending.request.pageHost, let name = Self.chevron7FileName(for: pending.request) else {
+                    throw Failure.malformedPayload
+                }
+                let flow = makePhoneFlow()
+                phoneFlow = flow
+                defer { phoneFlow = nil }
+                content = try await flow.sign(host: host.lowercased(), name: name, pdf: bytes)
+                guard session.isCurrent(token) else { return }
+                flow.delivered()
+                signedBy = "Podpis cez Chevron7 na iPhone"
+                issuedBy = ""
             case .autogramMobile:
                 let upload = AVMUploadRequest(
                     filename: pending.request.filename,

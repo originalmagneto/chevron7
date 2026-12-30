@@ -16,6 +16,8 @@ public final class NearbySession {
     public private(set) var paired = false
     /// Once the send starts, a lost connection cannot prove the document was never signed.
     public private(set) var releasedDocument = false
+    /// On the desk: the phone gave a portal request back without any signature, so nothing is uncertain.
+    public private(set) var declined = false
     /// Set on the desk before `offer`: it holds what it needs to check a Sectigo time stamp.
     public var readsSectigo = false
     /// On the phone: what its desk said. An older desk says nothing and reads only BOSA.
@@ -25,6 +27,9 @@ public final class NearbySession {
     /// The last moment before the document leaves. Throwing keeps it here, a LocalizedError with its own reason.
     public var onRelease: (() throws -> Void)?
     public var onDocument: ((String, Data) -> Void)?
+    /// On the phone, set before `receive`: it signs a PDF for a state portal and says so in its name.
+    /// The result goes back through `returnSigned` as a new ASiC-E without a time stamp.
+    public var onPortal: ((NearbyPortal, String, Data) -> Void)?
     public var onResult: ((Data) -> Void)?
     public var onFailure: ((String) -> Void)?
     public let desk: NearbyDesk
@@ -41,7 +46,9 @@ public final class NearbySession {
     @ObservationIgnored private var acceptedHere = false
     @ObservationIgnored private var acceptedThere = false
     @ObservationIgnored private var original: Data?
-    @ObservationIgnored private var container = false
+    /// What the phone has to be able to do before the document may go there.
+    @ObservationIgnored private var needs: UInt8 = 0
+    @ObservationIgnored private var portal = false
     @ObservationIgnored private var pairingOnly = false
     /// What the phone advertises. A test lowers it to stand for an older version.
     @ObservationIgnored var abilities: UInt8 = 3
@@ -89,7 +96,7 @@ public final class NearbySession {
         guard phase == .idle else { return }
         do {
             try begin(mac: false)
-            let name = NearbyPair.name(key: key, id: NearbyPair.flagged(abilities))
+            let name = NearbyPair.name(key: key, id: NearbyPair.flagged(abilities | (onPortal == nil ? 0 : NearbyPair.portals)))
             guard let psk = NearbyPair.secret(for: name, key: key) else { throw NearbyProblem.invalid }
             let listener = try NWListener(using: NearbyStream.parameters(secret: psk))
             listener.service = .init(name: name, type: desk.service)
@@ -125,10 +132,24 @@ public final class NearbySession {
         guard phase == .idle else { return }
         do {
             original = try NearbyPayload.document(name: name, bytes: pdf, extensions: NearbyPayload.kinds)
-            container = Self.isContainer(name)
+            needs = Self.isContainer(name) ? 1 : 0
             sourceDigest = Data(SHA256.hash(data: pdf))
             try begin(mac: true)
         } catch { return failure(error) }
+        search()
+    }
+
+    /// On the desk: a PDF that a page of a state portal wants signed, for a phone that is already paired.
+    /// It is sent once. After `releasedDocument` a failure does not mean that nothing was signed.
+    public func offer(portal page: NearbyPortal, name: String, pdf: Data) {
+        guard phase == .idle else { return }
+        do {
+            original = try NearbyPayload.portal(page, name: name, bytes: pdf)
+            (portal, needs) = (true, NearbyPair.portals)
+            sourceDigest = Data(SHA256.hash(data: pdf))
+            try begin(mac: true)
+        } catch { return failure(error) }
+        guard paired else { return fail("\(desk.name) nemá prepojený iPhone. Dokument nebol odoslaný.") }
         search()
     }
 
@@ -168,7 +189,7 @@ public final class NearbySession {
                     // Resolve the service once without pinning it to the first interface.
                     matches[name] = .service(name: name, type: type, domain: domain, interface: nil)
                 }
-                let choice = NearbyPair.choice(Array(matches.keys), tried: self.tried, paired: self.paired, container: self.container)
+                let choice = NearbyPair.choice(Array(matches.keys), tried: self.tried, paired: self.paired, needs: self.needs)
                 if choice == .crowded { return self.fail("V okolí čaká viac iPhonov. Ponechajte zapnutý príjem iba na svojom iPhone.") }
                 self.expectUpdate(choice == .outdated)
                 guard case .connect(let name) = choice, let endpoint = matches[name], let psk = NearbyPair.secret(for: name, key: self.key) else { return }
@@ -196,7 +217,9 @@ public final class NearbySession {
         outdated = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(10)) } catch { return }
             guard let self, self.phase == .searching else { return }
-            self.fail("iPhone má staršiu verziu Chevron7, ktorá súbory .asice z iného zariadenia neprijíma. Aktualizujte ju na iPhone. Dokument nebol odoslaný.")
+            self.fail(self.portal
+                ? "Chevron7 v iPhone zatiaľ nepodpisuje pre portály. Aktualizujte ho na iPhone. Dokument nebol odoslaný."
+                : "iPhone má staršiu verziu Chevron7, ktorá súbory .asice z iného zariadenia neprijíma. Aktualizujte ju na iPhone. Dokument nebol odoslaný.")
         }
     }
 
@@ -283,7 +306,7 @@ public final class NearbySession {
                 phase = .reviewing
                 arm(900)
                 releasedDocument = true
-                wire.send(.document, original)
+                wire.send(portal ? .portal : .document, original)
             case (.original, .document) where !isMac:
                 wire.receiveLimit = 33
                 let (name, data) = try NearbyPayload.unpack(bytes, extensions: NearbyPayload.kinds)
@@ -292,6 +315,15 @@ public final class NearbySession {
                 phase = .reviewing
                 arm(900)
                 onDocument?(name, data)
+            case (.original, .portal) where !isMac && onPortal != nil:
+                wire.receiveLimit = 33
+                let (page, name, data) = try NearbyPayload.unpackPortal(bytes)
+                sourceDigest = Data(SHA256.hash(data: data))
+                step = .signing
+                phase = .reviewing
+                arm(900)
+                portal = true
+                onPortal?(page, name, data)
             case (.result, .signed) where isMac:
                 guard bytes.count > 32, bytes.prefix(32) == sourceDigest else { throw NearbyProblem.invalid }
                 let signed = Data(bytes.dropFirst(32))
@@ -301,6 +333,9 @@ public final class NearbySession {
                 phase = .verifying
                 arm(90)
                 onResult?(signed)
+            case (.result, .declined) where isMac && portal && bytes.isEmpty:
+                declined = true
+                fail("Podpis ste na iPhone zrušili. Dokument nie je podpísaný.")
             case (.receipt, .saved) where !isMac && bytes == resultDigest:
                 finish()
             default: throw NearbyProblem.invalid
@@ -350,12 +385,12 @@ public final class NearbySession {
         else {
             try persist()
             step = .original
-            wire.receiveLimit = NearbyPayload.maxOriginal + 257
+            wire.receiveLimit = NearbyPayload.maxOriginal + 257 + (onPortal == nil ? 0 : NearbyPayload.maxPortalHeader)
             wire.send(.ready)
         }
     }
 
-    /// Called only for a verified, timestamped result after explicit return consent.
+    /// Called only for a verified result after explicit return consent. It has a time stamp unless a portal asked.
     public func returnSigned(_ pdf: Data) {
         guard step == .signing, let wire, (1...NearbyPayload.maxSigned).contains(pdf.count) else { return }
         step = .receipt
@@ -363,6 +398,17 @@ public final class NearbySession {
         arm(120)
         resultDigest = Data(SHA256.hash(data: pdf))
         wire.send(.signed, sourceDigest + pdf)
+    }
+
+    /// On the phone: end a portal request that has no signature. The desk may then ask again at once.
+    /// Never call it once the card gave a signature.
+    public func decline() {
+        guard portal, step == .signing, let wire else { return cancel() }
+        step = .done
+        onFailure = nil
+        wire.onFailure = nil
+        arm(5)
+        wire.send(.declined) { [self] in cancel() }
     }
 
     /// A receipt means the Mac verified and saved the exact returned bytes.
@@ -443,6 +489,7 @@ public final class NearbySession {
         step = .done
         onRelease = nil
         onDocument = nil
+        onPortal = nil
         onResult = nil
         onFailure = nil
     }
