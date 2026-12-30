@@ -89,7 +89,7 @@ public enum ZakoCodelists {
         "iný manuálny vstup", "trvale spojenie dokumentu - iné"
     ]
 
-    // MARK: Record 1.2 (from 1. 1. 2027)
+    // MARK: Record 1.2 (from 1. 1. 2029)
     //
     // Record 1.2 requires an `https://` CodelistCode. The two codelist URIs below are the ones
     // the form's own schema documentation names; MetaIS lists the same codelists under

@@ -5,7 +5,7 @@ import Chevron7Kit
 import Darwin
 import Foundation
 
-/// A conversion under the order of 1. 1. 2027 (`ZakoRegime.recordFirst`) whose record is
+/// A conversion under the order of 1. 1. 2029 (`ZakoRegime.recordFirst`) whose record is
 /// signed and registered but whose client container is not signed yet. Everything the rest of
 /// the conversion needs is kept as it was when the record was signed, so a resume never reads
 /// a new server time, allocates a number or renders the record again.
@@ -85,7 +85,7 @@ struct RecordFirstClientSignatureError: LocalizedError, Equatable {
 }
 
 extension ZakoSessionStore {
-    static let recordFirstMobileMessage = "Od 1. 1. 2027 sa najprv podpisuje záznam o konverzii, a ten mobil podpísať nevie. Autorizujte kartou."
+    static let recordFirstMobileMessage = "Od 1. 1. 2029 sa najprv podpisuje záznam o konverzii, a ten mobil podpísať nevie. Autorizujte kartou."
     static let recordFirstModeChangedMessage = "Táto konverzia začala v inom režime EZZK. Prepnite späť alebo začnite konverziu znova."
     static let recordFirstOriginalChangedMessage = "Pôvodný dokument alebo poradie jeho súborov sa od podpisu záznamu zmenili. Dokončite konverziu s pôvodným stavom alebo začnite novú."
     static let recordFirstFormChangedMessage = "Údaje konverzie sa zmenili po podpise záznamu o konverzii. Doložka musí zodpovedať podpísanému záznamu: vráťte zmeny alebo začnite konverziu znova."
@@ -105,7 +105,7 @@ extension ZakoSessionStore {
 
     /// Signs the record first, registers and sends it, waits until EZZK has processed it, and
     /// only then signs the clause and the PDF/A for the client (§ 36 ods. 3 zákona č.
-    /// 305/2013 Z. z. from 1. 1. 2027). A failed record signature leaves no row and keeps the
+    /// 305/2013 Z. z. from 1. 1. 2029). A failed record signature leaves no row and keeps the
     /// number in the pool for the next attempt. The caller builds the `.signed` register row
     /// (`makeRow`, with `pending.recordID` as its id), which is asked for only once the record
     /// is signed; a row that cannot be built leaves no row and keeps the number as well.
@@ -364,7 +364,7 @@ extension ZakoSessionStore {
         return nil
     }
 
-    /// Under the order of 1. 1. 2027 the client PDF is signed only after EZZK processed the
+    /// Under the order of 1. 1. 2029 the client PDF is signed only after EZZK processed the
     /// record, which spends the number, so the engine's PDF/A-3b check of the appended clause
     /// runs before the record is signed: a failure leaves no row and an unused number.
     func checkAppendedClauseBeforeRecord(source: Data, clause appendedClause: AppendedClause) async throws {

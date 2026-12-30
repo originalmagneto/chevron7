@@ -222,7 +222,7 @@ public struct FormPackRepository: Sendable {
         newDocumentFormatItem: ZakoCodelists.pdfa2FormatItem,
         fingerprintMethodItem: ZakoCodelists.sha256Item)
 
-    /// From 1. 1. 2027: record 1.2 (`_2021.sk`), sent before the clause (`ZakoRegime.recordFirst`).
+    /// From 1. 1. 2029: record 1.2 (`_2021.sk`), sent before the clause (`ZakoRegime.recordFirst`).
     /// The clause stays 1.3, the only P→E clause form in force (no 2027 clause is published).
     public static let record12Unverified = ConversionFormPack(
         id: "chevron7-p2e-record-1.2",
@@ -257,7 +257,7 @@ public struct FormPackRepository: Sendable {
         newDocumentFormatItem: ZakoCodelists.pdfa2FormatItem,
         fingerprintMethodItem: ZakoCodelists.sha256Item)
 
-    /// E→E from 1. 1. 2027: record 1.2 (`_2021.sk`) sent before the clause, which stays 1.3.
+    /// E→E from 1. 1. 2029: record 1.2 (`_2021.sk`) sent before the clause, which stays 1.3.
     public static let e2eRecord12Unverified = ConversionFormPack(
         id: "chevron7-e2e-record-1.2",
         direction: .electronicToElectronic,

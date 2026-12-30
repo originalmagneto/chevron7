@@ -34,7 +34,7 @@ public struct OfficialForm: Sendable, Equatable {
         schemaDigestBase64: OfficialFormFiles.recordSchemaDigest,
         presentationDigestBase64: OfficialFormFiles.recordPresentationDigest)
 
-    /// Záznam o konverzii 1.2 (`_2021.sk`), the record form from 1. 1. 2027 (MIRRI's CEZZK
+    /// Záznam o konverzii 1.2 (`_2021.sk`), the record form from 1. 1. 2029 (MIRRI's CEZZK
     /// page). libxml2 compiles its official schema, so validation uses it as is.
     public static let record_1_2 = OfficialForm(
         identifier: "http://data.gov.sk/doc/eform/50349287.ConversionRecordOfPaperToElectronicDocument_2021.sk/1.2",
@@ -60,7 +60,7 @@ public struct OfficialForm: Sendable, Equatable {
         schemaDigestBase64: OfficialFormFiles.recordE2ESchemaDigest,
         presentationDigestBase64: OfficialFormFiles.recordE2EPresentationDigest)
 
-    /// E→E record 1.2 (`_2021.sk`), the record form from 1. 1. 2027, sent before the clause. Like
+    /// E→E record 1.2 (`_2021.sk`), the record form from 1. 1. 2029, sent before the clause. Like
     /// P→E record 1.2 it has the `https://` codelist codes and libxml2 compiles its official
     /// schema as is. The signer presentation is the manifest's TXT `sign` entry.
     public static let recordE2E_1_2 = OfficialForm(

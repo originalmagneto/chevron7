@@ -58,7 +58,7 @@ public struct P2EConformanceProfile: Sendable, Equatable {
         self.evidenceURIBase = evidenceURIBase
     }
 
-    /// Official current P2E clause target. The CEZZK record is v1.0 until 2027-01-01 and
+    /// Official current P2E clause target. The CEZZK record is v1.0 until 2029-01-01 and
     /// v1.2 from then (`FormPackRepository.record12Unverified`, `OfficialForm.record_1_2`).
     public static let targetV1_3 = P2EConformanceProfile(
         xdcfNamespace: "http://data.gov.sk/def/container/xmldatacontainer+xml/1.1",

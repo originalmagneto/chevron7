@@ -157,7 +157,7 @@ struct ZakoDonePresentation: Equatable {
         var tone = EZZKRecordPresentation.tone(for: status)
         let title: String
         let symbol: String
-        // Under the order of 1. 1. 2027 the record goes first: until the clause is signed,
+        // Under the order of 1. 1. 2029 the record goes first: until the clause is signed,
         // nothing has been delivered to the client.
         switch (recordFirstStage, status) {
         case (.awaitingEZZK?, .acceptedForProcessing):

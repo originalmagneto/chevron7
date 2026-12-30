@@ -38,7 +38,7 @@ final class ZakoMobileAvailabilityTests: XCTestCase {
         settingsStore.settings.mobileSigningEnabled = true
         let store = ZakoSessionStore(settingsStore: settingsStore)
 
-        // By the clock: from 1. 1. 2027 the record-first order refuses the phone in every mode,
+        // By the clock: from 1. 1. 2029 the record-first order refuses the phone in every mode,
         // so the notice (which says Demo offers it) hides then.
         XCTAssertEqual(store.showsMobileOutsideDemoNotice, store.mobileRefusalForClientOutput == nil)
     }
@@ -86,7 +86,7 @@ final class ZakoMobileAvailabilityTests: XCTestCase {
         XCTAssertEqual(store.mobileRefusalForClientOutput, ZakoSinglePDFDelivery.mobileRefusal)
     }
 
-    /// The order of 1. 1. 2027 signs the record first, which the phone cannot: the button is off
+    /// The order of 1. 1. 2029 signs the record first, which the phone cannot: the button is off
     /// with that reason before a click.
     func testMobileDisabledUnderRecordFirstOrder() {
         let settingsStore = makeSettingsStore()
