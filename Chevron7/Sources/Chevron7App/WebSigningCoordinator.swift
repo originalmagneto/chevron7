@@ -281,6 +281,45 @@ final class WebSigningCoordinator {
         return nil
     }
 
+    /// Why Chevron7 on the iPhone cannot sign this request, nil when it can. The same rules as
+    /// `PortalDocument` on the iPhone, asked here first so that nothing is sent only to be refused.
+    /// Not offered in the window yet: the nearby session cannot carry a page's request.
+    nonisolated static func chevron7Refusal(for request: WebSignRequest) -> String? {
+        if request.eform != nil || request.payloadMimeType.lowercased().contains("xml") {
+            return "Formuláre zatiaľ na iPhone nepodpíšete. Použite kartu alebo Autogram v mobile."
+        }
+        if request.attachments?.isEmpty == false {
+            return "Viac dokumentov naraz zatiaľ na iPhone nepodpíšete. Použite podpis kartou."
+        }
+        guard request.payloadMimeType.replacingOccurrences(of: " ", with: "").lowercased() == "application/pdf;base64" else {
+            return "Na iPhone zatiaľ podpíšete iba PDF."
+        }
+        guard request.signatureLevel == "XAdES_BASELINE_B", request.wantsASiCContainer else {
+            return "Stránka žiada druh podpisu, ktorý iPhone zatiaľ nevie."
+        }
+        guard chevron7FileName(for: request) != nil else {
+            return "Názov dokumentu obsahuje znak, s ktorým ho iPhone nepodpíše."
+        }
+        return nil
+    }
+
+    /// The name the iPhone puts into the container. Nil when it would refuse it.
+    nonisolated static func chevron7FileName(for request: WebSignRequest) -> String? {
+        guard let last = request.filename.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false).last else { return nil }
+        let name = String(last)
+        if name.lowercased() == ".pdf" { return "document.pdf" }
+        guard name.utf8.count <= 255, (name as NSString).pathExtension.lowercased() == "pdf",
+              Set(name.utf8).isDisjoint(with: "\\%".utf8),
+              !name.unicodeScalars.contains(where: {
+                  CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
+                      || $0 == "\u{fffe}" || $0 == "\u{ffff}"
+              }),
+              // The container would leave such a character unescaped in its XML.
+              !name.contains(where: { $0.unicodeScalars.count > 1 && !Set($0.unicodeScalars).isDisjoint(with: "<&\"".unicodeScalars) })
+        else { return nil }
+        return name
+    }
+
     /// Why the phone cannot sign this request, nil when it can. The relay has only
     /// been shown PDFs and form XML: TXT/PNG, a finished container and several
     /// documents stay with the card until avm-probe verifies the relay takes them.

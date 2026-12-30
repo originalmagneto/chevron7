@@ -34,6 +34,8 @@ More modes. A length is always four bytes, big-endian. The last two serve remote
 | `--time-evidence` | Sectigo revocation list |
 | `--container-check` | `.asice` or `.sce`, no length |
 | `--container` | length and source, length and revocation list, signed container |
+| `--portal-check` | PDF from a page, no length |
+| `--portal` | length and UTF-8 file name, length and PDF, signed container |
 | `--remote` | length and source, length and access certificate, length and revocation list, signed PDF |
 | `--access` | length and issuer, length and message, length and signature, access certificate |
 
@@ -52,6 +54,13 @@ the pinned SVK eID ACA2, the stamp must cover this signature, and the claimed si
 may be at most 30 minutes before the stamp and 60 seconds after it. Changing how the phone
 writes a signature breaks this check in older desks, so it needs a new flag in the phone's name.
 The iPad calls the same function in its own process.
+
+`--portal-check` and `--portal` serve a PDF that a state portal asked to sign. The phone puts it
+into a new container without a time stamp, because portals ask for XAdES Baseline B. The helper
+builds that container again from the PDF, its name and the claimed certificate and time, and
+requires equal bytes. The certificate must come from the pinned SVK eID ACA2. Without a stamp only
+the phone's clock says when it signed, so the claimed time may differ from this Mac by at most
+30 minutes. The Mac app does not call these modes from its window yet.
 
 The helper never downloads the Sectigo list. The Mac app loads it before the document
 leaves and asks `--time-evidence` whether it can be used now. Only then does it tell

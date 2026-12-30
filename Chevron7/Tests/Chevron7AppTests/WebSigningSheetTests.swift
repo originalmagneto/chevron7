@@ -45,6 +45,22 @@ final class WebSigningSheetTests: XCTestCase {
         }
     }
 
+    func testOnlyWhatTheIPhoneCanSignPassesItsCheck() {
+        func refusal(_ name: String = "Zmluva č. 1.pdf", type: String = "application/pdf;base64", level: String = "XAdES_BASELINE_B",
+                     container: String? = "ASiC_E", attachments: [WebSignAttachment]? = nil) -> String? {
+            WebSigningCoordinator.chevron7Refusal(for: WebSignRequest(
+                requestID: "1", filename: name, content: "JVBERi0=", payloadMimeType: type, signatureLevel: level,
+                container: container, pageHost: "nove.slovensko.sk", attachments: attachments))
+        }
+        XCTAssertNil(refusal())
+        XCTAssertNil(refusal("slozka/Zmluva.PDF"))
+        XCTAssertNotNil(refusal(type: "application/vnd.gov.sk.xmldatacontainer+xml;base64"))
+        XCTAssertNotNil(refusal(type: "text/plain;base64"))
+        XCTAssertNotNil(refusal(level: "XAdES_BASELINE_T"))
+        XCTAssertNotNil(refusal(level: "PAdES_BASELINE_B", container: nil))
+        for name in ["Zmluva.txt", "100%.pdf", "a\\b.pdf", "a\u{202e}b.pdf", "a\nb.pdf"] { XCTAssertNotNil(refusal(name), name) }
+    }
+
     func testRenderPortalWindow() async throws {
         guard let path = ProcessInfo.processInfo.environment["CHEVRON7_SNAPSHOT_DIR"] else {
             throw XCTSkip("Set CHEVRON7_SNAPSHOT_DIR to render the screens.")

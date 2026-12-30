@@ -19,6 +19,10 @@ enum VerifierMain {
         case containerCheck = "--container-check"
         /// container, revocation list or an empty frame, signed container. Exit 4 as above.
         case container = "--container"
+        /// PDF from a page. Success means that the iPhone shows it.
+        case portalCheck = "--portal-check"
+        /// file name, PDF from a page, signed container without a time stamp.
+        case portal = "--portal"
         /// issuer, message, signature, access certificate. The issuer must match the built-in pin.
         case access = "--access"
     }
@@ -46,6 +50,12 @@ enum VerifierMain {
             case .container:
                 let original = try frame(NearbyVerification.maxOriginal), list = try frame(SectigoTimestamp.maxReply, mayBeEmpty: true)
                 _ = try await NearbyVerification.verify(container: original, signed: rest(NearbyVerification.maxSigned), list: list)
+            case .portalCheck:
+                try NearbyVerification.portalPreflight(rest(NearbyVerification.maxOriginal))
+            case .portal:
+                guard let name = String(data: try frame(255), encoding: .utf8) else { exit(1) }
+                let original = try frame(NearbyVerification.maxOriginal)
+                try NearbyVerification.verify(portal: original, named: name, signed: rest(NearbyVerification.maxSigned))
             case .access:
                 let issuer = try frame(65_535), message = try frame(4_096), signature = try frame(512)
                 try PCAVerifier.verify(signature: signature, message: message, leaf: rest(65_535), issuer: issuer)
