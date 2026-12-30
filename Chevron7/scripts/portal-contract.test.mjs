@@ -40,6 +40,7 @@ test('missing fixtures are reported as partial and fail strict runs', (t) => {
     assert.equal(strict.status, 1, strict.output);
     assert.match(strict.output, /SKIP: bratislava/);
     assert.match(strict.output, /SKIP: socpoist/);
+    assert.match(strict.output, /SKIP: ezaloby/);
 });
 
 const bratislava = { 'dbridge-config.js': '', 'dbridge-dCommon.min.js': '', 'dbridge-dSigXadesBp.min.js': '' };

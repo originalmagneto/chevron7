@@ -222,12 +222,15 @@ extension WebBridgeListener {
             } catch {
                 jobs.finish(jobID, response: nil, error: error.localizedDescription)
             }
+            DispatchQueue.global().asyncAfter(deadline: .now() + jobs.lifetime + 1) {
+                jobs.removeExpired()
+            }
         }
         reply(jobID, nil)
     }
 
     func signResult(jobID: String, reply: @escaping (Bool, Data?, String?) -> Void) {
-        switch jobs.take(jobID) {
+        switch jobs.state(of: jobID) {
         case .pending:
             reply(false, nil, nil)
         case .finished(let response, let error):

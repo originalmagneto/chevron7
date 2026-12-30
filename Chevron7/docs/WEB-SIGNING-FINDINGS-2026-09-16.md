@@ -45,6 +45,7 @@ The relay `autogram.slovensko.digital` answered 503 from nginx on every URL, inc
 - Symptom: the app archived a signed `.asice`, but the page reported "Podpisovanie zlyhalo." or hung.
 - Cause: Safari ends a web extension's background worker after about 30 seconds and then answers `runtime.sendNativeMessage` with `undefined`. A signature waits for a PIN or a phone far longer.
 - Fix: `sign-begin` returns a job ID (`WebSignJobStore`) and the page polls `sign-result` every 1.5 s; a missing reply counts as the worker restarting (`c5708442`).
+- Follow-up (2026-12-30): the app still dropped the result on the first read, so a lost final reply lost the signature. See [the eŽaloby findings](EZALOBY-PORTAL-FINDINGS-2026-12-30.md).
 
 ### 6. Card-signed containers held a nested container
 
