@@ -12,7 +12,7 @@ import Chevron7WebBridge
 struct WebSigningSheet: View {
     @Bindable var coordinator: WebSigningCoordinator
     @FocusState private var pinFocused: Bool
-    @State private var showsTimestampOption = false
+    @State var showsTimestampOption = false
 
     private var compact: Bool { coordinator.isIntegrationRequest }
 
@@ -133,7 +133,7 @@ struct WebSigningSheet: View {
                         .foregroundStyle(.secondary)
                     HStack(spacing: 6) {
                         metaChip(pending.sizeDescription)
-                        metaChip(pending.request.signatureLevel.replacingOccurrences(of: "_", with: " "))
+                        metaChip(coordinator.effectiveLevelDescription)
                     }
                     .padding(.top, 2)
                 }
@@ -246,8 +246,14 @@ struct WebSigningSheet: View {
                 .padding(.top, 8)
             } label: {
                 if coordinator.addsUnrequestedTimestamp {
-                    noteLabel(coordinator.timestampNote, symbol: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                    // Only the icon is orange: orange text is unreadable on the light panel.
+                    Label {
+                        Text(coordinator.timestampNote)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    .font(.caption.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
                 } else {
                     noteLabel(coordinator.timestampNote, symbol: "clock")
                         .foregroundStyle(.secondary)
@@ -278,9 +284,9 @@ struct WebSigningSheet: View {
                 .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Občianskym preukazom cez mobil")
+                Text("Mobilom cez eID")
                     .font(.callout.weight(.medium))
-                Text("Preukaz (eID) priložíte k telefónu, čítačku netreba. Podpisové karty ako I.CA takto nefungujú, vložte ich do čítačky.")
+                Text("Občiansky preukaz priložíte k telefónu. Karty ako I.CA patria do čítačky.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -60,7 +60,7 @@ final class WebSigningSheetTests: XCTestCase {
                 coordinator.addsQualifiedTimestamp = timestamp
                 for width in [CGFloat(860), 920] {
                     for dark in [false, true] {
-                        try captureAppScreen(WebSigningSheet(coordinator: coordinator),
+                        try captureAppScreen(WebSigningSheet(coordinator: coordinator, showsTimestampOption: timestamp),
                                              named: "portal-\(name)-\(Int(width))", dark: dark,
                                              size: NSSize(width: width, height: 680), in: output)
                     }
