@@ -3,7 +3,7 @@
 
 import XCTest
 import PDFKit
-import Chevron7Kit
+@testable import Chevron7Kit
 @testable import Chevron7App
 
 @MainActor
@@ -307,6 +307,36 @@ final class ZakoBankRecordingTests: XCTestCase {
         let recovered = ExampleBank(directory: await bank.directory)
         let saved = await recovered.entries()
         XCTAssertEqual(saved.map(\.box), [box(0.4)])
+    }
+
+    func testReviewedPagesAreLearnedInTheBackgroundOnlyWithLearningOn() async throws {
+        for learn in [false, true] {
+            let (store, bank) = try makeStore(learn: learn)
+            let recorder = store.bankRecorderFactory(bank, "test")
+            let document = UncheckedSendable(try XCTUnwrap(store.document)), data = try XCTUnwrap(store.documentData)
+            try await recorder.recordReviewedPage(document: document.value, documentData: data, pageIndex: 0, elements: [])
+            store.learnFromReviewedPages()
+            await store.regionLearning?.value
+            let state = await store.regionModels.state()
+            XCTAssertEqual(state?.pages, learn ? 1 : nil)
+            XCTAssertNotEqual(state?.isActive, true)
+            let model = await store.regionModels.active()
+            XCTAssertNil(model)
+        }
+    }
+
+    func testLearningSheetSaysWhatTheTrialShowed() {
+        let pages = (0..<10).map { index in
+            ReviewedBankPage(documentSHA256: "doc\(index % 4)", pageIndex: index,
+                             boxes: [.init(kind: .officialStamp, box: .init(x: 0.1, y: 0.1, width: 0.1, height: 0.1))],
+                             reviewedAt: Date(timeIntervalSince1970: 0), detectorVersion: "test")
+        }
+        var state = RegionModelStore.State(trainedOn: "x", pages: 10, documents: 4, recall: 0.784, precision: 0.9, isActive: true)
+        XCTAssertTrue(DetectorLearningSheet.regionText(nil, pages: []).hasPrefix("Keď skontrolujete 10 strán"))
+        XCTAssertTrue(DetectorLearningSheet.regionText(nil, pages: pages).hasPrefix("Učenie z celých strán prebehne"))
+        XCTAssertTrue(DetectorLearningSheet.regionText(state, pages: pages).contains("našla 78 % prvkov a 90 %"))
+        state.isActive = false
+        XCTAssertTrue(DetectorLearningSheet.regionText(state, pages: pages).contains("používa vstavané pravidlá"))
     }
 
     func testReviewStampCarriesDetectorIdentifier() throws {

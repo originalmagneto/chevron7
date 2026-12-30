@@ -65,6 +65,11 @@ struct AnalysisCanvasView: View {
                     .background(Color.orange.opacity(0.1))
             }
 
+            LearningNotice(isReady: store.offersAnalysisWithLearning,
+                           progress: store.analysisUsedLearning == false ? store.regionLearningProgress : nil) {
+                Task { await store.runAnalysis() }
+            }
+
             HSplitView {
                 HStack(spacing: 0) {
                     if store.analysis.totalPages > 1 {
@@ -1438,5 +1443,35 @@ struct PageReviewCounts: Equatable {
     var documentLine: String? {
         guard (documentConfirmed, documentPending, documentRejected) != (confirmed, pending, rejected) else { return nil }
         return "Celý dokument: \(documentConfirmed) potvrdené · \(documentPending) čaká · \(documentRejected) odmietnuté"
+    }
+}
+
+/// Says that the open document was analysed before the learning finished, and offers a
+/// new analysis once it has.
+struct LearningNotice: View {
+    let isReady: Bool
+    let progress: (done: Int, total: Int)?
+    let analyze: () -> Void
+
+    var body: some View {
+        if isReady || progress != nil {
+            HStack {
+                if isReady {
+                    Label("Chevron7 sa už naučil z vašich strán. Nová analýza môže nájsť viac, vaše potvrdené, odmietnuté a pridané prvky ostanú.",
+                          systemImage: "sparkles")
+                    Spacer()
+                    Button("Znova analyzovať", action: analyze)
+                } else if let progress {
+                    Label("Chevron7 sa učí z vašich skontrolovaných strán (\(progress.done) z \(progress.total)). Tieto návrhy sú ešte z pôvodnej detekcie.",
+                          systemImage: "graduationcap")
+                }
+            }
+            .font(.footnote)
+            .monospacedDigit()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.quaternary.opacity(0.5))
+        }
     }
 }

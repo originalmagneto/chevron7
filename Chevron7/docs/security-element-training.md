@@ -48,7 +48,8 @@ Cost is fixed per page (about 16 s on the M1 Max Mac Studio); the iteration
 budget (50) changes nothing measurable.
 
 `DetectorTrainer` exports a fresh dataset, stages the `train` split
-(`VisionTrainSplit`), trains with transfer learning (`objectPrint`), and
+(`VisionTrainSplit`) with the pages that have boxes first, because Create ML
+traps when the first page is empty, and trains with transfer learning (`objectPrint`), and
 writes `models/candidate-<UUID>/Detector.mlmodel` plus its compiled form.
 `DetectorPromotion` scores the candidate and the active model on the
 `validation` and `test` partitions (`LearnedModelScorer`, `DetectionEvaluator`
@@ -71,3 +72,47 @@ the boxes. Readiness, estimate and offer state live in
 ## Moving a model to another Mac
 
 Export zips only `active/Detector.mlmodel` with `metadata.json` (via `/usr/bin/ditto`). Scans and bank entries never enter the bundle. Import unzips the bundle, refuses anything without both files or with a model SHA-256 different from `metadata.id`, and stages the model as one more candidate (`models/candidate-<UUID>/`, compiled for scoring). The same promotion gate (`DetectorPromotion`) decides on local held-out documents; direct activation of an imported model does not exist. A foreign model can harm local documents, so the app warns before importing.
+
+## Learned regions
+
+`RegionModel` decides instead of the hints and the Apple model once the reviewed pages support it. It is a multinomial logistic regression over Vision feature prints, with one set of weights per kind and one for the background, and differs from the example vote by learning from everything on a complete page the reviewer left unmarked.
+
+- `StrokeCandidateSource` adds strokes larger than the printed letters at three brightness levels and three joining distances. Only the model uses it: the regions include headings and other large print, and nothing else could tell them apart. Text and table filters do not apply on this path.
+- `RegionModelStore` reads `reviewed-pages.json`, proposes regions on each stored page image and takes reviewed boxes and proposals overlapping them by at least 0.55 as examples of the kind, and proposals overlapping by less than 0.25 as background. It needs 10 pages with elements from 4 documents.
+- A model is stored only when it finds at least half of the elements with a precision of at least 0.6 on documents left out of its training (five groups). Otherwise detection works as before. The result is in `<bank>/regions/state.json`; deleting the bank deletes it, the weights and the cached feature prints.
+- Reading a page ends after 180 s (`Stalled`). Vision waits for the Neural Engine compiler without a limit; on 2026-12-30 it stopped answering on a Mac at load 170 after 58 of 63 pages (up to 55 s each), and the run held every later one until the app was closed. Pages read so far stay cached, and the next analysis goes on from there, at most twice per launch.
+- Learning runs in the background after an analysis or a finished conversion when a review was added, about two seconds per new page and a few seconds for the weights. It never runs with learning switched off.
+- An exact earlier decision about the same crop still comes first (`kNN(exact)`). Similar rejections do not hide a region.
+- The model learns from the built-in sources only. Boxes of an active Create ML detector are judged too, but were never seen as background.
+- The source string ends in `regions`, and `LayeredDetectionProvider.identifier` carries `regions(<key>)`.
+
+A bank without enough reviewed pages gains nothing from this. In a learning curve of the prototype over random document types, held-out recall was 0.13 with one type, 0.28 with two, 0.51 with four and 0.67 with six. With an empty bank the same 63 pages gave 15 found and 35 false without the Apple model, 42 found and 80 false with it, so the Apple model stays on until a learned model takes over.
+
+## Where elements are lost
+
+`vision-eval <dataset> --no-fm --bank <dir> --trace` writes one JSON line per region and stage (`DetectionTraceEvent`) to standard error, so a miss can be traced to the stage that lost it. Baseline of 2026-12-29 without the Apple model, 63 reviewed pages of 18 documents with 114 elements, each document held out of the example bank, IoU 0.4: 50 found, 42 false (11 on 33 empty pages), 64 missed:
+
+| Stage that lost the element | Count | Of them signatures |
+| --- | --- | --- |
+| No source proposed the region | 29 | 17 |
+| Classifier discarded it | 13 | 6 |
+| Text gate or text and table filter | 11 | 9 |
+| Wrong kind, or its box went to another element | 6 | 2 |
+| Dropped as nested, or lost in the merge | 5 | 3 |
+
+A second run of 2026-12-29 with the learned regions below used the same pages and folds (`--learn <bank>` with the reviewed pages of the other documents only). Found / false / missed, by kind:
+
+| Kind | Before, documents held out | Learned regions, documents held out | Learned regions, document types held out |
+| --- | --- | --- | --- |
+| Signature | 24 / 21 / 37 | 53 / 9 / 8 | 39 / 21 / 22 |
+| Stamp | 13 / 3 / 9 | 17 / 1 / 5 | 16 / 0 / 6 |
+| Embossed seal | 1 / 3 / 10 | 7 / 5 / 4 | 0 / 7 / 11 |
+| Binding cord | 7 / 6 / 3 | 6 / 2 / 4 | 4 / 2 / 6 |
+| Wax seal | 3 / 1 / 3 | 5 / 2 / 1 | 4 / 1 / 2 |
+| Initial | 2 / 8 / 2 | 2 / 4 / 2 | 0 / 0 / 4 |
+| Total | 50 / 42 / 64 | 90 / 23 / 24 | 63 / 31 / 51 |
+| False on empty pages | 11 | 0 | 1 |
+
+The sample is one person's bank, and the brightness levels, the regularisation and the 0.4 threshold were chosen while looking at these pages, so expect somewhat less on new documents. With document types held out the bank must supply the type: no embossed seal was found on a type it had not seen.
+
+Four of the documents are of one type and hold 40 of the 114 elements, so also hold out whole document types: the same detection then finds 45 with 55 false.

@@ -144,6 +144,14 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
     /// pages finished and the total number of non-empty pages.
     public var progress: (@Sendable (_ processed: Int, _ total: Int) -> Void)?
 
+    /// Learned from this person's reviewed pages. With it black handwriting and pale
+    /// stamps are proposed too, and it decides instead of the hints and the Apple model.
+    public var regionModel: RegionModel?
+
+    /// Receives every stage of every region. For the evaluation tool only: with a
+    /// listener each region costs one more example vote.
+    public var trace: (@Sendable (DetectionTraceEvent) -> Void)?
+
     public init(builtIn: BuiltInCandidateSource = BuiltInCandidateSource(),
                 extraSources: [any CandidateSourcing] = [ContourCandidateSource(), SaliencyCandidateSource(),
                                                           InkCandidateSource()],
@@ -177,12 +185,21 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
         return copy
     }
 
+    /// A copy deciding with the learned regions (or itself when nil).
+    public func withRegionModel(_ model: RegionModel?) -> LayeredDetectionProvider {
+        guard let model else { return self }
+        var copy = self
+        copy.regionModel = model
+        return copy
+    }
+
     /// Versioned audit identifier listing active stages, stored in SecurityReviewStamp.
     public var identifier: String {
         var stages = ["builtIn"] + extraSources.map { $0.source.rawValue }
         stages = CandidateSource.allCases.map(\.rawValue).filter { stages.contains($0) }
         var parts = ["LayeredDetectionProvider/\(Self.version)", stages.joined(separator: "+"), "kNN"]
-        if classifier.secondary != nil { parts.append("fm") }
+        if let regionModel { parts.append("regions(\(regionModel.trainedOn.prefix(12)))") }
+        else if classifier.secondary != nil { parts.append("fm") }
         for learned in extraSources.compactMap({ $0 as? LearnedCandidateSource }) {
             parts.append("learned(\(learned.modelID))")
         }
@@ -229,12 +246,8 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
             var chunk: [PreparedPage] = []
             for pageIndex in chunkIndices {
                 guard let page = document.page(at: pageIndex),
-                      let rendered = BuiltInVisionProvider.render(page: page, targetWidth: renderTargetWidth) else { continue }
-                let fast = await BuiltInVisionProvider.visionExclusionBoxes(cgImage: rendered.cgImage)
-                let accurate = await AccurateTextExclusions.textBoxes(in: rendered.cgImage)
-                let exclusions = AccurateTextExclusions.merged(into: fast, accurate: accurate)
-                chunk.append(PreparedPage(pageIndex: pageIndex, pixels: rendered.pixels,
-                                          image: rendered.cgImage, exclusions: exclusions))
+                      let prepared = await Self.prepare(page: page, pageIndex: pageIndex, width: renderTargetWidth) else { continue }
+                chunk.append(prepared)
             }
             pagesProcessed += chunk.count
 
@@ -262,26 +275,107 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
         return (elements, stats)
     }
 
+    static func prepare(page: PDFPage, pageIndex: Int, width: Int) async -> PreparedPage? {
+        guard let rendered = BuiltInVisionProvider.render(page: page, targetWidth: width) else { return nil }
+        let fast = await BuiltInVisionProvider.visionExclusionBoxes(cgImage: rendered.cgImage)
+        let accurate = await AccurateTextExclusions.textBoxes(in: rendered.cgImage)
+        return PreparedPage(pageIndex: pageIndex, pixels: rendered.pixels, image: rendered.cgImage,
+                            exclusions: AccurateTextExclusions.merged(into: fast, accurate: accurate))
+    }
+
     private struct PageResult: Sendable {
         var elements: [SecurityElement]
         var sourceFailures: [String]
         var filteredCandidates: Int = 0
     }
 
-    private func detectOnPage(_ page: PreparedPage, classifier runClassifier: TwoStageClassifier) async -> PageResult {
+    private func proposals(on page: PreparedPage) async -> (candidates: [DetectionCandidate], passthrough: [SecurityElement],
+                                                            failures: [String]) {
         let builtInResult = builtIn.candidates(on: page)
         var candidates = builtInResult.candidates
-        var sourceFailures: [String] = []
+        var failures: [String] = []
         for source in extraSources {
             do {
                 candidates.append(contentsOf: try await source.candidates(pageImage: page.image, pageIndex: page.pageIndex))
             } catch {
-                sourceFailures.append("\(source.source.rawValue): \(error.localizedDescription)")
+                failures.append("\(source.source.rawValue): \(error.localizedDescription)")
             }
         }
+        return (candidates, builtInResult.passthrough, failures)
+    }
+
+    /// The regions the learned model decides about: the joined proposals, the ones that
+    /// look like text or a table included, and the larger strokes of the page.
+    static func regionCandidates(on page: PreparedPage, proposed: [DetectionCandidate]) -> [DetectionCandidate] {
+        var regions = CandidateMerger.merge(proposed, exclusions: page.exclusions)
+        for box in StrokeCandidateSource().boxes(pixels: page.pixels)
+        where !regions.contains(where: { SecurityElementMerger.iou($0.box, box) >= StrokeCandidateSource.sameRegionOverlap })
+            && !page.exclusions.barcodeBoxes.contains(where: { BuiltInVisionProvider.overlapFraction(box, $0) > CandidateMerger.exclusionOverlap }) {
+            regions.append(DetectionCandidate(pageIndex: page.pageIndex, box: box, sources: [.stroke]))
+        }
+        return regions
+    }
+
+    func regionCandidates(on page: PreparedPage) async -> [DetectionCandidate] {
+        Self.regionCandidates(on: page, proposed: await proposals(on: page).candidates)
+    }
+
+    private func detectOnPage(_ page: PreparedPage, model: RegionModel, classifier runClassifier: TwoStageClassifier) async -> PageResult {
+        let (candidates, passthrough, failures) = await proposals(on: page)
+        let examples = runClassifier.primary as? FeaturePrintClassifier
+        let prints = examples?.featurePrints ?? VisionFeaturePrintProvider()
+        var suggested: [RegionSuggestion] = []
+        for candidate in Self.regionCandidates(on: page, proposed: candidates) {
+            trace?(Self.event(.proposed, candidate))
+            trace?(Self.event(.merged, candidate))
+            let suggestedBefore = suggested.count
+            defer { traceDecision(on: candidate, suggested.count > suggestedBefore ? suggested.last : nil) }
+            guard let crop = PageCrop.crop(page.image, to: candidate.box),
+                  let vector = try? await prints.featureVector(for: crop) else { continue }
+            // The person's own decision about this very crop comes first. Merely similar
+            // rejections do not count: distant ones once hid every element of a scan.
+            let vote = examples?.vote(for: vector) ?? .unsure
+            if vote.isExactMatch {
+                if let kind = vote.kind {
+                    suggested.append(.init(box: candidate.box, kind: kind, confidence: 1, source: "\(candidate.sourceLabel); kNN(exact)"))
+                }
+                continue
+            }
+            guard let best = model.bestKind(of: vector), best.probability >= RegionModel.suggestionThreshold else { continue }
+            suggested.append(.init(box: candidate.box, kind: best.kind, confidence: best.probability, source: "\(candidate.sourceLabel); regions"))
+        }
+        let found = RegionSuggestion.oneBoxPerElement(suggested).map {
+            SecurityElement(kind: $0.kind, pageIndex: page.pageIndex, boundingBox: $0.box, confidence: $0.confidence,
+                            detectedByAI: true, reviewState: .pending, detectionSource: $0.source)
+        }
+        traceReported(found)
+        return PageResult(elements: passthrough + found, sourceFailures: failures)
+    }
+
+    private func traceDecision(on candidate: DetectionCandidate, _ suggestion: RegionSuggestion?) {
+        guard let trace else { return }
+        var event = Self.event(suggestion == nil ? .discarded : .accepted, candidate)
+        event.kind = suggestion?.kind
+        event.decidedBy = suggestion?.source
+        trace(event)
+    }
+
+    private func detectOnPage(_ page: PreparedPage, classifier runClassifier: TwoStageClassifier) async -> PageResult {
+        if let regionModel { return await detectOnPage(page, model: regionModel, classifier: runClassifier) }
+        let (candidates, passthrough, sourceFailures) = await proposals(on: page)
         let allMerged = CandidateMerger.merge(candidates, exclusions: page.exclusions)
         let kept = allMerged.compactMap { CandidateQualityFilter.filter($0, page: page) }
         let filteredCandidates = allMerged.count - kept.count
+        if let trace {
+            for candidate in candidates {
+                trace(Self.event(.proposed, candidate))
+                if !CandidateMerger.passesGates(candidate, exclusions: page.exclusions) { trace(Self.event(.gated, candidate)) }
+            }
+            for candidate in allMerged {
+                trace(Self.event(.merged, candidate))
+                if CandidateQualityFilter.filter(candidate, page: page) == nil { trace(Self.event(.filtered, candidate)) }
+            }
+        }
         let merged = Self.prioritized(kept)
 
         // Candidates without a secondary classifier cannot reach the Foundation Model.
@@ -289,16 +383,27 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
                                                         minimumSupport: runClassifier.minimumSupport,
                                                         minimumMargin: runClassifier.minimumMargin)
 
-        var result = builtInResult.passthrough
+        var result = passthrough
         for (rank, candidate) in merged.enumerated() {
             guard let crop = PageCrop.crop(page.image, to: candidate.box) else { continue }
             let effective = rank < foundationModelBudgetPerPage ? runClassifier : withoutFoundationModel
             let coverage = CandidateQualityFilter.textCoverage(of: candidate.box,
                                                                textBoxes: page.exclusions.textBoxes)
-            guard let judgement = await effective.classify(crop: crop, hint: candidate.kindHint,
-                                                           hintConfidence: candidate.hintConfidence,
-                                                           textCoverage: coverage),
-                  let kind = judgement.kind else { continue }
+            let judgement = await effective.classify(crop: crop, hint: candidate.kindHint,
+                                                     hintConfidence: candidate.hintConfidence,
+                                                     textCoverage: coverage)
+            if let trace {
+                let vote = try? await runClassifier.primary.classify(crop: crop, hint: candidate.kindHint)
+                var event = Self.event(judgement?.kind == nil ? .discarded : .accepted, candidate)
+                event.kind = judgement?.kind ?? candidate.kindHint
+                event.decidedBy = judgement.map { String(describing: $0.decidedBy) }
+                event.voteKind = vote?.kind
+                event.voteSupport = vote?.supportCount
+                event.voteMargin = vote?.margin
+                event.voteDistance = vote?.nearestDistance
+                trace(event)
+            }
+            guard let judgement, let kind = judgement.kind else { continue }
             // For a hint-only decision `descriptionSK` is empty on purpose: no
             // judgement produced a verbal description, and inventing one would
             // put unreviewed text in front of the notary.
@@ -308,8 +413,23 @@ public struct LayeredDetectionProvider: SecurityElementsProviding {
                 detectedByAI: true, reviewState: .pending,
                 detectionSource: Self.sourceString(candidate: candidate, judgement: judgement)))
         }
-        return PageResult(elements: Self.suppressingNested(result), sourceFailures: sourceFailures,
+        let reported = Self.suppressingNested(result)
+        traceReported(reported)
+        return PageResult(elements: reported, sourceFailures: sourceFailures,
                           filteredCandidates: filteredCandidates)
+    }
+
+    private func traceReported(_ elements: [SecurityElement]) {
+        guard let trace else { return }
+        for element in elements {
+            trace(DetectionTraceEvent(stage: .reported, pageIndex: element.pageIndex, box: element.boundingBox,
+                                      sources: element.detectionSource ?? "", kind: element.kind))
+        }
+    }
+
+    private static func event(_ stage: DetectionTraceEvent.Stage, _ candidate: DetectionCandidate) -> DetectionTraceEvent {
+        DetectionTraceEvent(stage: stage, pageIndex: candidate.pageIndex, box: candidate.box,
+                            sources: candidate.sourceLabel, kind: candidate.kindHint)
     }
 
     /// Share of a finding's box inside another at which it counts as lying in it.

@@ -1,0 +1,1 @@
+- **Trénovanie vlastného detektora už nezhodí Chevron7, keď sada začína prázdnou stranou.** Pri rozpoznávaní bezpečnostných prvkov sa aplikácia mohla pri spustení trénovania neočakávane zavrieť, ak prvá skontrolovaná strana neobsahovala žiadny prvok. Trénovanie teraz prebehne aj s prázdnymi stranami. Ak v sade nie je ani jedna strana s prvkom, Chevron7 to oznámi.

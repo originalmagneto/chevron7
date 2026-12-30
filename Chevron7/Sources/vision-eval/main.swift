@@ -6,7 +6,7 @@ import AppKit
 import PDFKit
 import Chevron7Kit
 
-// Usage: vision-eval <dataset-folder> [--builtin-only] [--no-fm] [--bank <dir>] [--iou 0.4] [--json] [--model <Detector.mlmodel>]
+// Usage: vision-eval <dataset-folder> [--builtin-only] [--no-fm] [--bank <dir>] [--iou 0.4] [--json] [--trace] [--learn <bank dir>] [--model <Detector.mlmodel>]
 var args = Array(CommandLine.arguments.dropFirst())
 guard let folderPath = args.first else {
     FileHandle.standardError.write("usage: vision-eval <dataset-folder> [--builtin-only] [--no-fm] [--bank <dir>] [--iou 0.4] [--json]\n".data(using: .utf8)!)
@@ -72,8 +72,28 @@ if builtinOnly {
         learnedSource = LearnedCandidateSource(modelID: modelID,
                                               predict: LearnedCandidateSource.coreMLPredictor(model: vnModel))
     }
-    provider = LayeredDetectionProvider.makeDefault(bank: bank, useFoundationModel: useFM,
-                                                    learnedSource: learnedSource)
+    var layered = LayeredDetectionProvider.makeDefault(bank: bank, useFoundationModel: useFM,
+                                                       learnedSource: learnedSource)
+    // One JSON line per region and stage on standard error, to see where an element was lost.
+    if args.contains("--trace") {
+        layered.trace = { event in
+            guard var line = try? JSONEncoder().encode(event) else { return }
+            line.append(0x0A)
+            FileHandle.standardError.write(line)
+        }
+    }
+    // Learn from the reviewed pages of this folder, which must not hold the dataset's documents.
+    if let i = args.firstIndex(of: "--learn"), i + 1 < args.count {
+        let store = RegionModelStore(bank: ExampleBank(directory: URL(fileURLWithPath: args[i + 1], isDirectory: true)))
+        let start = Date(), state = try await store.refresh()
+        FileHandle.standardError.write("learned in \(Date().timeIntervalSince(start)) s: \(String(describing: state))\n".data(using: .utf8)!)
+        guard let model = await store.active() else {
+            FileHandle.standardError.write("no model proved itself on left-out documents\n".data(using: .utf8)!)
+            exit(1)
+        }
+        layered = layered.withRegionModel(model)
+    }
+    provider = layered
 }
 let analyses = PDFAnalysisEngine().analyze(document: document).pageAnalyses
 

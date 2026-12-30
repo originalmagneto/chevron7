@@ -141,7 +141,7 @@ final class DetectorTrainingFlow {
             case .busy:
                 errorText = "Trénovanie už beží."
             case .emptyTrainPartition:
-                errorText = "V trénovacej sade nie sú žiadne strany."
+                errorText = "V trénovacej sade nie je žiadna strana s bezpečnostným prvkom."
             }
             step = .report
         } catch {

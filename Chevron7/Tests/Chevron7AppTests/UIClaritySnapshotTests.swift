@@ -467,6 +467,19 @@ final class UIClaritySnapshotTests: XCTestCase {
         render(ZakoFlowView(store: store), named: "4-verification-single-pdf", scheme: .light, to: output)
     }
 
+    func testRenderLearningNotice() throws {
+        let output = try requireOutput()
+        let notices = VStack(spacing: 12) {
+            LearningNotice(isReady: false, progress: (58, 63)) {}
+            LearningNotice(isReady: true, progress: nil) {}
+        }
+        .padding(.vertical, 12)
+        .chevronWorkspace()
+        for scheme in Scheme.allCases {
+            render(notices, named: "4b-learning-notice", scheme: scheme, to: output, size: NSSize(width: 760, height: 130))
+        }
+    }
+
     // MARK: 5. Detector training and the AI pane's counts
 
     func testRenderDetectorTraining() async throws {
