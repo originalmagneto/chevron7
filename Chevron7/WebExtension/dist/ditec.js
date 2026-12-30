@@ -181,6 +181,29 @@
     return reply;
   }
 
+  function appStatus() {
+    if (!initializing) {
+      initializing = checkStatus().catch(function () { return undefined; })
+        .finally(function () { initializing = null; });
+    }
+    return initializing;
+  }
+
+  function unavailableMessage(reply) {
+    return (reply && reply.error) || "Chevron7 nie je dostupný.";
+  }
+
+  /**
+   * The eŽaloby portal of 2026-12-28 re-enables its "Podpísať" button only from
+   * the error callbacks of deploy(), add*Object() and sign(). It merely logs an
+   * error of initialize() or of the getter, so a signature cancelled there left
+   * the button disabled until the page was reloaded. D.Signer reports both
+   * earlier, and there so does this file.
+   */
+  function pageRecoversOnlyBeforeGetter() {
+    return pageHost === "obcan.justice.sk";
+  }
+
   function toBase64(text) {
     return btoa(unescape(encodeURIComponent(text)));
   }
@@ -624,17 +647,19 @@
 
     initialize: function (callback) {
       reset();
-      var owner = session;
-      if (!initializing) {
-        initializing = checkStatus().catch(function () { return undefined; })
-          .finally(function () { initializing = null; });
+      // There deploy() has just checked the app, and an error from here is
+      // ignored. If the app is gone meanwhile, sign() reports it.
+      if (pageRecoversOnlyBeforeGetter()) {
+        if (callback && callback.onSuccess) callback.onSuccess();
+        return;
       }
-      initializing.then(function (reply) {
+      var owner = session;
+      appStatus().then(function (reply) {
         if (!isCurrent(owner, callback)) return;
         if (reply && reply.ok) {
           if (callback && callback.onSuccess) callback.onSuccess();
         } else if (callback && callback.onError) {
-          callback.onError(generalError((reply && reply.error) || "Chevron7 nie je dostupný."));
+          callback.onError(generalError(unavailableMessage(reply)));
         }
       });
     },
@@ -664,7 +689,20 @@
       if (callback && callback.onSuccess) callback.onSuccess(["java"]);
     },
     deploy: function (options, callback) {
-      if (callback && callback.onSuccess) callback.onSuccess();
+      if (!pageRecoversOnlyBeforeGetter()) {
+        if (callback && callback.onSuccess) callback.onSuccess();
+        return;
+      }
+      // eŽaloby ignores a failed initialize() and shows a failed deploy() as a
+      // toast. It renders the value itself, and React cannot render an Error,
+      // so this one callback gets the plain message.
+      appStatus().then(function (reply) {
+        if (reply && reply.ok) {
+          if (callback && callback.onSuccess) callback.onSuccess();
+        } else if (callback && callback.onError) {
+          callback.onError(unavailableMessage(reply));
+        }
+      });
     },
     deployCancel: function (callback) {
       if (callback && callback.onSuccess) callback.onSuccess();
@@ -874,6 +912,36 @@
 
   var BP_ASIC_SIGNATURE = { container: "ASiC_E", packaging: "ENVELOPING", level: "XAdES_BASELINE_B" };
 
+  /** Signs now and keeps the result for the ASiC getter that follows. */
+  function presign(callback, onSigned) {
+    performSignature(BP_ASIC_SIGNATURE, {
+      onSuccess: function () {
+        session.presigned = true;
+        onSigned();
+      },
+      onError: function (error) {
+        if (callback && callback.onError) callback.onError(error);
+      }
+    });
+  }
+
+  DSigXadesBpAdapter.prototype.sign = function (signatureId, digestAlgUri, signaturePolicyIdentifier, callback) {
+    if (!pageRecoversOnlyBeforeGetter()) {
+      DSigAdapter.prototype.sign.call(this, signatureId, digestAlgUri, signaturePolicyIdentifier, callback);
+      return;
+    }
+    DSigAdapter.prototype.sign.call(this, signatureId, digestAlgUri, signaturePolicyIdentifier, {
+      onSuccess: function () {
+        presign(callback, function () {
+          if (callback && callback.onSuccess) callback.onSuccess();
+        });
+      },
+      onError: function (error) {
+        if (callback && callback.onError) callback.onError(error);
+      }
+    });
+  };
+
   /**
    * PFS asks for the signer between sign() and the ASiC getter and lists that
    * name under "Podpisy". D.Signer signs inside sign(), so its answer names the
@@ -886,14 +954,8 @@
       if (callback && callback.onSuccess) callback.onSuccess(signerIdentification());
       return;
     }
-    performSignature(BP_ASIC_SIGNATURE, {
-      onSuccess: function () {
-        session.presigned = true;
-        if (callback && callback.onSuccess) callback.onSuccess(signerIdentification());
-      },
-      onError: function (error) {
-        if (callback && callback.onError) callback.onError(error);
-      }
+    presign(callback, function () {
+      if (callback && callback.onSuccess) callback.onSuccess(signerIdentification());
     });
   };
 

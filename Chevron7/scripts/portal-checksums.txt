@@ -17,12 +17,10 @@ ebd7d88150ede5de9d1c0526446ea5d427dc59a0cffb761fb9e5be958feb0336  https://www.sl
 4c3b20a55193c028cdbefa233ef46db1d864bdcf83cf064a4b0ca0ddce610869  https://www.slovensko.sk/static/zep/dbridge_js/v1.0/dSigXadesBp.min.js  dbridge-dSigXadesBp.min.js
 2bdd6e0823946749afac2d1647408281c8bfb3b3408eebb67d9262cc111e6a44  https://www.slovensko.sk/static/zep/dbridge_js/v1.0/dSigXadesExtender.min.js  -
 b020f346017bdcda726ee3eda04a1b3cc23d9fd06cef8ffa27bdb7991141a60a  https://www.slovensko.sk/static/zep/dbridge_js/v1.0/dViewer.min.js  -
-adfa3bb2e8e1fe46ce892c708688668b04f08895f2e3e3a2f1b23ceebc5528e6  https://obcan.justice.sk/zep/config.js  -
-287c018ad44503555d93e123700924de0bbe486276da67793d2ef132b96d54fb  https://obcan.justice.sk/zep/dCommon.min.js  -
-f9b1382796746790d8d788745c930b9f7978e8203996f007885cdda2369b375c  https://obcan.justice.sk/zep/dGina.min.js  -
-763a9382b79f1211f8b1676af367eaeb9d576138eef489e830dd2bafdd00a9f2  https://obcan.justice.sk/zep/dSigXadesBp.min.js  -
-1b2e85577c16aaba14a7d48c5a5d449d6faaee67fd0d185da7a2b904305dd813  https://obcan.justice.sk/zep/dSigXadesExtender.min.js  -
-6df5ce486a07021fd72db6cb7d6a2f7896616d5b027ac386e22ca47d8af4d531  https://obcan.justice.sk/zep/dViewer.min.js  -
+# obcan.justice.sk eŽaloby (reviewed 2026-12-30): the portal of 2026-12-28 is one React bundle and
+# loads D.Bridge from www.slovensko.sk (above) with its config.js from the Ditec test repository. Its
+# own /zep/*.min.js are gone (302 to the landing page). Only the hook that drives dSigXadesBpJs is hashed.
+b5a82a1541240a11a0278da52ef3740e419ef3f940b8d05bb2d80e526a3bfb70  https://obcan.justice.sk/ezaloby/  ezaloby-signer.js  bundle:dSigXadesBpJs.deploy
 # rpvs.gov.sk eSluzby (reviewed 2026-12-08): the portal bundles D.Bridge 1 and drives dSigXadesBpJs
 # from DitecSign.min.js; OznamenieOverenia.min.js decides which DitecSign call each step makes.
 8fa6e25652b22d125faa29f8aae09ad0d9b58cd6d38b1716ed512dfedee9b975  https://rpvs.gov.sk/eSluzby/lib/DBridge/DBridge.min.js  rpvs-DBridge.min.js
