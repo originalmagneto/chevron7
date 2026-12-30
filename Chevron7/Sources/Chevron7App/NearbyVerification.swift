@@ -10,6 +10,8 @@ import Security
 enum NearbyVerification {
     enum Failure: LocalizedError {
         case unavailable, unsupported, rejected, portalReturn, otherPerson, evidence, timeout
+        /// Why a page's form or documents cannot go to the iPhone. Nothing was sent.
+        case portalRequest, formOffline, formMismatch, formInvalid
 
         var errorDescription: String? {
             switch self {
@@ -17,6 +19,10 @@ enum NearbyVerification {
             case .unsupported: "Toto PDF sa nedá bezpečne pripraviť na podpis cez iPhone. Použite kartu alebo inú mobilnú aplikáciu."
             case .rejected: "Nepodarilo sa overiť zhodu dokumentu, podpis alebo časovú pečiatku. Podpis neopakujte."
             case .portalReturn: "Podpis z iPhonu sa nepodarilo overiť, stránka ho nedostala. Podpis neopakujte."
+            case .portalRequest: "Túto požiadavku iPhone podpísať nevie, dokument nebol odoslaný. Použite podpis kartou."
+            case .formOffline: "Úradná podoba formulára sa nedá stiahnuť, dokument nebol odoslaný. Skontrolujte internet a skúste to znova."
+            case .formMismatch: "Formulár zo stránky nesedí s jeho úradnou podobou, iPhone ho nepodpíše. Dokument nebol odoslaný. Použite podpis kartou."
+            case .formInvalid: "Formulár nie je vyplnený podľa svojho vzoru, iPhone ho nepodpíše. Dokument nebol odoslaný. Skontrolujte ho na stránke."
             case .otherPerson: "PDF podpísal niekto iný než držiteľ overeného preukazu. Súbor sme neuložili."
             case .evidence: "Časovú pečiatku sa nepodarilo skontrolovať, súbor sme neuložili. Podpísaný súbor je v iPhone, uložte ho tam. Podpis neopakujte."
             case .timeout: "Overenie dokumentu nebolo dokončené včas. Ak už bol dokument podpísaný, podpis neopakujte."
@@ -113,6 +119,24 @@ enum NearbyVerification {
                       failure: .portalReturn, executable: executable, timeout: timeout)
     }
 
+    /// Prepares a page's form or several documents as the iPhone will. Returns the finished form, or nothing for documents.
+    /// The helper may download blank schemas of the form from the state's servers, never sends what is in it.
+    static func preparePortal(request: Data, host: String, executable: URL, timeout: Duration = .seconds(90)) async throws -> Data {
+        try checkSizes(request, nil)
+        let form = try await run(["--portal-prepare"], [framed(Data(host.utf8)), request], failure: .portalRequest,
+                                 executable: executable, timeout: timeout, readsOutput: true)
+        guard form.count <= maximumSourceBytes else { throw Failure.portalRequest }
+        return form
+    }
+
+    /// The same documents in a new container with one eID signature and no time stamp. `form` comes from `preparePortal`.
+    static func checkPortalReturn(request: Data, host: String, form: Data, signed: Data, executable: URL,
+                                  timeout: Duration = .seconds(30)) async throws {
+        guard (1...34 * 1024 * 1024).contains(signed.count) else { throw Failure.portalReturn }
+        try await run(["--portal-request"], [framed(Data(host.utf8)), framed(request), framed(form), signed],
+                      failure: .portalReturn, executable: executable, timeout: timeout)
+    }
+
     typealias EvidenceSource = @Sendable () async throws -> Data
 
     /// The Sectigo revocation list, or nil when it cannot be loaded or used. Without it this Mac reads only BOSA.
@@ -173,8 +197,9 @@ enum NearbyVerification {
         withUnsafeBytes(of: UInt32(bytes.count).bigEndian) { Data($0) } + bytes
     }
 
+    @discardableResult
     private static func run(_ arguments: [String], _ input: [Data], failure: Failure, executable: URL,
-                            timeout: Duration) async throws {
+                            timeout: Duration, readsOutput: Bool = false) async throws -> Data {
         let deadline = ContinuousClock.now.advanced(by: timeout)
         try checkDeadline(deadline)
         guard canExecute(executable) else { throw Failure.unavailable }
@@ -191,13 +216,17 @@ enum NearbyVerification {
         process.executableURL = executable
         process.arguments = arguments
         process.standardInput = pipe
-        process.standardOutput = FileHandle.nullDevice
+        let output = readsOutput ? Pipe() : nil
+        process.standardOutput = output ?? FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { throw Failure.unavailable }
         defer {
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
             try? writer.close()
         }
+
+        // Read while the helper writes. Its end, also a forced one, ends the reading.
+        let reading = output.map { pipe in Task.detached { try pipe.fileHandleForReading.readToEnd() ?? Data() } }
 
         for data in input {
             var offset = 0
@@ -227,7 +256,16 @@ enum NearbyVerification {
         if process.terminationStatus == 3, arguments == ["--remote"] { throw Failure.otherPerson }
         if process.terminationStatus == 4, arguments != ["--preflight"], arguments != ["--access"] { throw Failure.evidence }
         if arguments == ["--container-check"], let refusal = Refusal(rawValue: process.terminationStatus) { throw refusal }
+        if arguments == ["--portal-prepare"] {
+            switch process.terminationStatus {
+            case 20: throw Failure.formOffline
+            case 21: throw Failure.formMismatch
+            case 22: throw Failure.formInvalid
+            default: break
+            }
+        }
         guard process.terminationStatus == 0 else { throw failure }
+        do { return try await reading?.value ?? Data() } catch { throw failure }
     }
 
     private static func checkDeadline(_ until: ContinuousClock.Instant) throws {

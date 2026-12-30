@@ -207,11 +207,14 @@ final class WebSigningCoordinator {
 
     /// Chevron7 on the paired iPhone can sign this request, so it is the first phone choice.
     var iPhoneAvailable: Bool {
-        guard iPhoneReady, !addsUnrequestedTimestamp, mobileSigningAvailable, let pending else { return false }
+        guard iPhoneReady, !addsUnrequestedTimestamp, settingsStore.settings.mobileSigningEnabled, let pending else { return false }
         return Self.chevron7Refusal(for: pending.request, integration: isIntegrationRequest) == nil
             && (isIntegrationRequest || pending.request.pageHost != nil)
-            && pending.pdfDocument?.isLocked == false
+            && (pending.pdfDocument.map { !$0.isLocked } ?? !Self.isPDF(pending.request))
     }
+
+    /// Any phone app can sign this request.
+    var phoneOffered: Bool { mobileSigningAvailable || iPhoneAvailable }
 
     init(settingsStore: AppSettingsStore,
          signedDocumentStore: SignedDocumentStore,
@@ -316,31 +319,65 @@ final class WebSigningCoordinator {
     /// For another app it signs as in the main window: PAdES, and the iPhone always adds the timestamp. A request
     /// for level B is therefore refused, because the result would not be what the app asked for.
     nonisolated static func chevron7Refusal(for request: WebSignRequest, integration: Bool = false) -> String? {
-        if request.eform != nil || request.payloadMimeType.lowercased().contains("xml") {
-            return "Formuláre zatiaľ na iPhone nepodpíšete. Použite kartu alebo Autogram v mobile."
+        let others = request.attachments ?? []
+        let type = phoneType(request.payloadMimeType)
+        let isAccepted = if integration {
+            isPDF(request) && request.eform == nil && others.isEmpty
+        } else if request.eform != nil {
+            others.isEmpty && ["application/xml;base64", formType].contains(type)
+        } else if others.isEmpty {
+            phoneExtensions[type] != nil && type != formType
+        } else {
+            isPDF(request) && others.count < 20 && others.allSatisfy { phoneExtensions[phoneType($0.payloadMimeType)] != nil }
         }
-        if request.attachments?.isEmpty == false {
-            return "Viac dokumentov naraz zatiaľ na iPhone nepodpíšete. Použite podpis kartou."
-        }
-        guard request.payloadMimeType.replacingOccurrences(of: " ", with: "").lowercased() == "application/pdf;base64" else {
-            return "Na iPhone zatiaľ podpíšete iba PDF."
-        }
+        guard isAccepted else { return "Tento druh dokumentu na iPhone nepodpíšete. Použite podpis kartou." }
         guard integration ? request.signatureLevel == "PAdES_BASELINE_T" && !request.wantsASiCContainer
             : request.signatureLevel == "XAdES_BASELINE_B" && request.wantsASiCContainer else {
             return "Požiadavka žiada druh podpisu, ktorý iPhone zatiaľ nevie."
         }
-        guard chevron7FileName(for: request) != nil else {
+        let endings = request.eform == nil ? phoneExtensions[type] : ["xml", "xdcf"]
+        guard chevron7FileName(request.filename, extensions: endings ?? []) != nil,
+              others.allSatisfy({ chevron7FileName($0.filename, extensions: phoneExtensions[phoneType($0.payloadMimeType)] ?? []) != nil }) else {
             return "Názov dokumentu obsahuje znak, s ktorým ho iPhone nepodpíše."
         }
         return nil
     }
 
+    private nonisolated static let formType = "application/vnd.gov.sk.xmldatacontainer+xml;base64"
+    /// What the iPhone puts into a container beside a form, and the endings of its names.
+    private nonisolated static let phoneExtensions = [
+        "application/pdf;base64": ["pdf"], "text/plain;base64": ["txt"], "image/png;base64": ["png"], formType: ["xdcf"]
+    ]
+    private nonisolated static func phoneType(_ mimeType: String) -> String {
+        mimeType.replacingOccurrences(of: " ", with: "").lowercased()
+    }
+    nonisolated static func isPDF(_ request: WebSignRequest) -> Bool { phoneType(request.payloadMimeType) == "application/pdf;base64" }
+
+    /// The page's request for the iPhone. It reads the same fields as from Safari on the iPhone and refuses any other.
+    nonisolated static func chevron7Content(for request: WebSignRequest) throws -> PortalPhoneContent {
+        if isPDF(request), request.eform == nil, request.attachments?.isEmpty != false {
+            guard let name = chevron7FileName(request.filename), let pdf = Data(base64Encoded: request.content) else { throw Failure.malformedPayload }
+            return .pdf(name: name, pdf)
+        }
+        let encoder = JSONEncoder()
+        // Every slash of the base64 would otherwise take two bytes.
+        encoder.outputFormatting = .withoutEscapingSlashes
+        return .request(try encoder.encode(WebSignRequest(
+            requestID: request.requestID, filename: request.filename, content: request.content,
+            payloadMimeType: phoneType(request.payloadMimeType), signatureLevel: request.signatureLevel, container: "ASiC_E",
+            eform: request.eform, attachments: request.attachments.flatMap { others in
+                others.isEmpty ? nil : others.map {
+                    WebSignAttachment(filename: $0.filename, content: $0.content, payloadMimeType: phoneType($0.payloadMimeType))
+                }
+            })))
+    }
+
     /// The name the iPhone puts into the container. Nil when it would refuse it.
-    nonisolated static func chevron7FileName(for request: WebSignRequest) -> String? {
-        guard let last = request.filename.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false).last else { return nil }
+    nonisolated static func chevron7FileName(_ filename: String, extensions: [String] = ["pdf"]) -> String? {
+        guard let last = filename.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false).last else { return nil }
         let name = String(last)
-        if name.lowercased() == ".pdf" { return "document.pdf" }
-        guard name.utf8.count <= 255, (name as NSString).pathExtension.lowercased() == "pdf",
+        if extensions.contains(where: { name.lowercased() == "." + $0 }) { return "document" + name.lowercased() }
+        guard name.utf8.count <= 255, extensions.contains((name as NSString).pathExtension.lowercased()),
               Set(name.utf8).isDisjoint(with: "\\%:".utf8),
               !name.unicodeScalars.contains(where: {
                   CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
@@ -586,9 +623,12 @@ final class WebSigningCoordinator {
             errorText = "Túto požiadavku Chevron7 na iPhone nepodpíše. Použite kartu alebo inú aplikáciu v mobile."
             return
         }
-        let refusal = method == .eidentita
-            ? Self.eidentitaRefusal(for: pending.request)
-            : Self.mobileRefusal(for: pending.request)
+        let refusal: String? = switch method {
+        case .eidentita: Self.eidentitaRefusal(for: pending.request)
+        // `iPhoneAvailable` has its own rules.
+        case .chevron7: nil
+        default: Self.mobileRefusal(for: pending.request)
+        }
         if let refusal {
             errorText = refusal
             return
@@ -618,7 +658,7 @@ final class WebSigningCoordinator {
             switch method {
             case .chevron7Client: throw SigningError.signingFailed("Priamy podpis požiadaviek z webu nie je dostupný.")
             case .chevron7 where isIntegrationRequest:
-                guard let name = Self.chevron7FileName(for: pending.request) else { throw Failure.malformedPayload }
+                guard let name = Self.chevron7FileName(pending.request.filename) else { throw Failure.malformedPayload }
                 let flow = makeDocumentFlow()
                 phoneFlow = flow
                 defer { phoneFlow = nil }
@@ -628,13 +668,13 @@ final class WebSigningCoordinator {
                 signedBy = "Podpis cez Chevron7 na iPhone"
                 issuedBy = ""
             case .chevron7:
-                guard let host = pending.request.pageHost, let name = Self.chevron7FileName(for: pending.request) else {
-                    throw Failure.malformedPayload
-                }
+                guard let host = pending.request.pageHost else { throw Failure.malformedPayload }
+                let document = try Self.chevron7Content(for: pending.request)
                 let flow = makePhoneFlow()
                 phoneFlow = flow
                 defer { phoneFlow = nil }
-                content = try await flow.sign(host: host.lowercased(), name: name, pdf: bytes)
+                content = try await flow.sign(host: host.lowercased(), document,
+                                              otherWay: mobileSigningAvailable ? PortalPhoneCoordinator.otherWay : PortalPhoneCoordinator.cardOnly)
                 guard session.isCurrent(token) else { return }
                 flow.delivered()
                 signedBy = "Podpis cez Chevron7 na iPhone"

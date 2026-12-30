@@ -91,10 +91,16 @@ enum NearbyVerification {
     /// stamp. Nothing but the claimed time says when it was signed, so it must be close to `now`.
     @discardableResult
     static func verify(portal document: Data, named name: String, signed: Data, now: Date = Date()) throws -> Data {
-        guard (1...maxOriginal).contains(document.count),
-              signed.count > document.count, signed.count <= maxSigned else { throw Failure.input }
-        try portalPreflight(document)
-        let returned = try ContainerSignature.returned(signed, forPortal: document, named: name), plan = returned.plan
+        try verify(portal: [ContainerSignature.NewFile(name: name, type: "application/pdf", data: document)], signed: signed, now: now)
+    }
+
+    /// The same for a form or several documents.
+    @discardableResult
+    static func verify(portal files: [ContainerSignature.NewFile], signed: Data, now: Date = Date()) throws -> Data {
+        let size = files.reduce(0) { $0 + $1.data.count }
+        guard (1...maxOriginal).contains(size), signed.count > size, signed.count <= maxSigned else { throw Failure.input }
+        for file in files where file.type == "application/pdf" { try portalPreflight(file.data) }
+        let returned = try ContainerSignature.returned(signed, forPortal: files), plan = returned.plan
         try ContainerGate.check(plan.signingInput, properties: plan.properties, files: plan.files, leaf: returned.leaf, now: returned.time)
         _ = try PeerQualifiedCertificate.check(leaf: returned.leaf, issuer: returned.issuer)
         guard abs(returned.time.timeIntervalSince(now)) <= 1_800 else { throw Failure.envelope }

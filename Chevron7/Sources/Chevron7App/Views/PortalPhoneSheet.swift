@@ -4,7 +4,7 @@
 import Chevron7Kit
 import SwiftUI
 
-/// Progress of a requested PDF on the paired iPhone.
+/// Progress of a requested document on the paired iPhone.
 struct PortalPhoneSheet: View {
     let flow: any PhoneTransfer
     let filename: String
