@@ -35,6 +35,8 @@ Od verzie 1.36.0 môžete požiadať „Vytvor kópiu PDF/A-2b a priprav ju na p
 
 V kompatibilnom chate sa výsledok zobrazí na karte s podrobnosťami podpisov, v ostatných klientoch ako text. Pri načítaní dokončenej úlohy sa skontroluje aj uložený podpis. Ak sa overenie nepodarí, skontrolujte uložený dokument. Podpis neopakujte.
 
+Keď asistent pripraví PDF na podpis s časovou pečiatkou a máte s Macom prepojený iPhone, okno **Potvrdiť podpis** ponúkne **Podpísať na iPhone**. iPhone podpíše PDF občianskym preukazom a pridá časovú pečiatku, preto sa pri podpise bez pečiatky a pri kontajneri .asice táto voľba neponúka. Kartou, cez Autogram v mobile alebo eIDENTITU podpíšete ako doteraz.
+
 Nástroje Chevron7 v tomto režime pracujú so spoločným priečinkom `~/Chevron7-MCP`. Kópie a výsledky tam ostávajú aj po odpojení. Cesty, mená podpisujúcich a výsledky overenia môže vidieť poskytovateľ asistenta. Prečítajte si [podrobný postup, oprávnenia a odpojenie](../plugins/chevron7/README.md).
 
 ## Podpisovanie

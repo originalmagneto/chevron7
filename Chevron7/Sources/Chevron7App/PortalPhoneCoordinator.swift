@@ -5,6 +5,17 @@ import Chevron7Kit
 import Foundation
 import Observation
 
+/// What the window shows of a transfer to the paired iPhone.
+@MainActor
+protocol PhoneTransfer: AnyObject {
+    var phase: NearbySession.Phase { get }
+    func cancel()
+}
+
+extension NearbySigningCoordinator: PhoneTransfer {
+    var phase: NearbySession.Phase { session.phase }
+}
+
 /// The part of `NearbySession` that a page's request needs, so tests can stand in for the iPhone.
 @MainActor
 protocol PortalPhoneLink: AnyObject {
@@ -23,8 +34,9 @@ extension NearbySession: PortalPhoneLink {}
 /// Sends one PDF of a page to Chevron7 on the paired iPhone and returns the checked container.
 /// One transfer per instance. Nothing here ever sends the document again.
 @MainActor @Observable
-final class PortalPhoneCoordinator {
+final class PortalPhoneCoordinator: PhoneTransfer {
     let session: any PortalPhoneLink
+    var phase: NearbySession.Phase { session.phase }
     private(set) var cancelled = false
     @ObservationIgnored private let executable: URL
     @ObservationIgnored private var started = false
