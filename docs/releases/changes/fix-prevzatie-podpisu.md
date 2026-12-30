@@ -1,0 +1,1 @@
+- **Hotový podpis sa nestratí ani pri krátkom výpadku spojenia.** Ak sa rozšírenie v prehliadači na chvíľu nespojí s aplikáciou Chevron7, práve keď si stránka preberá hotový podpis, skúsi to znova samo. Doteraz stránka ohlásila chybu, hoci bol dokument podpísaný. Ďalší PIN netreba.
