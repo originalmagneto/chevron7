@@ -50,8 +50,12 @@ Scope: what changed on the portal, what broke, the evidence for each cause, the 
 - Whether the portal accepts the signed file, and a retry after a cancel.
 - Signing the form in a logged-in draft. The form values in the contract test mirror the old portal, not a real response of the new API.
 - An accepted filing. The D.Signer container layout from v1.23.4 has no confirmed submission in the sources read here.
-- PDFs that are not PDF/A: Chevron7 reports every PDF as compliant, so the portal's own conversion never runs. Answering the check honestly is not enough: `convertToPDFA` is a no-op and `getConvertedPDFA` returns the original bytes, so the portal would sign the same file. A real fix needs a check and a conversion in the app behind a new bridge message, and first a sign that the portal refuses such a file.
-- An unexplained page error, "reading 'length'", in the replay. It may come from the empty simulated API responses.
+- PDFs that are not PDF/A. The portal calls `checkPDFACompliance(content, "", 0, callback)`, level 0 being PDF/A-1a. On an error it calls `convertToPDFA`, then `getConvertedPDFA`, and signs the converted file; if either fails it shows "Súbor nie je typu PDF alebo je chybný." and does not sign. Chevron7 reports every PDF as compliant, so the original is signed. Answering the check honestly is not enough: `convertToPDFA` is a no-op and `getConvertedPDFA` returns the original bytes, so the same file would be signed. A real fix needs a check and a conversion in the app behind a new bridge message. The bundle does not show whether the court side refuses such a file.
+- An unexplained page error, "reading 'length'", in the replay. The live signing page loaded with real API responses logged no error, and its own component guards the signature list it reads. The logged-in attachment page does read `zoznamPodpisov.length` unguarded, so an incomplete API response there would raise exactly this error. That fits the empty simulated responses, but the error was not reproduced.
+
+## Trap: the success message on the signing page
+
+After signing, `/ezaloby/elektronicky-podpis` uploads the container and shows its success toast and enables the signed download in `finally`, so both appear even when the upload was refused. Only the table with the signer's name, filled from the server's reply, shows that the portal read the signature.
 
 ## Not a defect
 
