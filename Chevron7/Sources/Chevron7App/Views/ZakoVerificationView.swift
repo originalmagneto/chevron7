@@ -220,7 +220,7 @@ struct ZakoVerificationInspector: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else if let refusal = store.e2eRecordFirstRefusal {
-            ZakoNotice(title: "Konverziu nemožno vykonať postupom od 1. 1. 2027", message: refusal, tone: .failure)
+            ZakoNotice(title: "Konverziu nemožno vykonať postupom od 1. 1. 2029", message: refusal, tone: .failure)
         } else {
             decisionCard(original)
         }
@@ -966,7 +966,7 @@ enum ZakoVerificationPresentation {
                         undeterminedConfirmed: Bool, recordFirstRefused: Bool) -> Verdict? {
         guard let decision else { return nil }
         if recordFirstRefused {
-            return Verdict(sentence: "Konverziu nemožno vykonať postupom od 1. 1. 2027.", tone: .failure)
+            return Verdict(sentence: "Konverziu nemožno vykonať postupom od 1. 1. 2029.", tone: .failure)
         }
         let total = authorizations.count
         switch decision {

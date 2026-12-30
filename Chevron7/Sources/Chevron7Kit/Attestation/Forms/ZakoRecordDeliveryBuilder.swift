@@ -26,7 +26,7 @@ public struct ZakoRecordDeliveryBuilder: Sendable {
         self.validator = validator
     }
 
-    /// `form` is the record form of the conversion's form pack: 1.0 until 1. 1. 2027, 1.2 after.
+    /// `form` is the record form of the conversion's form pack: 1.0 until 1. 1. 2029, 1.2 after.
     public func build(model: ConversionFormModel, form: OfficialForm = .record_1_0) throws -> ZakoRecordDelivery {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-"))
         guard !model.evidenceNumber.isEmpty,

@@ -7,7 +7,7 @@ Scope: official form sources, observed Podpisuj output, authenticated EZZK inter
 
 - Production target for the conversion clause is the official Slovensko.sk form dataset version 1.3.
 - The Podpisuj artifact observed during reverse engineering is retained as a version 1.2 reference fixture only. It is not the production target.
-- The current CEZZK conversion-record form remains version 1.0 until the official transition to record version 1.2 on 2027-01-01. Re-check the official source and dataset before changing this profile.
+- The current CEZZK conversion-record form remains version 1.0 until the official transition to record version 1.2 on 2029-01-01 (postponed from 2027-01-01 by zákon č. 343/2026 Z. z.). Re-check the official source and dataset before changing this profile.
 - Autogram must not claim production compatibility from the existing legacy Swift renderer. The new validator is structural and digest-based only, and is not a certificate trust-list validator or a VeraPDF conformance proof.
 - EZZK authentication and submission must use the real authenticated service contract. No credentials, tokens, or guessed authorization flow are stored in the repository.
 - Since 2026-09-17 EZZK access uses the Ditec WCF SOAP service with the advocate's own EZZK name and password. MIRRI will not register a native OAuth callback, so the Keycloak OAuth/REST client stays in the code but is not wired. Design: `docs/superpowers/specs/2026-09-17-ezzk-soap-design.md`.
@@ -36,7 +36,7 @@ The version 1.3 archive contains the official XML/XSD/XSLT artefacts, including 
 
 ### CEZZK record transition
 
-The official MIRRI CEZZK documentation states that new electronic record forms version 1.2 become effective on 2027-01-01. The current version 1.0 record forms remain in force until that date.
+The official MIRRI CEZZK documentation states that new electronic record forms version 1.2 become effective on 2029-01-01 (postponed from 2027-01-01 by zákon č. 343/2026 Z. z.). The current version 1.0 record forms remain in force until that date.
 
 The currently published Slovensko.sk record dataset contains version 1.0:
 
@@ -218,7 +218,7 @@ No EZZK evidence numbers were generated and no conversion was submitted. No inst
 4. Confirm the complete `POST /zzk` request, receipt, error, retry, and idempotency contract.
 5. Produce and validate the separate signed record ASiC in the conversion workflow before enabling submission.
 6. Obtain and inspect the full official v1.3 XSD/XSLT/data artefacts and implement an official-compatible clause renderer before production eligibility.
-7. Re-check the MIRRI documentation and Slovensko.sk dataset when record version 1.2 is announced or on 2027-01-01.
+7. Re-check the MIRRI documentation and Slovensko.sk dataset when record version 1.2 is announced or on 2029-01-01 (postponed from 2027-01-01 by zákon č. 343/2026 Z. z.).
 8. Add a visible UI state distinguishing pilot output, structurally validated output, and EZZK-accepted output.
 
 ## Repository references

@@ -253,7 +253,7 @@ extension ZakoSessionStore {
         [
             ZakoChecklistItem(met: canLeaveVerification,
                               title: e2eRecordFirstRefusal == nil ? "Podpisy a časové pečiatky klienta overené"
-                                  : "Kvalifikácia podpisu neurčená: postup od 1. 1. 2027 ju nepripúšťa",
+                                  : "Kvalifikácia podpisu neurčená: postup od 1. 1. 2029 ju nepripúšťa",
                               symbol: "signature",
                               hint: "Pozrite krok Overenie."),
             ZakoChecklistItem(met: !e2eNeedsQualifiedReport || qualifiedReport != nil,

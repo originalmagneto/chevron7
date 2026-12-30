@@ -9,8 +9,8 @@ final class ZakoRegimeTests: XCTestCase {
     private let at = ZakoRegime.recordFirstFrom
 
     func testSwitchIsMidnightInBratislava() {
-        XCTAssertEqual(ConversionFormModel.bratislavaDateTime(ZakoRegime.recordFirstFrom), "2027-01-01T00:00:00+01:00")
-        XCTAssertEqual(ConversionFormModel.bratislavaDateTime(before), "2026-12-31T23:59:59+01:00")
+        XCTAssertEqual(ConversionFormModel.bratislavaDateTime(ZakoRegime.recordFirstFrom), "2029-01-01T00:00:00+01:00")
+        XCTAssertEqual(ConversionFormModel.bratislavaDateTime(before), "2028-12-31T23:59:59+01:00")
     }
 
     func testEveryModeFollowsTheDateWithoutPreview() {

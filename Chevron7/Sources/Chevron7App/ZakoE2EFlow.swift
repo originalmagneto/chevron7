@@ -52,7 +52,7 @@ extension ZakoSessionStore {
                            preview: settings.zakoRecordFirstPreview).regime
     }
 
-    /// Why the 1. 1. 2027 order cannot convert this original: record 1.2 names every
+    /// Why the 1. 1. 2029 order cannot convert this original: record 1.2 names every
     /// authorization by its type, and a qualification DSS left undecided has none. Said at
     /// verification, so the advocate never reaches the card and PIN for a conversion that
     /// cannot succeed. Nil before verification or in today's order.
@@ -66,7 +66,7 @@ extension ZakoSessionStore {
     }
 
     /// Whether the verification view lets the advocate go on to the clause: the gate, and the
-    /// 1. 1. 2027 order's refusal by the Mac's clock.
+    /// 1. 1. 2029 order's refusal by the Mac's clock.
     var canLeaveVerification: Bool {
         canContinueFromVerification && e2eRecordFirstRefusal == nil
     }
@@ -599,7 +599,7 @@ extension ZakoSessionStore {
 
     /// The refusal of an authorization record 1.2 cannot name, in the builder's own words, with
     /// what the advocate can do: verify again when a trusted list did not load (the qualification
-    /// may then be decided), else, while the 1. 1. 2027 order is only previewed, convert in
+    /// may then be decided), else, while the 1. 1. 2029 order is only previewed, convert in
     /// today's order. A qualification DSS cannot decide is not changed by verifying again.
     static func e2eUndeterminedQualificationMessage(_ authorization: ElectronicOriginal.Authorization,
                                                     now: Date = Date()) -> String {
@@ -609,7 +609,7 @@ extension ZakoSessionStore {
             return base + " Nenačítal sa dôveryhodný zoznam, preto skúste overenie znova."
         }
         if now < ZakoRegime.recordFirstFrom {
-            return base + " Do 31. 12. 2026 ho môžete konvertovať doterajším postupom: vypnite „Postup od 1. 1. 2027 vopred“ v Nastaveniach, časť Zaručená konverzia, Podrobnosti."
+            return base + " Do 31. 12. 2028 ho môžete konvertovať doterajším postupom: vypnite „Postup od 1. 1. 2029 vopred“ v Nastaveniach, časť Zaručená konverzia, Podrobnosti."
         }
         return base
     }

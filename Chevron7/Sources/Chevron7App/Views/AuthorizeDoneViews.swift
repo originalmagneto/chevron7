@@ -690,7 +690,7 @@ struct DoneView: View {
             // in); the checker's change count redraws when the periodic check moves it on,
             // and the timeline when a waiting "Overiť v EZZK" becomes available.
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                // The order of 1. 1. 2027 shows where the conversion stands as a timeline;
+                // The order of 1. 1. 2029 shows where the conversion stands as a timeline;
                 // today's order keeps its result screen.
                 if let timeline = store.conversionTimeline(now: context.date) {
                     recordFirstStatus(timeline, done: presentation(at: context.date))
