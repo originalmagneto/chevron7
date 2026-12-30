@@ -76,7 +76,7 @@ Nápovedu pri prvom otvorení dokumentu zobrazíte znova cez **Pomocník ▸ Uk�
 
 ### Sken z iPhonu na podpis
 
-Na prvej obrazovke Podpisovania kliknite na **Naskenovať iPhonom…** a zvoľte **Skenovať dokumenty**. iPhone alebo iPad musí byť prihlásený do toho istého Apple účtu. Po naskenovaní vyberiete, kam sa sken uloží, a uložené PDF sa otvorí na podpis. Podpísaný súbor vznikne vedľa neho. Ak ukladanie zrušíte, Chevron7 sa opýta, či má sken zahodiť. V **Dokumentoch** sa sken pridá rovno do spoločného priečinka. Uložiť ho inam ponúkne aplikácia iba vtedy, keď sa pridať nedá.
+Na prvej obrazovke Podpisovania kliknite na **Naskenovať iPhonom…** a zvoľte **Importovať z iPhonu alebo iPadu** a pri svojom zariadení **Skenovať dokumenty**. iPhone alebo iPad musí byť prihlásený do toho istého Apple účtu. Po naskenovaní vyberiete, kam sa sken uloží, a uložené PDF sa otvorí na podpis. Podpísaný súbor vznikne vedľa neho. Ak ukladanie zrušíte, Chevron7 sa opýta, či má sken zahodiť. V **Dokumentoch** sa sken pridá rovno do spoločného priečinka. Uložiť ho inam ponúkne aplikácia iba vtedy, keď sa pridať nedá.
 
 Ak Mac zariadenie nenájde, zvoľte v tej istej ponuke **Prepojiť iPhone alebo iPad…**. Okno má tri časti:
 
