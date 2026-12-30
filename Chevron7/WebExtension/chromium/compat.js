@@ -16,8 +16,7 @@
 //    replaced by the Chromium host's.
 // 3. One message from the native host may not exceed 1 MB. Every native request
 //    therefore opens a port (`connectNative`) instead of `sendNativeMessage`, and
-//    a reply that does not fit arrives as numbered chunks, joined here. A signed
-//    result is consumed in the app when it is read, so it cannot be asked for again.
+//    a reply that does not fit arrives as numbered chunks, joined here.
 //
 // 4. Two copies of Chevron7 can run in one profile, for instance one from the
 //    Chrome Web Store and one loaded unpacked from an older app before both
@@ -28,7 +27,7 @@
 //    so content.js leaves at once.
 //
 // The facade carries only what the shared scripts use. It never repeats a
-// request: background.js alone decides that, and only for status.
+// request: background.js alone decides that, and only for status and sign-result.
 (() => {
   const api = globalThis.chrome;
   if (!api || !api.runtime) return;

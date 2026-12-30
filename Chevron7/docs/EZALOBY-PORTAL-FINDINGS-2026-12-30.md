@@ -26,6 +26,7 @@ Scope: what changed on the portal, what broke, the evidence for each cause, the 
 - Evidence: the system log shows two result reads, at 16:50:33.127 and 16:50:33.812. The page waits 1.5 s between reads, so it had given up on the first reply before that read reached the app.
 - Cause: `WebSignJobStore.take` removed a finished job on the first read, so one lost reply lost the signature. Why the first reply was lost is an inference: Safari ending the extension's background fits the timing and [finding 5 of 16 September](WEB-SIGNING-FINDINGS-2026-09-16.md), but no log line states it.
 - Fix (`git log --grep "keep a finished signature"`): `state(of:)` leaves a finished job readable for 15 minutes from its completion, then it is removed. Reading again needs the random job ID and never signs again. This covers every portal and the Chromium host.
+- Follow-up: the page only polls again when the whole reply is missing. If just the native leg failed (a thrown error, an empty reply or "not available"), `background.js` turned it into a final error and the page dropped a signature the app still had. It now asks for `sign-result` up to four times, as it does for `status`. An answer marked `done` is passed on at once, and `sign-begin` is never repeated. This gap was found in review and reproduced in `background-harness`, not seen in the live log.
 - Finding 1 made this visible as an endless spinner: the getter's error was only logged.
 
 ### 3. The drift check watched files that no longer exist
@@ -49,8 +50,12 @@ Scope: what changed on the portal, what broke, the evidence for each cause, the 
 - Whether the portal accepts the signed file, and a retry after a cancel.
 - Signing the form in a logged-in draft. The form values in the contract test mirror the old portal, not a real response of the new API.
 - An accepted filing. The D.Signer container layout from v1.23.4 has no confirmed submission in the sources read here.
-- PDFs that are not PDF/A: Chevron7 reports every PDF as compliant, so the portal's own conversion never runs.
-- An unexplained page error, "reading 'length'", in the replay. It may come from the empty simulated API responses.
+- PDFs that are not PDF/A. The portal calls `checkPDFACompliance(content, "", 0, callback)`, level 0 being PDF/A-1a. On an error it calls `convertToPDFA`, then `getConvertedPDFA`, and signs the converted file; if either fails it shows "Súbor nie je typu PDF alebo je chybný." and does not sign. Chevron7 reports every PDF as compliant, so the original is signed. Answering the check honestly is not enough: `convertToPDFA` is a no-op and `getConvertedPDFA` returns the original bytes, so the same file would be signed. A real fix needs a check and a conversion in the app behind a new bridge message. The bundle does not show whether the court side refuses such a file.
+- An unexplained page error, "reading 'length'", in the replay. The live signing page loaded with real API responses logged no error, and its own component guards the signature list it reads. The logged-in attachment page does read `zoznamPodpisov.length` unguarded, so an incomplete API response there would raise exactly this error. That fits the empty simulated responses, but the error was not reproduced.
+
+## Trap: the success message on the signing page
+
+After signing, `/ezaloby/elektronicky-podpis` uploads the container and shows its success toast and enables the signed download in `finally`, so both appear even when the upload was refused. Only the table with the signer's name, filled from the server's reply, shows that the portal read the signature.
 
 ## Not a defect
 

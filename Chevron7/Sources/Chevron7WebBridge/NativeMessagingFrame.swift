@@ -9,9 +9,8 @@ import Foundation
 /// Chrome refuses any single message from the host above 1 MB and ends the port,
 /// while a signed container easily exceeds that. A reply that does not fit goes
 /// out as numbered `chunk` frames over a port (`runtime.connectNative`); the
-/// extension joins them and parses the whole. `sign-result` consumes the app's
-/// job, so a reply that is too large cannot be fetched again: chunking is the only
-/// way to keep single delivery.
+/// extension joins them and parses the whole. Asking again would only produce the
+/// same oversized reply, so chunking is the only way to deliver it.
 public enum NativeMessagingFrame {
     /// Chrome's limit for one message from the host.
     public static let maximumOutgoingBytes = 1024 * 1024
