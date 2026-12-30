@@ -23,10 +23,10 @@ public final class WebSignJobStore: @unchecked Sendable {
 
     private let lock = NSLock()
     private var jobs: [String: Job] = [:]
-    private let lifetime: TimeInterval
+    public let lifetime: TimeInterval
     private let clock: @Sendable () -> Date
 
-    /// - Parameter lifetime: how long a finished result nobody collected is kept.
+    /// - Parameter lifetime: how long a finished result is kept, read or not.
     public init(lifetime: TimeInterval = 15 * 60, clock: @escaping @Sendable () -> Date = Date.init) {
         self.lifetime = lifetime
         self.clock = clock
@@ -49,16 +49,23 @@ public final class WebSignJobStore: @unchecked Sendable {
         jobs[id] = Job(state: .finished(response: response, error: error), finishedAt: clock())
     }
 
-    /// The job's state. A finished job is removed as it is read, so the result
-    /// reaches the page once.
-    public func take(_ id: String) -> State {
+    /// The job's state. Reading does not remove a finished job: Safari can end the
+    /// background while the reply with the signature is on its way, and the page
+    /// then asks again. The result stays until its lifetime ends, and only the
+    /// caller that knows the random identifier can ask for it.
+    public func state(of id: String) -> State {
         lock.lock()
         defer { lock.unlock() }
-        guard let job = jobs[id] else { return .unknown }
-        if case .finished = job.state {
-            jobs[id] = nil
-        }
-        return job.state
+        purgeExpired()
+        return jobs[id]?.state ?? .unknown
+    }
+
+    /// Drops finished results past their lifetime, so a signed document does not
+    /// stay in memory until the next request.
+    public func removeExpired() {
+        lock.lock()
+        defer { lock.unlock() }
+        purgeExpired()
     }
 
     private func purgeExpired() {

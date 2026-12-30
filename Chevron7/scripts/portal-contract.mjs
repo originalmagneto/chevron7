@@ -4,8 +4,8 @@
 //
 // Portal contract scenarios: replays the real signer drivers of
 // schranka.slovensko.sk and the nove.slovensko.sk message composer
-// (DSignerMulti.js) against the shipped ditec.js. The portal script runs
-// verbatim, so argument order, callback chaining, the getVersion plugin gate
+// (DSignerMulti.js), and the signer hook of the eŽaloby bundle, against the
+// shipped ditec.js. The portal script runs verbatim, so argument order, callback chaining, the getVersion plugin gate
 // and error branching are the portal's own; only the page shell (eDesk,
 // MessageBox, jQuery's $.grep) and the Chevron7 app behind the extension
 // channel are test doubles. The PFS scenario is a distillation of the
@@ -34,6 +34,7 @@ const FIXTURES = {
     rpvsSign: path.join(fixtureDir, 'rpvs-DitecSign.min.js'),
     kosice: path.join(fixtureDir, 'kosice-signer.js'),
     socpoist: path.join(fixtureDir, 'socpoist-signer.js'),
+    ezaloby: path.join(fixtureDir, 'ezaloby-signer.js'),
     dbridge: ['config.js', 'dCommon.min.js', 'dSigXadesBp.min.js'].map((name) => path.join(fixtureDir, `dbridge-${name}`)),
 };
 
@@ -106,7 +107,8 @@ function newPage(portalFile, host) {
                 for (const fn of listeners.get('chevron7-response') || []) fn({ detail: { id, reply: value } });
             });
             if (kind === 'status') {
-                reply({ ok: true });
+                reply(app.unavailable ? { ok: false, error: app.unavailable } : { ok: true });
+                app.unavailable ||= app.unavailableAfterFirstStatus;
             } else if (kind === 'sign-begin') {
                 requests.push(JSON.parse(request));
                 const jobID = `job-${requests.length}`;
@@ -114,7 +116,10 @@ function newPage(portalFile, host) {
                 reply({ ok: true, jobID });
             } else if (kind === 'sign-result') {
                 const outcome = jobs.get(request);
-                if (outcome === 'signed') {
+                if (app.lostResults > 0) {
+                    app.lostResults -= 1;
+                    reply(undefined);
+                } else if (outcome === 'signed') {
                     reply({ ok: true, done: true, response: JSON.stringify({ content: SIGNED, signedBy: 'Ing. Ján Testovací', issuedBy: 'Test CA' }) });
                 } else if (outcome === 'cancelled') {
                     reply({ ok: false, done: true, cancelled: true, error: 'Podpisovanie ste zrušili.' });
@@ -829,6 +834,100 @@ async function socpoistScenarios() {
     }
 }
 
+// --- obcan.justice.sk: the signer hook of the eŽaloby portal of 2026-12-28 ---
+
+async function ezalobyScenarios() {
+    if (!haveFixtures('ezaloby', FIXTURES.ezaloby)) return;
+    const page = newPage(null, 'obcan.justice.sk');
+    currentPage = page;
+    const sb = page.sandbox;
+    // The portal decodes the schemas itself; browser atob rejects the literal XML.
+    sb.atob = atob;
+    sb.console = { log() {}, error() {} };
+    vm.runInContext(fs.readFileSync(FIXTURES.ezaloby, 'utf8'), sb, { filename: 'ezaloby-signer.js' });
+
+    // The few React semantics the hook uses: state survives, a render reads it.
+    const state = [];
+    let slot = 0;
+    const react = { useState: (initial) => {
+        const i = slot++;
+        if (!(i in state)) state[i] = initial;
+        return [state[i], (value) => { state[i] = value; }];
+    } };
+    const useSigner = sb.signerHook({
+        react, translation: () => ({ t: (key) => key }), uuid: () => 'generated-id',
+        decode: (value) => Buffer.from(value, 'base64').toString('utf8'),
+    });
+    const render = () => { slot = 0; return useSigner(); };
+
+    const form = 'http://schemas.gov.sk/form/00166073.RESS_Test.sk/1.30';
+    const xml = '<Navrh>Žiadosť o vydanie</Navrh>';
+    const podanie = { typ: 'podanie', podanie: {
+        id: 7, contentId: 'aa54f8caf-ca8f', nazov: 'Návrh na začatie konania', content: b64(xml),
+        xsd: b64('<schema/>'), xsl: b64('<stylesheet/>'), xsdReference: `${form}/form.xsd`, xslReference: `${form}/form.xslt`,
+        xdcData: { xdcIdentifier: 'http://data.gov.sk/doc/eform/00166073.RESS_Test.sk/1.30', xdcVersion: '1.30', xslMediaDestinationTypeDescription: 'HTML' },
+    } };
+    const priloha = (mimeType, content) => ({ typ: 'priloha', priloha: { contentId: 'b1', nazovSuboru: 'priloha', mimeType, content } });
+    const pdf = b64('%PDF-1.4 fake');
+
+    async function run(document) {
+        const before = page.requests.length;
+        state.length = 0;
+        render().signDocument(document);
+        await settle();
+        return { ...render(), requests: page.requests.slice(before) };
+    }
+
+    const signedForm = await run(podanie);
+    const eform = signedForm.requests[0]?.eform;
+    check('ezaloby: a form is signed once and returned', signedForm.signedDocument === SIGNED && signedForm.requests.length === 1
+        && signedForm.signedDocumentTyp === 'podanie' && signedForm.signerStatus === 'init', JSON.stringify(signedForm));
+    check('ezaloby: the form is sent unchanged under its content id', signedForm.requests[0]?.content === b64(xml)
+        && signedForm.requests[0].filename === 'aa54f8caf-ca8f.xml' && signedForm.requests[0].container === 'ASiC_E');
+    check('ezaloby: the form keeps the identifiers D.Signer writes', eform?.identifier === podanie.podanie.xdcData.xdcIdentifier
+        && eform.objectIdentifier === `${form}/form.xsd` && eform.objectDescription === 'Návrh na začatie konania'
+        && eform.schemaIdentifier === `${form}/form.xsd` && eform.transformationIdentifier === `${form}/form.xslt`
+        && eform.schema === '<schema/>' && eform.transformation === '<stylesheet/>' && eform.embedUsedSchemas === false, JSON.stringify(eform));
+
+    for (const [mime, content] of [['application/pdf', pdf], ['text/plain', b64('Žltý kôň')], ['image/png', b64('png')]]) {
+        const result = await run(priloha(mime, content));
+        check(`ezaloby: attachment ${mime} is signed`, result.signedDocument === SIGNED && result.requests.length === 1
+            && result.requests[0].payloadMimeType === `${mime};base64` && result.requests[0].content === content, JSON.stringify(result));
+    }
+
+    // The portal enables "Podpísať" again only when the status returns to init.
+    for (const outcome of ['cancelled', 'Karta sa nenašla.']) {
+        for (const document of [podanie, priloha('application/pdf', pdf)]) {
+            page.app.outcome = outcome;
+            const failed = await run(document);
+            check(`ezaloby: ${outcome} ${document.typ} leaves the button usable`, failed.signerStatus === 'init' && failed.signedDocument === null, failed.signerStatus);
+            page.app.outcome = 'signed';
+            const retried = await run(document);
+            check(`ezaloby: ${document.typ} signs on the next attempt`, retried.signedDocument === SIGNED && retried.requests.length === 1);
+        }
+    }
+
+    // Safari can lose the reply that carries the signature. The page asks for the
+    // same job again and never raises a second prompt.
+    page.app.lostResults = 1;
+    const recovered = await run(priloha('application/pdf', pdf));
+    check('ezaloby: a lost result is collected again without a second request', recovered.signedDocument === SIGNED
+        && recovered.requests.length === 1 && recovered.signerStatus === 'init', JSON.stringify(recovered));
+
+    // Safari can restart the extension between deploy() and the signature.
+    page.app.unavailableAfterFirstStatus = 'Chevron7 nie je dostupný.';
+    const lost = await run(podanie);
+    check('ezaloby: an app lost after deploy() leaves the button usable', lost.signerStatus === 'init', lost.signerStatus);
+    page.app.unavailableAfterFirstStatus = undefined;
+
+    page.app.unavailable = 'Aplikácia Chevron7 nebeží.';
+    const unavailable = await run(podanie);
+    // The portal renders the value as it is; an Error object blanks the whole page.
+    check('ezaloby: a missing app is shown as plain text and nothing is signed', unavailable.signError === page.app.unavailable
+        && unavailable.signerStatus === 'init' && unavailable.requests.length === 0, String(unavailable.signError));
+    currentPage = null;
+}
+
 // --- ditec.js surface the portals rely on ---
 
 async function surfaceScenarios() {
@@ -887,6 +986,7 @@ try {
     await kosiceScenarios();
     await bratislavaScenarios();
     await socpoistScenarios();
+    await ezalobyScenarios();
     await surfaceScenarios();
 } catch (error) {
     // Fixture errors must not be mistaken for an expected portal callback.
