@@ -1,0 +1,1 @@
+- **Podpis žiadosti z Autogram Portalu v Chevron7.** Ak vám niekto pošle dokument na podpis cez Autogram Portal, vyberte na stránke podpisu „Chevron7 (macOS)“: dokument sa otvorí v Chevron7, podpíšete ho kartou alebo mobilom a podpísaný sa sám odošle späť na portál. Funguje, keď túto možnosť ponúkne aj portál.

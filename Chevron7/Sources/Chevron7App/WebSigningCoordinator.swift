@@ -23,6 +23,8 @@ final class WebSigningCoordinator {
     struct Pending: Identifiable {
         let id: String
         let request: WebSignRequest
+        /// Where the request came from, for the signed documents list.
+        let origin: SignedDocumentStore.Origin
         let sizeDescription: String
         let kindDescription: String
         let pdfThumbnail: NSImage?
@@ -106,6 +108,10 @@ final class WebSigningCoordinator {
     var selectedIdentityID: String?
     var identities: [SigningIdentityInfo] = []
     private(set) var isWorking = false
+    /// True while a request is open in the panel, the engine still signs one that was
+    /// cancelled (it holds the card until it ends), or another part of the app signs.
+    /// A new request is refused then.
+    var isBusy: Bool { pending != nil || isWorking || session.isOpen || otherSigningIsBusy() }
     /// The panel sees the eID client's BOK window (`WebSigningPrompt`).
     var isEIDWindowOpen = false
     /// True while `provider.sign` runs for a card, which `cancel` can stop.
@@ -145,7 +151,7 @@ final class WebSigningCoordinator {
 
     /// The level actually used, after the timestamp preference is applied.
     private func effectiveLevel(for request: WebSignRequest) -> String {
-        guard addsQualifiedTimestamp, request.allowsAddedTimestamp, request.signatureLevel.hasSuffix("_B") else {
+        guard addsQualifiedTimestamp, timestampSwitchAvailable, request.signatureLevel.hasSuffix("_B") else {
             return request.signatureLevel
         }
         // Only the trailing marker, never the "_B" inside "_BASELINE".
@@ -158,10 +164,11 @@ final class WebSigningCoordinator {
     }
 
     /// False on slovensko.sk, which accepts only the level it asked for, and when the page
-    /// asks for a timestamp itself, because then the switch would change nothing.
+    /// asks for a timestamp itself, because then the switch would change nothing. An
+    /// Autogram Portal request names the level the portal wants, so it gets no switch either.
     var timestampSwitchAvailable: Bool {
         guard !isIntegrationRequest, let request = pending?.request else { return false }
-        return request.allowsAddedTimestamp && request.signatureLevel.hasSuffix("_B")
+        return pending?.origin != .portal && request.allowsAddedTimestamp && request.signatureLevel.hasSuffix("_B")
     }
 
     /// One line on what happens with the timestamp, before signing.
@@ -171,6 +178,7 @@ final class WebSigningCoordinator {
         guard request.signatureLevel.hasSuffix("_B") else {
             return "Stránka žiada podpis s časovou pečiatkou, Chevron7 ju pridá."
         }
+        if pending?.origin == .portal { return "Časovú pečiatku netreba, portál ju nežiada." }
         if addsUnrequestedTimestamp { return "Pridá sa časová pečiatka, ktorú stránka nežiada." }
         return request.allowsAddedTimestamp
             ? "Časovú pečiatku netreba, stránka ju nežiada."
@@ -299,12 +307,14 @@ final class WebSigningCoordinator {
 
     private var provider: any QualifiedSigningProviding { settingsStore.signingProvider }
 
-    /// Called from the XPC bridge. Suspends until the person signs or cancels.
+    /// Called from the XPC bridge, and for an Autogram Portal link with `origin`
+    /// `.portal`. Suspends until the person signs or cancels.
     func handle(_ request: WebSignRequest, integration: Bool = false,
-                browser: WebSignBrowser = .safari) async throws -> WebSignResponse {
+                browser: WebSignBrowser = .safari,
+                origin: SignedDocumentStore.Origin = .browser) async throws -> WebSignResponse {
         // isWorking too: after a cancel the engine may still be signing the old
         // request, and it holds the card until it ends.
-        guard pending == nil, !isWorking, !session.isOpen, !otherSigningIsBusy() else {
+        guard !isBusy else {
             // The page asked again while the panel is open (PFS's own sign button, behind
             // the floating panel); its "busy" dialog would sit unseen beneath the panel,
             // so the panel comes to the front to show what the page is waiting for.
@@ -345,6 +355,7 @@ final class WebSigningCoordinator {
         requestBrowser = browser
         pending = Pending(id: request.requestID,
                           request: request,
+                          origin: origin,
                           sizeDescription: Self.describeSize(bytes.count),
                           kindDescription: Self.describeKind(request),
                           pdfThumbnail: pdfThumb,
@@ -361,7 +372,9 @@ final class WebSigningCoordinator {
         pin = ""
         errorText = nil
         addsQualifiedTimestamp = false
-        eidentitaConfigured = readEidentitaConfiguration()
+        // The portal has its own eIDENTITA method, so its requests offer the phone
+        // only through Autogram v mobile.
+        eidentitaConfigured = origin == .portal ? false : readEidentitaConfiguration()
         prompt.show(coordinator: self)
         startCardWatch()
         // Synchronous, so `finish` always finds what it has to stop.
@@ -564,7 +577,7 @@ final class WebSigningCoordinator {
             if !isIntegrationRequest {
                 let saved = archive(content, for: pending.request)
                 signedDocumentStore.record(displayName: pending.request.filename,
-                                           origin: .browser,
+                                           origin: pending.origin,
                                            method: .mobile,
                                            signatureLevel: requested,
                                            signedBy: signedBy,
@@ -655,7 +668,7 @@ final class WebSigningCoordinator {
             if !isIntegrationRequest {
                 let saved = archive(payload, for: pending.request)
                 signedDocumentStore.record(displayName: pending.request.filename,
-                                           origin: .browser,
+                                           origin: pending.origin,
                                            method: .card,
                                            signatureLevel: level,
                                            signedBy: signedBy,
