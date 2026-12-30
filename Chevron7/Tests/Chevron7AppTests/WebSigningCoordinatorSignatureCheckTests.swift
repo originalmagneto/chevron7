@@ -158,6 +158,7 @@ final class WebSigningCoordinatorSignatureCheckTests: XCTestCase {
         try await waitUntil { coordinator.pending != nil }
         XCTAssertTrue(coordinator.isBusy, "a portal link must be refused while the panel holds a request")
         XCTAssertFalse(coordinator.timestampSwitchAvailable)
+        XCTAssertEqual(coordinator.timestampNote, "Časovú pečiatku netreba, portál ju nežiada.")
         XCTAssertFalse(coordinator.eidentitaConfigured, "the portal has its own eIDENTITA method")
         coordinator.addsQualifiedTimestamp = true
         XCTAssertEqual(coordinator.effectiveLevelDescription, "PAdES BASELINE B")
