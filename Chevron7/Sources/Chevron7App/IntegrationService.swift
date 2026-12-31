@@ -237,6 +237,7 @@ final class IntegrationService {
                     let retained = try store.directory(for: id, owner: request.session).appendingPathComponent("signed-output")
                     try payload.write(to: retained, options: [.atomic])
                     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: retained.path)
+                    self.coordinator.phoneResult(stored: true)
                     var result: [String: JSONValue] = ["jobId": .string(id), "format": .string(format),
                         "signatureLevel": .string(response.signatureLevel ?? webRequest.signatureLevel), "signedBy": .string(response.signedBy),
                         "issuedBy": .string(response.issuedBy), "method": .string(response.method ?? "card"),
@@ -254,6 +255,7 @@ final class IntegrationService {
                             error: self.failure("OUTPUT_DELIVERY_FAILED", "Signature created but output could not be saved. Use jobs save with this job ID; do not sign again."))
                     }
                 } catch {
+                    self.coordinator.phoneResult(stored: false)
                     let cancelled = error is CancellationError || (error as? WebSigningCoordinator.Failure).map { if case .cancelled = $0 { true } else { false } } == true
                     // Closing the native panel after the engine started is as
                     // uncertain as jobs.cancel: the card may already have signed

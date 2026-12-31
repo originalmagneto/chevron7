@@ -84,7 +84,7 @@ struct WebSigningSheet: View {
                 documentCard(pending)
             }
 
-            if coordinator.mobileSigningAvailable {
+            if coordinator.phoneOffered {
                 mobileOption
             }
 
@@ -299,7 +299,11 @@ struct WebSigningSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            if coordinator.iPhoneAvailable {
+            if coordinator.iPhoneAvailable, !coordinator.mobileSigningAvailable {
+                // The other apps take no picture, text or several documents.
+                Button("Podpísať na iPhone") { confirmViaMobile(.chevron7) }
+                    .disabled(coordinator.isWorking)
+            } else if coordinator.iPhoneAvailable {
                 // The click signs with the person's own iPhone, the arrow holds the other apps.
                 Menu("Podpísať na iPhone") {
                     Button("Autogram v mobile") { confirmViaMobile(.autogramMobile) }
@@ -355,7 +359,7 @@ struct WebSigningSheet: View {
                     .frame(width: 28)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(coordinator.mobileSigningAvailable ? "Alebo kartou v čítačke" : "Kartou v čítačke")
+                    Text(coordinator.phoneOffered ? "Alebo kartou v čítačke" : "Kartou v čítačke")
                         .font(.callout.weight(.medium))
                     cardStatus
                 }

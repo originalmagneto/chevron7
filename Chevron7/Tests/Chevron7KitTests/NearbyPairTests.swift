@@ -148,6 +148,24 @@ final class NearbyPairTests: XCTestCase {
         XCTAssertThrowsError(try NearbyPayload.unpackPortal(Data([1, 1, 0x61, 1, 0x61]) + NearbyPayload.document(name: "a.pdf", bytes: bytes)))
     }
 
+    func testAWholeRequestCarriesTheHostsAndNeedsItsOwnAbility() throws {
+        let page = NearbyPortal(host: "obcan.justice.sk"), bytes = Data("{}".utf8)
+        let frame = try NearbyPayload.request(page, bytes: bytes)
+        let (read, value) = try NearbyPayload.unpackRequest(frame)
+        XCTAssertEqual(read, page)
+        XCTAssertEqual(value, bytes)
+        for length in 0...(frame.count - bytes.count) { XCTAssertThrowsError(try NearbyPayload.unpackRequest(frame.prefix(length)), "\(length)") }
+        XCTAssertThrowsError(try NearbyPayload.request(page, bytes: Data()))
+        XCTAssertThrowsError(try NearbyPayload.request(page, bytes: Data(count: NearbyPayload.maxOriginal + 1)))
+        // Build 68 of the iPhone app.
+        let old = NearbyPair.name(key: nil, id: NearbyPair.flagged(3 | NearbyPair.portals))
+        let new = NearbyPair.name(key: nil, id: NearbyPair.flagged(3 | NearbyPair.portals | NearbyPair.requests))
+        XCTAssertEqual(NearbyPair.choice([old], tried: [], paired: true, needs: NearbyPair.requests), .outdated)
+        XCTAssertEqual(NearbyPair.choice([old, new], tried: [], paired: true, needs: NearbyPair.requests), .connect(new))
+        // Mac 1.52.0 asks only for a PDF.
+        XCTAssertEqual(NearbyPair.choice([new], tried: [], paired: true, needs: NearbyPair.portals), .connect(new))
+    }
+
     func testAPortalRequestWaitsForAPhoneThatSignsForPortals() {
         let names = [nil, 0, 1, 2, 3].map { (flags: UInt8?) in NearbyPair.name(key: nil, id: flags.map(NearbyPair.flagged) ?? UUID()) }
         let new = NearbyPair.name(key: nil, id: NearbyPair.flagged(3 | NearbyPair.portals))

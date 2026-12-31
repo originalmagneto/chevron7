@@ -97,6 +97,8 @@ enum NearbyPair {
     /// Bit 0 says that it also takes .asice and .sce. Bit 1 says that it understands a pairing without a document.
     /// Bit 2, value 4, says that it signs a PDF for a state portal, see NearbyPortal.
     static let portals: UInt8 = 4
+    /// Bit 3, value 8, says that it takes a page's whole request: a form or several documents.
+    static let requests: UInt8 = 8
     static func flagged(_ flags: UInt8) -> UUID {
         var id = UUID().uuid
         id.6 = 0x80 | (id.6 & 0x0f)
@@ -198,16 +200,38 @@ enum NearbyPayload {
     static let maxPortalHeader = 3 + 2 * 253
 
     static func portal(_ portal: NearbyPortal, name: String, bytes: Data) throws -> Data {
+        try header(portal) + document(name: name, bytes: bytes)
+    }
+
+    /// The request exactly as the page wrote it, so that the phone checks and prepares it by itself.
+    static func request(_ portal: NearbyPortal, bytes: Data) throws -> Data {
+        guard (1...maxOriginal).contains(bytes.count) else { throw NearbyProblem.invalid }
+        return try header(portal) + bytes
+    }
+
+    private static func header(_ portal: NearbyPortal) throws -> Data {
         guard isHost(portal.host), portal.topHost.map({ isHost($0) && $0 != portal.host }) ?? true else { throw NearbyProblem.invalid }
         var header = Data([portalProfile])
         for host in [portal.host, portal.topHost ?? ""] {
             header.append(UInt8(host.utf8.count))
             header.append(Data(host.utf8))
         }
-        return header + (try document(name: name, bytes: bytes))
+        return header
     }
 
     static func unpackPortal(_ payload: Data) throws -> (NearbyPortal, String, Data) {
+        let (page, rest) = try unpackHeader(payload)
+        let (name, bytes) = try unpack(rest)
+        return (page, name, bytes)
+    }
+
+    static func unpackRequest(_ payload: Data) throws -> (NearbyPortal, Data) {
+        let (page, bytes) = try unpackHeader(payload)
+        guard (1...maxOriginal).contains(bytes.count) else { throw NearbyProblem.invalid }
+        return (page, bytes)
+    }
+
+    private static func unpackHeader(_ payload: Data) throws -> (NearbyPortal, Data) {
         var rest = payload[...]
         guard rest.popFirst() == portalProfile else { throw NearbyProblem.invalid }
         func host() throws -> String {
@@ -218,8 +242,7 @@ enum NearbyPayload {
         }
         let (page, top) = (try host(), try host())
         guard isHost(page), top.isEmpty || isHost(top) && top != page else { throw NearbyProblem.invalid }
-        let (name, bytes) = try unpack(Data(rest))
-        return (NearbyPortal(host: page, topHost: top.isEmpty ? nil : top), name, bytes)
+        return (NearbyPortal(host: page, topHost: top.isEmpty ? nil : top), Data(rest))
     }
 
     /// As a browser writes it: lower case, an international name in its ASCII form.

@@ -36,6 +36,8 @@ More modes. A length is always four bytes, big-endian. The last two serve remote
 | `--container` | length and source, length and revocation list, signed container |
 | `--portal-check` | PDF from a page, no length |
 | `--portal` | length and UTF-8 file name, length and PDF, signed container |
+| `--portal-prepare` | length and page host, the page's request as JSON, no length |
+| `--portal-request` | length and page host, length and the same request, length and what `--portal-prepare` wrote, signed container |
 | `--remote` | length and source, length and access certificate, length and revocation list, signed PDF |
 | `--access` | length and issuer, length and message, length and signature, access certificate |
 
@@ -60,7 +62,16 @@ into a new container without a time stamp, because portals ask for XAdES Baselin
 builds that container again from the PDF, its name and the claimed certificate and time, and
 requires equal bytes. The certificate must come from the pinned SVK eID ACA2. Without a stamp only
 the phone's clock says when it signed, so the claimed time may differ from this Mac by at most
-30 minutes. The Mac app does not call these modes from its window yet.
+30 minutes.
+
+`--portal-prepare` and `--portal-request` do the same for a page's form, picture, text or several
+documents. Preparing runs the iPhone's own code: it builds the form's container, checks the form with
+its schema and writes the container to standard output, or nothing when the request holds no form.
+It is the only mode that uses the network. It may load blank schemas and stylesheets from
+www.slovensko.sk, eformulare.justice.sk and www.justice.gov.sk, which learn which form it is and
+nothing from it. Exit status 20 means that they did not answer, 21 that the page's form is not the
+official one, 22 that it does not fit its schema. How the iPhone draws the form is not tried here.
+The final check uses the prepared container, so it needs no network and no second answer of a server.
 
 The helper never downloads the Sectigo list. The Mac app loads it before the document
 leaves and asks `--time-evidence` whether it can be used now. Only then does it tell

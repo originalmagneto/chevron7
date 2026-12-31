@@ -4,9 +4,9 @@
 import Chevron7Kit
 import SwiftUI
 
-/// Progress of a page's PDF on the paired iPhone.
+/// Progress of a requested document on the paired iPhone.
 struct PortalPhoneSheet: View {
-    let flow: PortalPhoneCoordinator
+    let flow: any PhoneTransfer
     let filename: String
     let cancel: () -> Void
 
@@ -20,7 +20,7 @@ struct PortalPhoneSheet: View {
             Text(filename).lineLimit(2).truncationMode(.middle)
             ProgressView().controlSize(.small)
             Text(text)
-            if flow.session.phase == .reviewing {
+            if flow.phase == .reviewing {
                 Text("Zrušenie na Macu nezruší už vytvorený podpis.").font(.caption).foregroundStyle(.secondary)
             }
             HStack {
@@ -36,7 +36,7 @@ struct PortalPhoneSheet: View {
     }
 
     private var text: String {
-        switch flow.session.phase {
+        switch flow.phase {
         case .searching: "Hľadám váš iPhone. Otvorte na ňom Chevron7 a nechajte zobrazenú úvodnú obrazovku."
         case .connecting, .waiting: "Spájam sa s iPhonom…"
         case .reviewing: "Na iPhone skontrolujte dokument a podpíšte ho občianskym preukazom. Chevron7 nechajte otvorený."

@@ -30,6 +30,8 @@ public final class NearbySession {
     /// On the phone, set before `receive`: it signs a PDF for a state portal and says so in its name.
     /// The result goes back through `returnSigned` as a new ASiC-E without a time stamp.
     public var onPortal: ((NearbyPortal, String, Data) -> Void)?
+    /// The same for a page's whole request, which holds a form or several documents. The bytes are the page's JSON.
+    public var onRequest: ((NearbyPortal, Data) -> Void)?
     public var onResult: ((Data) -> Void)?
     public var onFailure: ((String) -> Void)?
     public let desk: NearbyDesk
@@ -96,7 +98,8 @@ public final class NearbySession {
         guard phase == .idle else { return }
         do {
             try begin(mac: false)
-            let name = NearbyPair.name(key: key, id: NearbyPair.flagged(abilities | (onPortal == nil ? 0 : NearbyPair.portals)))
+            let name = NearbyPair.name(key: key, id: NearbyPair.flagged(abilities | (onPortal == nil ? 0 : NearbyPair.portals)
+                | (onRequest == nil ? 0 : NearbyPair.requests)))
             guard let psk = NearbyPair.secret(for: name, key: key) else { throw NearbyProblem.invalid }
             let listener = try NWListener(using: NearbyStream.parameters(secret: psk))
             listener.service = .init(name: name, type: desk.service)
@@ -142,11 +145,22 @@ public final class NearbySession {
     /// On the desk: a PDF that a page of a state portal wants signed, for a phone that is already paired.
     /// It is sent once. After `releasedDocument` a failure does not mean that nothing was signed.
     public func offer(portal page: NearbyPortal, name: String, pdf: Data) {
+        offer(pdf, needs: NearbyPair.portals) { try NearbyPayload.portal(page, name: name, bytes: pdf) }
+    }
+
+    /// The same for a form or several documents. A phone that does not know them never sees the request.
+    public func offer(portal page: NearbyPortal, request: Data) {
+        offer(request, needs: NearbyPair.requests) { try NearbyPayload.request(page, bytes: request) }
+    }
+
+    public nonisolated static let maxRequest = NearbyPayload.maxOriginal
+
+    private func offer(_ source: Data, needs: UInt8, payload: () throws -> Data) {
         guard phase == .idle else { return }
         do {
-            original = try NearbyPayload.portal(page, name: name, bytes: pdf)
-            (portal, needs) = (true, NearbyPair.portals)
-            sourceDigest = Data(SHA256.hash(data: pdf))
+            original = try payload()
+            (portal, self.needs) = (true, needs)
+            sourceDigest = Data(SHA256.hash(data: source))
             try begin(mac: true)
         } catch { return failure(error) }
         guard paired else { return fail("\(desk.name) nemá prepojený iPhone. Dokument nebol odoslaný.") }
@@ -217,8 +231,9 @@ public final class NearbySession {
         outdated = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(10)) } catch { return }
             guard let self, self.phase == .searching else { return }
-            self.fail(self.portal
-                ? "Chevron7 v iPhone zatiaľ nepodpisuje pre portály. Aktualizujte ho na iPhone. Dokument nebol odoslaný."
+            self.fail(self.needs == NearbyPair.requests
+                ? "Chevron7 v iPhone zatiaľ nepodpisuje formuláre ani viac dokumentov z iného zariadenia. Aktualizujte ho na iPhone. Dokument nebol odoslaný."
+                : self.portal ? "Chevron7 v iPhone zatiaľ nepodpisuje pre portály. Aktualizujte ho na iPhone. Dokument nebol odoslaný."
                 : "iPhone má staršiu verziu Chevron7, ktorá súbory .asice z iného zariadenia neprijíma. Aktualizujte ju na iPhone. Dokument nebol odoslaný.")
         }
     }
@@ -306,7 +321,7 @@ public final class NearbySession {
                 phase = .reviewing
                 arm(900)
                 releasedDocument = true
-                wire.send(portal ? .portal : .document, original)
+                wire.send(needs == NearbyPair.requests ? .request : portal ? .portal : .document, original)
             case (.original, .document) where !isMac:
                 wire.receiveLimit = 33
                 let (name, data) = try NearbyPayload.unpack(bytes, extensions: NearbyPayload.kinds)
@@ -324,6 +339,15 @@ public final class NearbySession {
                 arm(900)
                 portal = true
                 onPortal?(page, name, data)
+            case (.original, .request) where !isMac && onRequest != nil:
+                wire.receiveLimit = 33
+                let (page, data) = try NearbyPayload.unpackRequest(bytes)
+                sourceDigest = Data(SHA256.hash(data: data))
+                step = .signing
+                phase = .reviewing
+                arm(900)
+                portal = true
+                onRequest?(page, data)
             case (.result, .signed) where isMac:
                 guard bytes.count > 32, bytes.prefix(32) == sourceDigest else { throw NearbyProblem.invalid }
                 let signed = Data(bytes.dropFirst(32))
@@ -335,7 +359,7 @@ public final class NearbySession {
                 onResult?(signed)
             case (.result, .declined) where isMac && portal && bytes.isEmpty:
                 declined = true
-                fail("Podpis ste na iPhone zrušili. Dokument nie je podpísaný.")
+                fail("Na iPhone podpis nevznikol. Dokument nie je podpísaný.")
             case (.receipt, .saved) where !isMac && bytes == resultDigest:
                 finish()
             default: throw NearbyProblem.invalid
@@ -385,7 +409,7 @@ public final class NearbySession {
         else {
             try persist()
             step = .original
-            wire.receiveLimit = NearbyPayload.maxOriginal + 257 + (onPortal == nil ? 0 : NearbyPayload.maxPortalHeader)
+            wire.receiveLimit = NearbyPayload.maxOriginal + 257 + (onPortal == nil && onRequest == nil ? 0 : NearbyPayload.maxPortalHeader)
             wire.send(.ready)
         }
     }
@@ -490,6 +514,7 @@ public final class NearbySession {
         onRelease = nil
         onDocument = nil
         onPortal = nil
+        onRequest = nil
         onResult = nil
         onFailure = nil
     }

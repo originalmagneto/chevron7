@@ -24,7 +24,7 @@ enum ContainedPreview: Sendable {
     }
 
     /// A form can have thousands of lines. One text that tall is drawn empty and VoiceOver waits for all of it.
-    private static func parts(_ text: String) -> [String] {
+    static func parts(_ text: String) -> [String] {
         var parts: [String] = [], part: [Substring] = [], size = 0
         for var line in text.split(separator: "\n", omittingEmptySubsequences: false).flatMap({ $0.split(separator: "\r\n", omittingEmptySubsequences: false) }) {
             repeat {
