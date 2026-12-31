@@ -1,5 +1,5 @@
 #!/bin/bash
-# Offline, opt-in macOS companion. Use the same pinned PDF parser as the iPhone.
+# Opt-in macOS companion. Only --portal-prepare uses the network. Use the same pinned PDF parser as the iPhone.
 set -euo pipefail
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 [[ $# == 1 && -n "$1" && ! -d "$1" ]] || { echo "Usage: $0 OUTPUT_EXECUTABLE" >&2; exit 2; }
@@ -40,8 +40,8 @@ xcrun --sdk macosx clang++ -isysroot "$sdk" -target arm64-apple-macosx14.0 -std=
     -I"$qpdf/include" -c "$ios/PDF/ChevronPDF.cpp" -o "$out/ChevronPDF.o"
 xcrun swiftc -swift-version 6 -target arm64-apple-macosx14.0 -O -parse-as-library \
     -D LOCAL_SIGNING -D PROBE_TIMESTAMP -D DESK_VERIFIER -Xcc "-I$sdk/usr/include/libxml2" -import-objc-header "$ios/PDF/ChevronPDF.h" \
-    "$ios/PDF/LocalPDF.swift" "$ios/Signing/"{LocalTimestampTrust,SectigoTimestamp,TimestampService,PDFReview,SignatureInspection,SignedXML,SignedContainer,ContainerSignature}.swift \
-    "$ios/Core/ZipArchive.swift" "$ios/Interface/ContainedPreview.swift" \
+    "$ios/PDF/LocalPDF.swift" "$ios/Signing/"{LocalTimestampTrust,SectigoTimestamp,TimestampService,PDFReview,SignatureInspection,SignedXML,SignedContainer,ContainerSignature,FormContainer,FormRequest,FormSchema,FormSources}.swift \
+    "$ios/Core/"{ZipArchive,DocumentInput,PortalDocument}.swift "$ios/Interface/ContainedPreview.swift" \
     "$probe/"{PCAVerifier,PeerQualifiedCertificate,PeerCMS,PeerTimestamp}.swift \
     "$here/"{NearbyVerification,VerifierMain}.swift "$out/ChevronPDF.o" \
     "$out/qpdf/libqpdf/libqpdf.a" "$out/jpeg/libjpeg.a" -lz -lxml2 -lc++ -o "$output"

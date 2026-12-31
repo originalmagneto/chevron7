@@ -215,6 +215,35 @@ final class NearbyVerificationTests: XCTestCase {
         } catch { XCTAssertEqual(error as? NearbyVerification.Failure, .unsupported) }
     }
 
+    func testAPortalRequestIsPreparedBeforeItLeavesAndCheckedWithThatForm() async throws {
+        let url = try helper("""
+            [ "$#" = 1 ] || exit 1
+            if [ "$1" = --portal-prepare ]; then
+                bytes=$(/usr/bin/od -An -v -tx1 | /usr/bin/tr -d '[:space:]')
+                [ "$bytes" = 000000016100abff ] || exit 1
+                /usr/bin/head -c 300000 /dev/zero
+                exit 0
+            fi
+            [ "$1" = --portal-request ] && [ "$(/usr/bin/wc -c | /usr/bin/tr -d ' ')" = 300020 ]
+            """)
+        let form = try await NearbyVerification.preparePortal(request: source, host: "a", executable: url)
+        XCTAssertEqual(form, Data(count: 300_000))
+        try await NearbyVerification.checkPortalReturn(request: source, host: "a", form: form, signed: result, executable: url)
+        do {
+            try await NearbyVerification.checkPortalReturn(request: source, host: "a", form: Data(), signed: result, executable: url)
+            XCTFail("Accepted a refused return")
+        } catch { XCTAssertEqual(error as? NearbyVerification.Failure, .portalReturn) }
+    }
+
+    func testARefusedPortalRequestSaysWhy() async throws {
+        for (status, failure) in [(1, NearbyVerification.Failure.portalRequest), (20, .formOffline), (21, .formMismatch), (22, .formInvalid)] {
+            do {
+                _ = try await NearbyVerification.preparePortal(request: source, host: "a", executable: try helper("cat >/dev/null; exit \(status)"))
+                XCTFail("Accepted status \(status)")
+            } catch { XCTAssertEqual(error as? NearbyVerification.Failure, failure) }
+        }
+    }
+
     /// The iPhone stamps a container only with Sectigo, so a Mac that cannot check that stamp keeps the document.
     func testAContainerLeavesOnlyWithTheListOfItsStampAuthority() async throws {
         for (exit, answer, message) in [

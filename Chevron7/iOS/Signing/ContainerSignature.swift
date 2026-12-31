@@ -79,30 +79,64 @@ struct ContainerSignature: Sendable {
         }
     }
 
-    /// A new container around one PDF. The same arguments give the same bytes in any process and time zone,
-    /// so a signature made before a restart still fits.
+    /// A file of a new container. The type is the one the Mac writes.
+    struct NewFile: Sendable {
+        let name, type: String
+        let data: Data
+        /// Set for a form on eŽaloby, which accepts only the layout of D.Signer: another name of the signature,
+        /// and what the page says about the form.
+        var dsigner: DSigner?
+    }
+    struct DSigner: Sendable {
+        let description, identifier: String?
+
+        fileprivate var claims: String {
+            (description.map { "<xades:Description>\(ContainerSignature.escaped($0))</xades:Description>" } ?? "")
+                + (identifier.map { "<xades:ObjectIdentifier><xades:Identifier>\(ContainerSignature.escaped($0))</xades:Identifier></xades:ObjectIdentifier>" } ?? "")
+        }
+    }
+    /// The endings each type may have, and the bytes it starts with.
+    private static let kinds: [String: (endings: Set<String>, start: Data)] = [
+        "application/pdf": (["pdf"], Data("%PDF-".utf8)), "text/plain": (["txt"], Data()), "text/plain; charset=UTF-8": (["txt"], Data()),
+        "image/png": (["png"], Data([0x89, 0x50, 0x4e, 0x47])), "application/vnd.gov.sk.xmldatacontainer+xml": (["xdcf"], Data()),
+        "application/vnd.gov.sk.xmldatacontainer+xml; charset=UTF-8": (["xdcf"], Data("<".utf8)),
+    ]
+
     init(document: Data, named name: String, leaf: Data, issuer: Data, time: Date) throws {
-        // Bytes, because a combining mark hides a character from a search by characters.
-        guard document.starts(with: Data("%PDF-".utf8)), document.count <= 32 * 1024 * 1024,
-              Set(name.utf8).isDisjoint(with: "/\\%".utf8), Self.mimeType(name) == "application/pdf"
-        else { throw SignedContainer.Failure.unsupported }
-        let title = Self.escaped(name).replacingOccurrences(of: "\"", with: "&#34;")
+        try self.init(files: [NewFile(name: name, type: "application/pdf", data: document)], leaf: leaf, issuer: issuer, time: time)
+    }
+
+    /// A new container around a page's documents. The same arguments give the same bytes in any process and time zone,
+    /// so a signature made before a restart still fits.
+    init(files: [NewFile], leaf: Data, issuer: Data, time: Date) throws {
+        guard !files.isEmpty, files.reduce(0, { $0 + $1.data.count }) <= 32 * 1024 * 1024,
+              files.count == 1 || files.allSatisfy({ $0.dsigner == nil }),
+              Set(files.map { $0.name.precomposedStringWithCanonicalMapping.lowercased() }).count == files.count,
+              files.allSatisfy({ file in
+                  guard let kind = Self.kinds[file.type] else { return false }
+                  // Bytes, because a combining mark hides a character from a search by characters.
+                  return Set(file.name.utf8).isDisjoint(with: "/\\%".utf8) && file.data.starts(with: kind.start)
+                      && (file.dsigner == nil ? kind.endings : ["xml"]).contains((file.name as NSString).pathExtension.lowercased())
+              }) else { throw SignedContainer.Failure.unsupported }
+        let rows = files.map { file in
+            let title = Self.escaped(file.name).replacingOccurrences(of: "\"", with: "&#34;")
+            return "<manifest:file-entry manifest:full-path=\"\(title)\" manifest:media-type=\"\(file.type)\"/>"
+        }.joined()
         let manifest = Data(("<?xml version=\"1.0\" encoding=\"UTF-8\"?><manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\">"
-            + "<manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"\(Self.container)\"/>"
-            + "<manifest:file-entry manifest:full-path=\"\(title)\" manifest:media-type=\"application/pdf\"/></manifest:manifest>").utf8)
+            + "<manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"\(Self.container)\"/>\(rows)</manifest:manifest>").utf8)
         _ = try SignedXML(manifest)
         let written = Self.moment(time, in: .gmt), empty = Trailer.encoded(count: 0, size: 0, directory: 0) + Trailer.bytes(0, 2)
-        let source = try [("mimetype", Data(Self.container.utf8)), (name, document), ("META-INF/manifest.xml", manifest)]
+        let source = try ([("mimetype", Data(Self.container.utf8))] + files.map { ($0.name, $0.data) } + [("META-INF/manifest.xml", manifest)])
             .reduce(empty) { try Self.appending($1.0, $1.1, written: written, to: $0) }
-        try self.init(source, SignedContainer(source), leaf: leaf, issuer: issuer, time: time, written: written, reference: Self.reference)
+        try self.init(source, SignedContainer(source), leaf: leaf, issuer: issuer, time: time, written: written, new: files, reference: Self.reference)
     }
 
     private init(_ source: Data, _ container: SignedContainer, leaf: Data, issuer: Data, time: Date, written: Int,
-                 reference: (String) -> String?) throws {
+                 new: [NewFile] = [], reference: (String) -> String?) throws {
         let archive = try ZipArchive(source)
         let taken = Set(archive.entries.map { $0.name.lowercased() })
-        guard let entry = (1...999).lazy.map({ String(format: "META-INF/signatures%03d.xml", $0) })
-            .first(where: { !taken.contains($0.lowercased()) }) else { throw SignedContainer.Failure.tooLarge }
+        guard let entry = new.first?.dsigner != nil ? "META-INF/signatures.xml" : (1...999).lazy
+            .map({ String(format: "META-INF/signatures%03d.xml", $0) }).first(where: { !taken.contains($0.lowercased()) }) else { throw SignedContainer.Failure.tooLarge }
         let id = "c7-" + SHA256.hash(data: source + leaf + Data(time.ISO8601Format().utf8)).prefix(16)
             .map { String(format: "%02x", $0) }.joined()
         let named = try CertificateIdentity(leaf)
@@ -119,7 +153,7 @@ struct ContainerSignature: Sendable {
             "<ds:DigestMethod Algorithm=\"\(Self.sha256)\"></ds:DigestMethod><ds:DigestValue>\(Data(SHA256.hash(data: data)).base64EncodedString())</ds:DigestValue>"
         }
         let formats = container.files.enumerated().map { index, file in
-            "<xades:DataObjectFormat ObjectReference=\"#\(id)-r\(index)\"><xades:MimeType>\(Self.mimeType(file.name))</xades:MimeType></xades:DataObjectFormat>"
+            "<xades:DataObjectFormat ObjectReference=\"#\(id)-r\(index)\">\(new.first?.dsigner?.claims ?? "")<xades:MimeType>\(new.isEmpty ? Self.mimeType(file.name) : new[index].type)</xades:MimeType></xades:DataObjectFormat>"
         }.joined()
         let claims = "<xades:SignedProperties Id=\"\(id)-p\"><xades:SignedSignatureProperties><xades:SigningTime>\(time.ISO8601Format())</xades:SigningTime>"
             + "<xades:SigningCertificate><xades:Cert><xades:CertDigest>\(digest(leaf))</xades:CertDigest>"
@@ -233,7 +267,7 @@ struct ContainerSignature: Sendable {
     /// The same for a portal's PDF, which gets a new container and no time stamp.
     struct PortalReturned {
         let plan: ContainerSignature
-        let leaf, issuer: Data
+        let leaf, issuer, signature: Data
         let time: Date
     }
 
@@ -252,13 +286,17 @@ struct ContainerSignature: Sendable {
                         imprint: try imprint(signed, leaf: claim.leaf, signature: claim.signature), time: claim.time)
     }
 
-    /// Equal bytes prove one signature over this PDF under this name, no time stamp and nothing else in the container.
+    /// Equal bytes prove one signature over these documents under these names, no time stamp and nothing else in the container.
     static func returned(_ signed: Data, forPortal document: Data, named name: String) throws -> PortalReturned {
+        try returned(signed, forPortal: [NewFile(name: name, type: "application/pdf", data: document)])
+    }
+
+    static func returned(_ signed: Data, forPortal files: [NewFile]) throws -> PortalReturned {
         let signed = Data(signed), claim = try Claim(signed)
         guard claim.token == nil else { throw SignedContainer.Failure.invalid }
-        let plan = try ContainerSignature(document: document, named: name, leaf: claim.leaf, issuer: claim.issuer, time: claim.time)
+        let plan = try ContainerSignature(files: files, leaf: claim.leaf, issuer: claim.issuer, time: claim.time)
         guard try plan.signed(claim.signature) == signed else { throw SignedContainer.Failure.invalid }
-        return PortalReturned(plan: plan, leaf: claim.leaf, issuer: claim.issuer, time: claim.time)
+        return PortalReturned(plan: plan, leaf: claim.leaf, issuer: claim.issuer, signature: claim.signature, time: claim.time)
     }
 
     /// The untrusted values of the signature in the last entry.
@@ -349,7 +387,7 @@ struct ContainerSignature: Sendable {
         }.joined()
     }
 
-    private static func escaped(_ text: String) -> String {
+    fileprivate static func escaped(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
     }
 
@@ -435,7 +473,12 @@ enum ContainerGate {
         try digest(children(certificate[0], ["DigestMethod", "DigestValue"], ds)[...], of: leaf)
         let formats = try children(groups[1], Array(repeating: "DataObjectFormat", count: files.count), xades)
         try require(formats.map { try attributes($0, ["ObjectReference"])[0] } == ids.map { "#" + $0 })
-        for format in formats { _ = try children(format, ["MimeType"], xades) }
+        for format in formats {
+            // Beside the type only what D.Signer writes about a form.
+            let found = SignedXML.children(format).map { String(cString: $0.pointee.name) }
+            try require(found.last == "MimeType" && ["Description", "ObjectIdentifier", "MimeType"].filter(found.contains) == found)
+            _ = try children(format, found, xades)
+        }
     }
 }
 

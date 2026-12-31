@@ -14,11 +14,12 @@ final class SignedXML {
     private let document: xmlDocPtr
     let root: Node
 
-    init(_ data: Data) throws {
+    /// `encoding` replaces the one the file declares. A page sends its XML as UTF-8 text and may keep an older declaration.
+    init(_ data: Data, encoding: String? = nil) throws {
         guard (1...8 * 1024 * 1024).contains(data.count), data.range(of: Data("<!DOCTYPE".utf8)) == nil else { throw Failure.invalid }
         let options = Int32(XML_PARSE_NONET.rawValue | XML_PARSE_NOERROR.rawValue | XML_PARSE_NOWARNING.rawValue)
         let parsed = data.withUnsafeBytes {
-            xmlReadMemory($0.bindMemory(to: CChar.self).baseAddress, Int32(data.count), nil, nil, options)
+            xmlReadMemory($0.bindMemory(to: CChar.self).baseAddress, Int32(data.count), nil, encoding, options)
         }
         guard let parsed else { throw Failure.invalid }
         guard parsed.pointee.intSubset == nil, parsed.pointee.extSubset == nil,
@@ -63,10 +64,15 @@ final class SignedXML {
         return String(cString: bytes)
     }
 
-    static func attribute(_ node: Node, _ name: String) -> String? {
+    /// Every element of this name below the node, in the order of the document.
+    static func descendants(_ node: Node, _ name: String, _ space: String) -> [Node] {
+        children(node).flatMap { (matches($0, name, space) ? [$0] : []) + descendants($0, name, space) }
+    }
+
+    static func attribute(_ node: Node, _ name: String, _ space: String? = nil) -> String? {
         var next = node.pointee.properties
         while let current = next {
-            if current.pointee.ns == nil, String(cString: current.pointee.name) == name {
+            if current.pointee.ns.map({ String(cString: $0.pointee.href) }) == space, String(cString: current.pointee.name) == name {
                 return UnsafeMutableRawPointer(current).assumingMemoryBound(to: xmlNode.self).withMemoryRebound(to: xmlNode.self, capacity: 1, text)
             }
             next = current.pointee.next

@@ -68,6 +68,30 @@ final class IntegrationServiceTests: XCTestCase {
         XCTAssertEqual(again, result)
     }
 
+    func testAnIPhoneSignatureIsStoredBeforeTheIPhoneIsTold() async throws {
+        let settings = makeSettingsStore()
+        settings.settings.mobileSigningEnabled = true
+        let history = SignedDocumentStore(defaults: MemoryUserDefaults(), trash: { _ in })
+        let signed = Data("synthetic signed output".utf8)
+        let phone = FakeDocumentPhone { $0.releasedDocument = true; return signed }
+        let coordinator = WebSigningCoordinator(settingsStore: settings, signedDocumentStore: history, prompt: HiddenPrompt(),
+                                                offersIPhone: true, isIPhoneReady: { true }, makeDocumentFlow: { phone })
+        let service = IntegrationService(settingsStore: settings, coordinator: coordinator, signedDocuments: history,
+                                         directory: folder.appendingPathComponent("jobs"), engineAvailable: { true })
+        let source = folder.appendingPathComponent("test.pdf"), output = folder.appendingPathComponent("signed.pdf")
+        try TestPDFBuilderApp.build(pages: [(CGSize(width: 595, height: 842), { _, _ in })]).write(to: source)
+        let started = try await service.execute(request("sign", ["file": .string(source.path), "output": .string(output.path),
+                                                                 "format": .string("pades"), "level": .string("T")]))
+        for _ in 0..<500 where coordinator.pending == nil { try await Task.sleep(for: .milliseconds(10)) }
+        await coordinator.confirmViaMobile(method: .chevron7)
+        let result = try await terminal(service, try XCTUnwrap(started["jobId"]?.string))
+        XCTAssertEqual(result["state"]?.string, "completed")
+        XCTAssertEqual(result["result"]?["method"]?.string, "mobile")
+        XCTAssertEqual(try Data(contentsOf: output), signed)
+        XCTAssertTrue(phone.saved)
+        XCTAssertFalse(phone.cancelled)
+    }
+
     func testBusyAdmissionAndReleaseNotifyObservedControls() async throws {
         let (completion, release) = AsyncStream<Void>.makeStream()
         let (service, _) = service { request in
