@@ -162,10 +162,23 @@
     });
   }
 
+  // The first status request starts Chevron7, and the agent waits up to 20
+  // seconds for it to register. One silent 6.5 s attempt is therefore not a
+  // missing app. The status request changes nothing, so it may be repeated; an
+  // answer that says why the app is unavailable ends the wait at once.
+  var STATUS_ATTEMPTS = 4;
+
   async function checkStatus() {
     var reply = await call("status", null, relay, 6500);
-    if (reply || pageHost !== "eformulare.socpoist.sk" ||
-        location.origin !== "https://eformulare.socpoist.sk") return reply;
+    if (reply) return reply;
+    if (pageHost !== "eformulare.socpoist.sk" ||
+        location.origin !== "https://eformulare.socpoist.sk") {
+      for (var attempt = 2; !reply && attempt <= STATUS_ATTEMPTS; attempt++) {
+        await new Promise(function (resolve) { setTimeout(resolve, 1200); });
+        reply = await call("status", null, null, 6500);
+      }
+      return reply;
+    }
     if (relay) relay.frame.remove();
     relay = null;
     // Allow Safari to finish re-registering the extension. Prefer the original
@@ -190,7 +203,11 @@
   }
 
   function unavailableMessage(reply) {
-    return (reply && reply.error) || "Chevron7 nie je dostupný.";
+    // Without a reply the extension itself stayed silent; a missing app is
+    // reported by the extension in its own words.
+    return (reply && reply.error) || "Rozšírenie Chevron7 v prehliadači neodpovedalo. " +
+      "Uložte rozpísané podanie, ukončite a znova otvorte aplikáciu Chevron7, obnovte stránku a skúste podpísať znova. " +
+      "Ak to nepomôže, reštartujte počítač.";
   }
 
   /**

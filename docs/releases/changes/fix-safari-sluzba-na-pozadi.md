@@ -1,0 +1,1 @@
+- **Chevron7 obnoví prepojenie so Safari, ktoré macOS nevie spustiť.** Na niektorých Macoch zostala po aktualizácii v systéme stará registrácia, portál hlásil chybu podpisovača a Nastavenia pritom ukazovali prepojenie ako zapnuté. Chevron7 to teraz zistí pri spustení a prepojenie zaregistruje znova. Stav vidíte v Nastaveniach v časti Safari, Chrome a Finder.

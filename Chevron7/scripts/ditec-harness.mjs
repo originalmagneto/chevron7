@@ -418,6 +418,45 @@ await scenario('concurrent initialize', async (ditec, page) => {
     check('initialize: last caller can start normally', (await current.promise).status === 'success' && !page.requests.length);
 });
 
+// The first status request starts the app, which can take longer than one attempt.
+await scenario('slow app start', async (ditec, page) => {
+    let asked = 0;
+    page.intercept = (kind) => kind === 'status' && ++asked === 1;
+    const init = cbPair();
+    ditec.dSigXadesBpJs.initialize(init.callback);
+    check('initialize: a silent first status is asked again', (await init.promise).status === 'success' && asked === 2, String(asked));
+});
+
+await scenario('silent extension', async (ditec, page) => {
+    let asked = 0;
+    page.intercept = (kind, request, replyTo) => {
+        if (kind !== 'status') return false;
+        asked += 1;
+        setImmediate(() => replyTo(undefined));
+        return true;
+    };
+    const init = cbPair();
+    ditec.dSigXadesBpJs.initialize(init.callback);
+    const r = await init.promise;
+    check('initialize: a silent extension is reported after four attempts', r.code === -200 && asked === 4
+        && r.value.includes('Rozšírenie Chevron7'), JSON.stringify(r));
+    check('initialize: a silent extension starts no signature', page.requests.length === 0);
+});
+
+await scenario('app reported missing', async (ditec, page) => {
+    let asked = 0;
+    page.intercept = (kind, request, replyTo) => {
+        if (kind !== 'status') return false;
+        asked += 1;
+        setImmediate(() => replyTo({ ok: false, error: 'Chevron7 nebeží alebo nie je dostupný.' }));
+        return true;
+    };
+    const init = cbPair();
+    ditec.dSigXadesBpJs.initialize(init.callback);
+    const r = await init.promise;
+    check('initialize: a stated reason is shown at once', r.value === 'Chevron7 nebeží alebo nie je dostupný.' && asked === 1, JSON.stringify(r));
+});
+
 // --- new branches ---
 
 await scenario('legacy stubs', async (ditec) => {

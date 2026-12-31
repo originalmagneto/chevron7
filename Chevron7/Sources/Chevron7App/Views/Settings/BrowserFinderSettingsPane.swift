@@ -243,7 +243,7 @@ struct BrowserFinderSettingsPane: View {
                 Text(copyMessage).font(.callout).foregroundStyle(.secondary)
             }
         } footer: {
-            Text("Každá kópia pridáva do Safari vlastné rozšírenie Chevron7 a portál môže použiť rozšírenie zo staršej kópie. Podpis potom zlyhá s chybou „-200: Chevron7 nie je dostupný“. Ponechajte iba kópiu, ktorá je spustená teraz (\(DuplicateAppCopies.runningDescription)).")
+            Text("Každá kópia pridáva do Safari vlastné rozšírenie Chevron7 a portál môže použiť rozšírenie zo staršej kópie. Podpis potom môže zlyhať s chybou, že Chevron7 nie je dostupný alebo neodpovedal. Ponechajte iba kópiu, ktorá je spustená teraz (\(DuplicateAppCopies.runningDescription)).")
         }
     }
 
@@ -386,6 +386,9 @@ struct BrowserFinderSettingsPane: View {
                   systemImage: "arrow.clockwise.circle.fill")
                 .foregroundStyle(.orange)
             Button("Zaregistrovať") { agentStatus = WebBridgeAgentService.registerNow() }
+        case .cannotStart:
+            InlineError(message: "Prepojenie so Safari je zaregistrované, ale macOS ho nevie spustiť, preto podpisovanie z portálov nepôjde. Kliknite na Zaregistrovať znova. Ak to nepomôže, reštartujte Mac a otvorte Chevron7.")
+            Button("Zaregistrovať znova") { agentStatus = WebBridgeAgentService.registerNow() }
         case .failed(let message):
             InlineError(message: "Prepojenie so Safari sa nepodarilo zaregistrovať: \(message)")
             Button("Otvoriť Položky pri prihlásení…") { WebBridgeAgentService.openLoginItemsSettings() }
