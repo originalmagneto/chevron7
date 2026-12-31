@@ -70,10 +70,10 @@ manifest.background = { service_worker: "background-chromium.js", type: "module"
 manifest.permissions = manifest.permissions.map((permission) => permission === "tabs" ? "activeTab" : permission);
 
 const isolated = manifest.content_scripts.filter((script) => script.world !== "MAIN");
-if (isolated.length !== 1 || !isolated[0].js.includes("content.js")) {
-  throw new Error("expected one isolated-world content script with content.js");
+if (JSON.stringify(isolated.map((script) => script.js)) !== '[["content.js"],["mailbox.js"],["composer.js"]]') {
+  throw new Error("expected the isolated-world content scripts content.js, mailbox.js and composer.js");
 }
-isolated[0].js = ["compat.js", ...isolated[0].js];
+for (const script of isolated) script.js = ["compat.js", ...script.js];
 
 if (!store) manifest.key = JSON.parse(fs.readFileSync(path.join(overlay, "key.json"), "utf8")).key;
 

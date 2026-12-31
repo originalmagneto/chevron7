@@ -1,0 +1,1 @@
+- **Na slovensko.sk hneď vidíte, čím podpíšete.** Pri odpovedi a podaní v novej schránke majú tlačidlá na podpis nápis **Podpísať cez Chevron7**, v Safari aj v Chrome. Podpisovanie sa nemení a tlačidlo, ktoré správu zároveň odošle, ostáva také, ako ho pozná portál.

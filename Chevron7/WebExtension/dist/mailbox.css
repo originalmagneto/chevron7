@@ -1,0 +1,68 @@
+/* SPDX-FileCopyrightText: 2026 Marián Čuprík */
+/* SPDX-License-Identifier: EUPL-1.2 */
+
+/* Three columns for the slovensko.sk mailbox. mailbox.js sets the attributes; without them no rule applies,
+   except those of its own switch. */
+
+.c7-mailbox-switch {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px;
+  border: 1px solid #0b4199; border-radius: 8px; background: #fff; color: #0b4199;
+  font: 600 16px/1.25 "Source Sans Pro", arial, sans-serif; white-space: nowrap; cursor: pointer;
+}
+.c7-mailbox-switch[aria-pressed="true"] { background: #0b1b45; border-color: #0b1b45; color: #fff; }
+.c7-mailbox-switch:focus-visible, .c7-mailbox-pane button:focus-visible { outline: 3px solid #d96e00; outline-offset: 2px; }
+
+.c7-mailbox-pane { display: none; }
+
+html[data-c7-mailbox="columns"] .idsk-sidemenu__container { order: 0; flex: 0 1 var(--c7-folders, 260px); box-sizing: border-box; width: auto; min-width: 180px; max-width: none; }
+html[data-c7-mailbox="columns"] .idsk-layout__main-content { order: 2; flex: 0 1 var(--c7-list, clamp(400px, 32vw, 520px)); min-width: 320px; }
+/* The portal's columns stay where its own code put them, so the lines take their place by order. */
+.c7-mailbox-divider { display: none; }
+html[data-c7-mailbox="columns"] .c7-mailbox-divider {
+  display: block; position: relative; z-index: 2; flex: none; width: 9px; margin: 0 -4px; cursor: col-resize; touch-action: none;
+  background: linear-gradient(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.14)) center / 1px 100% no-repeat;
+}
+html[data-c7-mailbox="columns"] .c7-mailbox-divider:hover,
+html[data-c7-mailbox="columns"] .c7-mailbox-divider:focus-visible { background: linear-gradient(#0b4199, #0b4199) center / 3px 100% no-repeat; outline: none; }
+.c7-mailbox-divider--folders { order: 1; }
+.c7-mailbox-divider--list { order: 3; }
+html[data-c7-mailbox="columns"] .c7-mailbox-pane {
+  display: flex; order: 4; flex: 1 1 0; flex-direction: column; min-width: 420px; min-height: 0; background: #fff;
+}
+.c7-mailbox-pane__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-bottom: 1px solid rgb(0 0 0 / 0.12);
+  font: 400 14px/1.3 "Source Sans Pro", arial, sans-serif; color: #4a4a4a; }
+.c7-mailbox-pane__bar button { min-height: 32px; padding: 2px 10px; border: 1px solid #b0b4bd; border-radius: 8px; background: #fff; color: #0b4199; font: inherit; font-weight: 600; cursor: pointer; }
+.c7-mailbox-pane__empty { margin: auto; padding: 24px; text-align: center; font: 400 18px/1.4 "Source Sans Pro", arial, sans-serif; color: #4a4a4a; }
+.c7-mailbox-pane iframe { flex: 1 1 0; width: 100%; min-height: 0; border: 0; background: #fff; }
+.c7-mailbox-pane [hidden] { display: none; }
+
+/* The list in its narrower column: the sender and the date above, the whole subject under them. */
+html[data-c7-mailbox="columns"] #messages .idsk-table,
+html[data-c7-mailbox="columns"] #messages .idsk-table tbody { display: block; width: 100%; }
+html[data-c7-mailbox="columns"] #messages .idsk-table thead { display: block; }
+html[data-c7-mailbox="columns"] #messages .idsk-table thead tr { display: flex; gap: 4px; align-items: center; }
+html[data-c7-mailbox="columns"] #messages .idsk-table thead th { width: auto; max-width: none; padding: 6px 10px; border: 0; }
+html[data-c7-mailbox="columns"] #messages .idsk-table thead th:first-child { display: none; }
+html[data-c7-mailbox="columns"] #messages .idsk-table__row {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "check from date" "check subject subject";
+  padding: 10px 12px 10px 4px; border-bottom: 1px solid #e0e0e0;
+}
+html[data-c7-mailbox="columns"] #messages .idsk-table__cell { display: block; width: auto; max-width: none !important; padding: 0; border: 0; }
+html[data-c7-mailbox="columns"] #messages .idsk-table__cell:nth-child(1) { grid-area: check; padding-top: 2px; text-align: center; }
+html[data-c7-mailbox="columns"] #messages .idsk-table__cell:nth-child(2) { grid-area: from; font-size: 15px; color: #4a4a4a; }
+html[data-c7-mailbox="columns"] #messages .idsk-table__cell:nth-child(3) { grid-area: subject; margin-top: 2px; white-space: normal; }
+html[data-c7-mailbox="columns"] #messages .idsk-table__cell:nth-child(4) { grid-area: date; padding-left: 10px; font-size: 14px; color: #4a4a4a; }
+html[data-c7-mailbox="columns"] #messages .idsk-table__cell:nth-child(2) .truncate,
+html[data-c7-mailbox="columns"] #messages .idsk-table__cell:nth-child(3) .truncate { white-space: normal; overflow: visible; text-overflow: clip; }
+html[data-c7-mailbox="columns"] #messages .idsk-table__cell:nth-child(3) > .flex { align-items: flex-start; }
+html[data-c7-mailbox="columns"] #messages .edesk-message-list-row-link { overflow-wrap: anywhere; }
+html[data-c7-mailbox="columns"] #messages .idsk-table__row[data-c7-open] { background: #e4ecfb; box-shadow: inset 4px 0 0 #0b4199; }
+html[data-c7-mailbox="columns"] #messages .idsk-table__footer { flex-wrap: wrap; gap: 4px 12px; padding: 8px 12px; }
+
+/* The opened message inside the pane: its own header, folders and way back are already beside it. */
+html[data-c7-mailbox="message"] .govuk-header__wrapper,
+html[data-c7-mailbox="message"] .idsk-sidemenu__container,
+html[data-c7-mailbox="message"] .c7-mailbox-switch { display: none; }
+@media print {
+  .c7-mailbox-switch, .c7-mailbox-pane__bar { display: none; }
+}

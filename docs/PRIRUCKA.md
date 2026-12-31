@@ -204,6 +204,14 @@ Rozšírenie Chevron7 pre Safari podpisuje priamo na slovensko.sk (schránka aj 
 | Ukladanie | Podpis z prehliadača sa vracia stránke. Kópiu si aplikácia predvolene odkladá do vlastného priečinka; v **Nastavenia ▸ Safari, Chrome a Finder ▸ Kópie dokumentov z portálov** sa dá priečinok zmeniť, ukladanie vypnúť alebo kópie presúvať do Koša po 7, 30 alebo 90 dňoch. |
 | Návrat k pôvodnému | Prepínač v rozšírení vráti konkrétnu stránku jej pôvodnému podpisovaču (napríklad D.Bridge 2) bez vypínania celého rozšírenia. |
 
+### Schránka v troch stĺpcoch
+
+V novej elektronickej schránke (`schranka3.slovensko.sk`) pridá rozšírenie nad zoznam správ tlačidlo **Tri stĺpce**. Po zapnutí vidíte vedľa seba priečinky, zoznam a otvorenú správu. Predmety sa v zozname ukážu celé. Správa sa otvorí až po vašom kliknutí a doručenky preberáte rovnako ako predtým, tlačidlom portálu. **Otvoriť na celú šírku** ukáže správu v pôvodnom zobrazení portálu, rovnako sa otvorí odpoveď. Tlačidlo sa ponúkne v okne širokom aspoň 1180 bodov a na začiatku je vypnuté. Rozšírenie texty správ nikam neposiela.
+
+Šírku stĺpcov zmeníte potiahnutím čiary medzi nimi alebo šípkami na klávesnici, dvojklik na čiaru vráti pôvodnú. Zoznam sa po načítaní schránky ukáže po 100 správ, aj keď sú tri stĺpce vypnuté. Keď si dole pod zoznamom zvolíte iný počet, rozšírenie použije nabudúce ten. Keď Chevron7 pre túto stránku vypnete v okienku rozšírenia, schránka ostane bez úprav.
+
+Pri odpovedi a podaní hovoria tlačidlá portálu na podpis **Podpísať cez Chevron7**. Mení sa iba nápis a vzhľad, podpis prebieha rovnako. Tlačidlo, ktoré správu zároveň odošle, ostáva v podobe portálu.
+
 ### Chrome, Edge, Brave, Arc a Vivaldi
 
 Rovnaké podpisovanie funguje aj v prehliadačoch postavených na Chromiu. Rozšírenie je v Internetovom obchode Chrome:
