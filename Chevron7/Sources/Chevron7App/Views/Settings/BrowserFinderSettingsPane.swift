@@ -243,7 +243,7 @@ struct BrowserFinderSettingsPane: View {
                 Text(copyMessage).font(.callout).foregroundStyle(.secondary)
             }
         } footer: {
-            Text("Každá kópia pridáva do Safari vlastné rozšírenie Chevron7 a portál môže použiť rozšírenie zo staršej kópie. Podpis potom zlyhá s chybou „-200: Chevron7 nie je dostupný“. Ponechajte iba kópiu, ktorá je spustená teraz (\(DuplicateAppCopies.runningDescription)).")
+            Text("Každá kópia pridáva do Safari vlastné rozšírenie Chevron7 a portál môže použiť rozšírenie zo staršej kópie. Podpis potom môže zlyhať s chybou, že Chevron7 nie je dostupný alebo neodpovedal. Ponechajte iba kópiu, ktorá je spustená teraz (\(DuplicateAppCopies.runningDescription)).")
         }
     }
 

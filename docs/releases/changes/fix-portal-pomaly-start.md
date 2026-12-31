@@ -1,0 +1,1 @@
+- **Podpis na portáli počká, kým sa Chevron7 spustí.** Ak aplikácia pri kliknutí na „Podpísať“ nebežala a otvárala sa dlhšie, portál po niekoľkých sekundách ohlásil chybu podpisovača. Chevron7 teraz na spustenie čaká približne pol minúty. Ak rozšírenie v prehliadači neodpovie ani potom, chyba povie, čo urobiť.
