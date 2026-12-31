@@ -1,0 +1,1 @@
+- **Tlačidlo „Podpísať cez Chevron7“ drží podobu portálu.** V odpovedi a podaní na slovensko.sk má rovnaký tvar, farby a zarovnanie ako ostatné tlačidlá stránky. Pribudla iba ikona a slová „cez Chevron7“.
