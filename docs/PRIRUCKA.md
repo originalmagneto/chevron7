@@ -210,6 +210,8 @@ V novej elektronickej schránke (`schranka3.slovensko.sk`) pridá rozšírenie n
 
 Šírku stĺpcov zmeníte potiahnutím čiary medzi nimi alebo šípkami na klávesnici, dvojklik na čiaru vráti pôvodnú. Zoznam sa po načítaní schránky ukáže po 100 správ, aj keď sú tri stĺpce vypnuté. Keď si dole pod zoznamom zvolíte iný počet, rozšírenie použije nabudúce ten. Keď Chevron7 pre túto stránku vypnete v okienku rozšírenia, schránka ostane bez úprav.
 
+Pri odpovedi a podaní hovoria tlačidlá portálu na podpis **Podpísať cez Chevron7**. Mení sa iba nápis a vzhľad, podpis prebieha rovnako. Tlačidlo, ktoré správu zároveň odošle, ostáva v podobe portálu.
+
 ### Chrome, Edge, Brave, Arc a Vivaldi
 
 Rovnaké podpisovanie funguje aj v prehliadačoch postavených na Chromiu. Rozšírenie je v Internetovom obchode Chrome:
