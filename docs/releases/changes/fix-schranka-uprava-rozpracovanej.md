@@ -1,0 +1,1 @@
+- **Úprava rozpracovanej správy v troch stĺpcoch.** Keď v schránke na slovensko.sk otvoríte rozpracovanú správu vedľa zoznamu a zvolíte jej úpravu, editor sa otvorí na celé okno. Predtým sa v stĺpci nenačítal.

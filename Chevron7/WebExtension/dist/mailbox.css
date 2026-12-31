@@ -40,8 +40,9 @@ html[data-c7-mailbox="columns"] .c7-mailbox-pane {
 html[data-c7-mailbox="columns"] #messages .idsk-table,
 html[data-c7-mailbox="columns"] #messages .idsk-table tbody { display: block; width: 100%; }
 html[data-c7-mailbox="columns"] #messages .idsk-table thead { display: block; }
-html[data-c7-mailbox="columns"] #messages .idsk-table thead tr { display: flex; gap: 4px; align-items: center; }
-html[data-c7-mailbox="columns"] #messages .idsk-table thead th { width: auto; max-width: none; padding: 6px 10px; border: 0; }
+html[data-c7-mailbox="columns"] #messages .idsk-table thead tr { display: flex; gap: 16px; align-items: center; padding: 0 12px 0 44px; border-bottom: 1px solid #e0e0e0; }
+html[data-c7-mailbox="columns"] #messages .idsk-table thead th { width: auto; max-width: none; padding: 6px 0; border: 0; background: none; white-space: nowrap; }
+html[data-c7-mailbox="columns"] #messages .idsk-table thead th:last-child { margin-left: auto; }
 html[data-c7-mailbox="columns"] #messages .idsk-table thead th:first-child { display: none; }
 html[data-c7-mailbox="columns"] #messages .idsk-table__row {
   display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "check from date" "check subject subject";
@@ -61,6 +62,7 @@ html[data-c7-mailbox="columns"] #messages .idsk-table__footer { flex-wrap: wrap;
 
 /* The opened message inside the pane: its own header, folders and way back are already beside it. */
 html[data-c7-mailbox="message"] .govuk-header__wrapper,
+html[data-c7-mailbox="message"] .idsk-footer,
 html[data-c7-mailbox="message"] .idsk-sidemenu__container,
 html[data-c7-mailbox="message"] .c7-mailbox-switch { display: none; }
 @media print {
