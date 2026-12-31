@@ -4,7 +4,10 @@
 /* The signing buttons in replies and submissions. composer.js marks them, without the marks no rule applies.
    Never hide a state, a warning or a button of the portal here. */
 
-/* The shape, colours, size and place are the portal's own. Only its icon and the words "cez Chevron7" are added. */
+/* The shape, size and place are the portal's own. The colour, the icon and the words "cez Chevron7" are ours. */
+html[data-c7-composer] button[data-c7-sign] { background: #ffc266; border-color: #ffc266; color: #0d1530; }
+html[data-c7-composer] button[data-c7-sign]:is(:hover, :active) { background: #ffb34d; border-color: #ffb34d; color: #0d1530; }
+html[data-c7-composer] button[data-c7-sign] .idsk-button__label { color: inherit; }
 html[data-c7-composer] button[data-c7-sign] .material-icons { display: none; }
 html[data-c7-composer] button[data-c7-sign] .idsk-button__wrapper::before {
   content: ""; flex: none; width: 24px; height: 24px;
