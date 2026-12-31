@@ -637,6 +637,9 @@ function runContentScript(world, storage = {}) {
     check('manifest: page world at document_start in every frame', main && main.run_at === 'document_start' && main.all_frames === true);
     check('manifest: page world listed before content.js', main && scripts.indexOf(main) < scripts.indexOf(relay));
     check('manifest: page world and relay match the same hosts', main && relay && JSON.stringify(main.matches) === JSON.stringify(relay.matches));
+    const mailbox = scripts.find((entry) => (entry.js || []).includes('mailbox.js'));
+    check('manifest: the mailbox script runs only at the mailbox', scripts.length === 3 && mailbox
+        && JSON.stringify(mailbox.matches) === '["https://schranka3.slovensko.sk/*"]' && mailbox.world !== 'MAIN', JSON.stringify(mailbox));
     const accessible = (manifest.web_accessible_resources || [])[0] || {};
     check('manifest: fallback files stay web accessible', (accessible.resources || []).includes('ditec.js') && (accessible.resources || []).includes('inject.js'));
     check('manifest: fallback matches the same hosts', relay && JSON.stringify(accessible.matches) === JSON.stringify(relay.matches));
