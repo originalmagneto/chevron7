@@ -50,6 +50,8 @@ enum WebBridgeAgentService {
         /// The old installer's agent was just removed; macOS lets the bundled one in
         /// only after a restart.
         case legacyAgentRemoved
+        /// Registered, but launchd cannot start the agent (`cannotStart`).
+        case cannotStart
         case failed(String)
     }
 
@@ -73,10 +75,52 @@ enum WebBridgeAgentService {
     /// A registration made before the definition was remembered counts as stale,
     /// so every Mac re-registers once; an unreadable bundled plist changes nothing.
     static func registration(status: SMAppService.Status, bundledDefinition: String?,
-                             registeredDefinition: String?) -> Registration {
+                             registeredDefinition: String?, cannotStart: Bool = false) -> Registration {
         guard status == .enabled else { return .register }
+        if cannotStart { return .renew }
         guard let bundledDefinition, bundledDefinition != registeredDefinition else { return .keep }
         return .renew
+    }
+
+    /// Whether `launchctl print` describes a job launchd cannot start.
+    ///
+    /// On the owner's MacBook Air (2026-12-31) launchd still held the job of 1.42.0,
+    /// signed by the previous team, under 1.54.1. Every start ended with
+    /// `last exit code = 78: EX_CONFIG` ("Could not find and/or execute program"),
+    /// Safari got no answer, and `SMAppService` kept reporting `enabled` with the
+    /// remembered definition up to date. A running agent may still show the code of
+    /// an earlier attempt. Output in another shape decides nothing.
+    static func cannotStart(launchctlPrint output: String) -> Bool {
+        let lines = output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        return lines.contains { $0 == "last exit code = 78" || $0.hasPrefix("last exit code = 78:") }
+            && !lines.contains("state = running")
+    }
+
+    private static func agentCannotStart() -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        process.arguments = ["print", "gui/\(getuid())/\(label)"]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return cannotStart(launchctlPrint: String(decoding: data, as: UTF8.self))
+    }
+
+    /// Drops the registration before a new one. The unregistration ends the agent. A
+    /// job launchd cannot start is also unloaded by name, because it can belong to
+    /// a bundle the unregistration no longer matches.
+    private static func dropRegistration(of service: SMAppService, cannotStart: Bool) {
+        do {
+            try service.unregister()
+        } catch {
+            log.error("Web bridge agent not unregistered: \(error.localizedDescription, privacy: .public)")
+        }
+        let job = "gui/\(getuid())/\(label)"
+        if cannotStart { runLaunchctl(["bootout", job]) }
+        waitUntilUnloaded(job)
     }
 
     /// SHA-256 of the agent plist inside `bundle`, nil when it cannot be read.
@@ -237,20 +281,17 @@ enum WebBridgeAgentService {
             })
             if migrated { rememberRegisteredDefinition() }
         } else {
+            let cannotStart = service.status == .enabled && agentCannotStart()
             let registration = registration(
                 status: service.status, bundledDefinition: ownDefinition(),
-                registeredDefinition: UserDefaults.standard.string(forKey: registeredDefinitionKey))
+                registeredDefinition: UserDefaults.standard.string(forKey: registeredDefinitionKey),
+                cannotStart: cannotStart)
             if registration == .renew {
-                // Only after the definition changed, never on every launch: the
-                // unregistration ends the agent, and launchd starts it again from the
+                // Only after the definition changed or when launchd cannot start the
+                // job, never on every launch: launchd starts the agent again from the
                 // new definition once the listener connects.
-                log.notice("Web bridge agent definition changed, registering it again")
-                do {
-                    try service.unregister()
-                } catch {
-                    log.error("Web bridge agent not unregistered: \(error.localizedDescription, privacy: .public)")
-                }
-                waitUntilUnloaded("gui/\(getuid())/\(label)")
+                log.notice("Registering the web bridge agent again, launchd cannot start it: \(cannotStart, privacy: .public)")
+                dropRegistration(of: service, cannotStart: cannotStart)
             }
             if registration != .keep {
                 do {
@@ -267,8 +308,9 @@ enum WebBridgeAgentService {
     static func currentStatus() -> Status {
         guard ownTeamIdentifier() != nil else { return .unsignedBuild }
         guard !isTranslocated() else { return .translocated }
-        return status(service: SMAppService.agent(plistName: plistName).status,
-                      legacyAgentInstalled: legacyAgentInstalled())
+        let status = status(service: SMAppService.agent(plistName: plistName).status,
+                            legacyAgentInstalled: legacyAgentInstalled())
+        return status == .enabled && agentCannotStart() ? .cannotStart : status
     }
 
     /// What Settings show for the registration state. The old installer's job still
@@ -329,12 +371,19 @@ enum WebBridgeAgentService {
                 throw error
             }
         }
+        let cannotStart = service.status == .enabled && agentCannotStart()
+        if cannotStart { dropRegistration(of: service, cannotStart: true) }
         // The old installer's job holds the same label; it has to go through the
         // same replacement as at launch, or the registration is refused again.
         if legacyAgentInstalled() {
             migrateLegacyAgent(register: register)
         } else {
             try? register()
+        }
+        if cannotStart, failure == nil {
+            // The app's connection belongs to the dropped job; connect to the new one.
+            WebBridgeListener.shared.stop()
+            WebBridgeListener.shared.start()
         }
         let current = currentStatus()
         if failure == nil, current == .enabled { rememberRegisteredDefinition() }

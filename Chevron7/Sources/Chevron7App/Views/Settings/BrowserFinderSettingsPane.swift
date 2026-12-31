@@ -386,6 +386,9 @@ struct BrowserFinderSettingsPane: View {
                   systemImage: "arrow.clockwise.circle.fill")
                 .foregroundStyle(.orange)
             Button("Zaregistrovať") { agentStatus = WebBridgeAgentService.registerNow() }
+        case .cannotStart:
+            InlineError(message: "Prepojenie so Safari je zaregistrované, ale macOS ho nevie spustiť, preto podpisovanie z portálov nepôjde. Kliknite na Zaregistrovať znova. Ak to nepomôže, reštartujte Mac a otvorte Chevron7.")
+            Button("Zaregistrovať znova") { agentStatus = WebBridgeAgentService.registerNow() }
         case .failed(let message):
             InlineError(message: "Prepojenie so Safari sa nepodarilo zaregistrovať: \(message)")
             Button("Otvoriť Položky pri prihlásení…") { WebBridgeAgentService.openLoginItemsSettings() }

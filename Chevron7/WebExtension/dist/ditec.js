@@ -206,8 +206,8 @@
     // Without a reply the extension itself stayed silent; a missing app is
     // reported by the extension in its own words.
     return (reply && reply.error) || "Rozšírenie Chevron7 v prehliadači neodpovedalo. " +
-      "Uložte rozpísané podanie, otvorte aplikáciu Chevron7, obnovte stránku a skúste podpísať znova. " +
-      "Ak to nepomôže, ukončite prehliadač a otvorte ho znova.";
+      "Uložte rozpísané podanie, ukončite a znova otvorte aplikáciu Chevron7, obnovte stránku a skúste podpísať znova. " +
+      "Ak to nepomôže, reštartujte počítač.";
   }
 
   /**

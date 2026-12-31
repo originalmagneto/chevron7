@@ -116,6 +116,37 @@ final class WebBridgeAgentServiceTests: XCTestCase {
                        .renew)
     }
 
+    /// `launchctl print` from the MacBook Air of 2026-12-31, shortened.
+    private func launchctlPrint(state: String, lastExitCode: String) -> String {
+        """
+        gui/501/app.slovensko.chevron7.webbridge = {
+        \tstate = \(state)
+        \tparent bundle version = 1.42.0
+        \truns = 17267
+        \tlast exit code = \(lastExitCode)
+        }
+        """
+    }
+
+    func testJobLaunchdCannotStartIsRecognised() {
+        XCTAssertTrue(WebBridgeAgentService.cannotStart(
+            launchctlPrint: launchctlPrint(state: "spawn scheduled", lastExitCode: "78: EX_CONFIG")))
+        XCTAssertFalse(WebBridgeAgentService.cannotStart(
+            launchctlPrint: launchctlPrint(state: "running", lastExitCode: "78: EX_CONFIG")))
+        XCTAssertFalse(WebBridgeAgentService.cannotStart(
+            launchctlPrint: launchctlPrint(state: "not running", lastExitCode: "0")))
+        XCTAssertFalse(WebBridgeAgentService.cannotStart(
+            launchctlPrint: launchctlPrint(state: "not running", lastExitCode: "(never exited)")))
+        XCTAssertFalse(WebBridgeAgentService.cannotStart(launchctlPrint: ""))
+    }
+
+    func testJobLaunchdCannotStartIsRegisteredAgainDespiteTheSameDefinition() {
+        XCTAssertEqual(WebBridgeAgentService.registration(status: .enabled, bundledDefinition: "abc",
+                                                          registeredDefinition: "abc", cannotStart: true), .renew)
+        XCTAssertEqual(WebBridgeAgentService.registration(status: .requiresApproval, bundledDefinition: "abc",
+                                                          registeredDefinition: "abc", cannotStart: true), .register)
+    }
+
     func testUnreadableBundledPlistLeavesTheRegistrationAlone() {
         XCTAssertEqual(WebBridgeAgentService.registration(status: .enabled, bundledDefinition: nil,
                                                           registeredDefinition: "old"),
