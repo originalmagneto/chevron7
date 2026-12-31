@@ -13,6 +13,15 @@
 
   const PANE = "chevron7-mailbox-message";
   const KEY = "mailboxColumns";
+  const WIDTHS = "mailboxWidths";
+  const ROWS = "mailboxRows";
+  const DISABLED = "siteDisabled:" + location.host; // The popup's switch, see content.js.
+  // Points. The message always keeps the rest, at least MESSAGE_MIN.
+  const COLUMNS = {
+    folders: { label: "Šírka priečinkov", selector: "aside.idsk-sidemenu__container", min: 180, max: 480 },
+    list: { label: "Šírka zoznamu správ", selector: ".idsk-layout__main-content", min: 320, max: 1000 },
+  };
+  const MESSAGE_MIN = 420;
   const MESSAGE = /^\/message\/[^/]+(\/importId\/[^/]+)?\/?$/;
   const root = document.documentElement;
 
@@ -27,6 +36,78 @@
   let on = false;
   let pane = null;
   let opened = null;
+  let widths = {};
+  let rows = "100";
+  let rowsSet = false;
+
+  function save(values) {
+    browser.storage.local.set(values).catch((error) => console.warn("[Chevron7] nastavenie schránky sa neuložilo", error));
+  }
+
+  // The portal starts with 10 messages after every load and keeps a change only until the next one.
+  function setRows() {
+    if (rowsSet) return;
+    const select = document.querySelector(".idsk-table__pager-dropdown select");
+    if (!select || !document.querySelector("#messages tbody tr")) return;
+    rowsSet = true;
+    if (select.value === rows || ![...select.options].some((option) => option.value === rows)) return;
+    select.value = rows;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function applyWidths() {
+    for (const name of Object.keys(COLUMNS)) {
+      if (Number.isFinite(widths[name])) root.style.setProperty(`--c7-${name}`, `${widths[name]}px`);
+      else root.style.removeProperty(`--c7-${name}`);
+    }
+  }
+
+  // A line between two columns: drag it, move it with the arrow keys, double-click for the original width.
+  function divider(name) {
+    const { label, selector, min, max } = COLUMNS[name];
+    const width = (key) => document.querySelector(COLUMNS[key].selector)?.getBoundingClientRect().width ?? 0;
+    const element = document.createElement("div");
+    element.className = `c7-mailbox-divider c7-mailbox-divider--${name}`;
+    element.tabIndex = 0;
+    element.title = "Potiahnutím zmeníte šírku stĺpca, dvojklikom ju vrátite.";
+    for (const [key, value] of Object.entries({ role: "separator", "aria-orientation": "vertical", "aria-label": label, "aria-valuemin": min, "aria-valuemax": max })) {
+      element.setAttribute(key, value);
+    }
+    const resize = (value) => {
+      const other = name === "folders" ? "list" : "folders";
+      const room = window.innerWidth - width(other) - MESSAGE_MIN;
+      widths = { ...widths, [name]: Math.round(Math.max(min, Math.min(max, room, value))) };
+      element.setAttribute("aria-valuenow", widths[name]);
+      applyWidths();
+    };
+    let drag = null;
+    element.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      element.focus();
+      // Keeps the moves coming even over the frame with the message.
+      element.setPointerCapture(event.pointerId);
+      drag = { x: event.clientX, width: document.querySelector(selector).getBoundingClientRect().width };
+    });
+    element.addEventListener("pointermove", (event) => { if (drag) resize(drag.width + event.clientX - drag.x); });
+    const end = () => { if (drag) { drag = null; save({ [WIDTHS]: widths }); } };
+    element.addEventListener("pointerup", end);
+    element.addEventListener("pointercancel", end);
+    element.addEventListener("keydown", (event) => {
+      const step = { ArrowLeft: -20, ArrowRight: 20 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      resize(width(name) + step);
+      save({ [WIDTHS]: widths });
+    });
+    element.addEventListener("dblclick", () => {
+      widths = { ...widths };
+      delete widths[name];
+      applyWidths();
+      save({ [WIDTHS]: widths });
+    });
+    return element;
+  }
 
   function build() {
     const element = document.createElement("section");
@@ -46,7 +127,7 @@
     empty.className = "c7-mailbox-pane__empty";
     empty.textContent = "Vyberte správu zo zoznamu.";
     element.append(bar, empty);
-    return { element, full, empty, frame: null };
+    return { element, full, empty, frame: null, dividers: Object.keys(COLUMNS).map(divider) };
   }
 
   function show(address) {
@@ -67,6 +148,7 @@
   function clear() {
     opened = null;
     pane?.element.remove();
+    pane?.dividers.forEach((element) => element.remove());
     pane = null;
   }
 
@@ -95,6 +177,7 @@
   }
 
   function sync() {
+    setRows();
     const list = document.querySelector("#messages .idsk-table");
     const content = document.querySelector(".idsk-layout__content");
     const usable = Boolean(list && content && wide.matches && document.querySelector("aside.idsk-sidemenu__container"));
@@ -106,7 +189,7 @@
     }
     if (root.dataset.c7Mailbox !== "columns") root.dataset.c7Mailbox = "columns";
     if (!pane) pane = build();
-    if (pane.element.parentElement !== content) content.append(pane.element);
+    if (pane.element.parentElement !== content) content.append(...pane.dividers, pane.element);
     mark();
   }
 
@@ -122,7 +205,7 @@
       button.title = "Zoznam a otvorená správa vedľa seba. Funkcia Chevron7.";
       button.addEventListener("click", () => {
         on = !on;
-        browser.storage.local.set({ [KEY]: on }).catch((error) => console.warn("[Chevron7] nastavenie schránky sa neuložilo", error));
+        save({ [KEY]: on });
         sync();
       });
     }
@@ -143,6 +226,13 @@
     show(link.href);
   }, true);
 
+  // The person's own choice of the number of messages replaces the 100.
+  document.addEventListener("change", (event) => {
+    if (!event.isTrusted || !event.target.matches?.(".idsk-table__pager-dropdown select")) return;
+    rowsSet = true;
+    save({ [ROWS]: event.target.value });
+  }, true);
+
   let queued = false;
   function queue() {
     if (queued) return;
@@ -152,7 +242,12 @@
 
   async function start() {
     try {
-      on = (await browser.storage.local.get(KEY))[KEY] === true;
+      const stored = await browser.storage.local.get([KEY, WIDTHS, ROWS, DISABLED]);
+      if (stored[DISABLED] === true) return;
+      on = stored[KEY] === true;
+      widths = stored[WIDTHS] ?? {};
+      rows = stored[ROWS] ?? rows;
+      applyWidths();
     } catch (error) {
       console.warn("[Chevron7] nastavenie schránky sa nepodarilo načítať", error);
     }
