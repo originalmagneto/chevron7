@@ -359,7 +359,7 @@ public final class NearbySession {
                 onResult?(signed)
             case (.result, .declined) where isMac && portal && bytes.isEmpty:
                 declined = true
-                fail("Podpis ste na iPhone zrušili. Dokument nie je podpísaný.")
+                fail("Na iPhone podpis nevznikol. Dokument nie je podpísaný.")
             case (.receipt, .saved) where !isMac && bytes == resultDigest:
                 finish()
             default: throw NearbyProblem.invalid
