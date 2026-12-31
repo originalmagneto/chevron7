@@ -25,9 +25,21 @@
   const MESSAGE = /^\/message\/[^/]+(\/importId\/[^/]+)?\/?$/;
   const root = document.documentElement;
 
+  // An editor of a draft, a reply or the sign-in is another site of the portal, and it refuses to open in a frame.
+  // Its address goes to the whole window. A submitted form, a download or a link to an app is left alone.
+  function leave(event) {
+    const url = new URL(event.destination.url);
+    if (url.protocol !== "https:" || url.origin === location.origin) return;
+    if (!event.cancelable || event.formData || event.downloadRequest != null) return;
+    event.preventDefault();
+    window.top.location.assign(url.href);
+  }
+
   if (window.top !== window) {
     // Other frames of the portal, for instance the one that renews the sign-in, stay as they are.
-    if (window.name === PANE) root.dataset.c7Mailbox = "message";
+    if (window.name !== PANE) return;
+    root.dataset.c7Mailbox = "message";
+    globalThis.navigation?.addEventListener("navigate", leave);
     return;
   }
 
@@ -167,7 +179,10 @@
       if (!at || at.href === "about:blank" || MESSAGE.test(at.pathname)) return;
       path = { pathname: at.pathname, href: at.href };
     } catch {
-      return; // Another site of the portal. It stays in the frame.
+      // Another site got into the frame, where it may refuse to show. The message opens alone and works there.
+      const address = opened;
+      clear();
+      return location.assign(address);
     }
     clear();
     // Back in a folder: the message was deleted or moved, so the list beside is out of date.
